@@ -134,11 +134,54 @@ def discover_mql_action(snap, pub):
             print("   ", label, t, dict(row["text"][t].most_common(5)))
 
 
+def discover_sql_src(snap, pub):
+    """Which dates give sql_src? Each candidate (a set of records and a date on them) is turned into monthly counts for the published months and compared with the published vector."""
+    months = [r["month"] for r in pub["sql_src"]]
+    target = {r["month"]: r["count"] for r in pub["sql_src"]}
+    Q = "hs_v2_date_entered_qualified_stage_id_233247981"
+    leads = {i: l for i, l in snap["lead"].items() if l.get("hs_pipeline") == SB.MQL_PIPELINE}
+    qual = {i: l for i, l in leads.items() if l.get(Q)}
+
+    def contact_of(l):
+        cid = l.get("hs_primary_contact_id") or ((l.get("_assoc") or {}).get("contacts") or [None])[0]
+        return snap["contact"].get(str(cid)) if cid else None
+
+    def first_deal(c, pipeline=None):
+        ds = [snap["deal"][d] for d in (c.get("_assoc") or {}).get("deals", []) if d in snap["deal"] and (pipeline is None or snap["deal"][d].get("pipeline") == pipeline)]
+        return min((d["createdate"] for d in ds if d.get("createdate")), default=None)
+
+    cands = {}
+    for name, prop in (("lead qualified date", Q), ("lead created", "hs_createdate"), ("lead entered Discovery Call Scheduled", "hs_v2_date_entered_2218634480"), ("lead entered Discovery Call Completed", "hs_v2_date_entered_4992794873"),
+                       ("lead entered attempting", "hs_v2_date_entered_attempting_stage_id_745667965"), ("lead entered connected", "hs_v2_date_entered_connected_stage_id_2058487257")):
+        cands["qualified leads by " + name] = [l.get(prop) for l in qual.values()]
+        cands["all MQL leads by " + name] = [l.get(prop) for l in leads.values()]
+    for name, prop in (("SQL date", "hs_v2_date_entered_salesqualifiedlead"), ("opportunity date", "hs_v2_date_entered_opportunity"), ("MQL date", SB.MQL), ("created", "createdate"), ("customer date", "hs_v2_date_entered_customer")):
+        cands["contacts of qualified leads by " + name] = [(contact_of(l) or {}).get(prop) for l in qual.values()]
+        cands["contacts of all MQL leads by " + name] = [(contact_of(l) or {}).get(prop) for l in leads.values()]
+    cands["all contacts by SQL date"] = [c.get("hs_v2_date_entered_salesqualifiedlead") for c in snap["contact"].values()]
+    cands["contacts of qualified leads by first deal created"] = [first_deal(contact_of(l) or {}) for l in qual.values()]
+    cands["contacts of qualified leads by first Sales deal created"] = [first_deal(contact_of(l) or {}, "default") for l in qual.values()]
+
+    def vec(vals):
+        c = collections.Counter(SB._date_utc(v)[:7] for v in vals if v)
+        return {m: c.get(m, 0) for m in months}
+    rows = []
+    for name, vals in cands.items():
+        vv = vec(vals)
+        rows.append((sum(abs(vv[m] - target[m]) for m in months), name, sum(vv.values()), vv == target))
+    print("sql_src published total", sum(target.values()))
+    for dist, name, tot, exact in sorted(rows)[:8]:
+        print("SQLSRC distance %3d | total %3d | exact %s | %s" % (dist, tot, exact, name))
+
+
 def main():
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     dash = os.environ.get("DS_DASHBOARD") or "sales_shadow"
     snap = {k: snapshot(rest, dash, k) for k in ("contact", "deal", "lead", "company", "service")}
     print("snapshot:", {k: len(v) for k, v in snap.items()})
+    if os.environ.get("DS_DISCOVER") == "sql_src":
+        discover_sql_src(snap, {"sql_src": [r["payload"] for r in rest.select_all("dashboard_datasets", "payload", order="name", params={"dashboard": "eq.sales", "name": "eq.sql_src"})][0]})
+        return
     if os.environ.get("DS_DISCOVER") == "mql_action":
         pub0 = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.mql_action"})}
         discover_mql_action(snap, pub0)
