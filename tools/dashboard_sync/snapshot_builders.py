@@ -138,4 +138,19 @@ def mql_action(snap, labels=None):
     return out
 
 
-BUILDERS = {"mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}
+DISCOVERY_SCHEDULED = "hs_v2_date_entered_2218634480"   # MQL pipeline stage "Discovery Call Scheduled"
+
+
+def sql_src(snap, labels=None, start="2025-01", today=None):
+    """[{month, count}] from `start` to the current month: MQL-pipeline leads by the month they entered Discovery Call Scheduled. Matches the published months exactly except the latest, which the published copy had not refreshed."""
+    cnt = collections.Counter(_date_utc(l.get(DISCOVERY_SCHEDULED))[:7] for l in snap["lead"].values() if l.get("hs_pipeline") == MQL_PIPELINE and l.get(DISCOVERY_SCHEDULED))
+    now = today or datetime.now(UTC)
+    y, m, out = int(start[:4]), int(start[5:7]), []
+    while (y, m) <= (now.year, now.month):
+        k = "%04d-%02d" % (y, m)
+        out.append({"month": k, "count": cnt.get(k, 0)})
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

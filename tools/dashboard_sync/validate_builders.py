@@ -50,7 +50,7 @@ def modified_after(snap, kind, key):
     return None
 
 
-KIND_OF = {"mql_action": "contact", "svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
+KIND_OF = {"sql_src": None, "mql_action": "contact", "svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
 
 
 IGNORE = {"svc_churn": ("name",)}   # fields that are hand-written display text in the published copy: reported separately, not counted as differences

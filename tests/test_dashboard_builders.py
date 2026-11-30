@@ -43,3 +43,10 @@ def test_svc_churn_takes_services_with_a_deal_keeps_old_names_and_derives_new_on
     assert out == [{"id": "30", "name": "Alpha Surgery", "created": "2026-05-01", "churned": "2026-10-31", "deal": "20", "company": "100"}]
     assert SB.svc_churn(snap(), None, [{"id": "30", "name": "Alpha (curated)"}])[0]["name"] == "Alpha (curated)"
     assert SB.service_name("Shay Lane Medical Centre - Dr Patel-\neMR-\nGP eMR - Subscripton", "x") == "Shay Lane Medical Centre - Dr Patel"
+
+
+def test_sql_src_counts_mql_leads_by_the_month_they_reached_discovery_call_scheduled():
+    sn = {"lead": {"1": {"hs_pipeline": SB.MQL_PIPELINE, SB.DISCOVERY_SCHEDULED: MS("2025-02-10T10:00:00")}, "2": {"hs_pipeline": SB.MQL_PIPELINE, SB.DISCOVERY_SCHEDULED: MS("2025-02-20T10:00:00")},
+                  "3": {"hs_pipeline": "other", SB.DISCOVERY_SCHEDULED: MS("2025-02-21T10:00:00")}, "4": {"hs_pipeline": SB.MQL_PIPELINE}}}
+    out = SB.sql_src(sn, today=__import__("datetime").datetime(2025, 4, 5, tzinfo=SB.UTC))
+    assert out == [{"month": "2025-01", "count": 0}, {"month": "2025-02", "count": 2}, {"month": "2025-03", "count": 0}, {"month": "2025-04", "count": 0}]

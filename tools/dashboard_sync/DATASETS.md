@@ -69,3 +69,7 @@ for a contact whose source category is Webinar, else **Not identifiable**. The f
 The 11 differences (3 new MQL contacts are not counted): 7 published "Event registration" contacts from non-Webinar sources (their registration signal is not in any property ingested), 2 Webinar-source contacts
 the chat left as "Not identifiable", and 2 near-ties (a marketing click 0.01 days after the MQL; a meeting booked 0.04 days before a form). OPEN DECISION for the owner at the end: accept this 98.5% reproduction
 (the only effect is a few contacts moving between "Event registration" and "Not identifiable"), or look for the webinar registration signal (webinar attendance property or event objects) to close the 7.
+
+### sql_src (built 1 Dec 2026)
+Rule (found by testing 30 candidate dates against the published months): **MQL-pipeline leads by the month they entered Discovery Call Scheduled** (stage 2218634480), from 2025-01 to the current month. Equal to the published
+dataset in 22 of 23 months; November differs by 5 leads that all reached the stage before 27 Nov, i.e. the published November figure had not been refreshed (the chat refreshed it only when lead rows changed).
