@@ -77,12 +77,15 @@ def write_pulls(snap, labels, d, PW, SB):
     wrote["c_sqo"] = PW.write_rows(os.path.join(d, "c_sqo.json"), "0-1", C, lm, keep=lambda p: p.get("hs_v2_date_entered_salesqualifiedlead") or p.get("hs_v2_date_entered_opportunity"))
     leads = {i: dict(l, _id=i) for i, l in snap["lead"].items()}
     stage_l, reason_l = labels["stages"], lambda v: SB.reason_label(v, labels["options"].get("hs_lead_disqualification_reason", {})) if v else ""   # noqa: E731
-    lines = PW.dq_rows(C, leads, stage_l, reason_l)
+    skipped = []
+    lines = PW.dq_rows(C, leads, stage_l, reason_l, skipped=skipped)
+    wrote["dq_skipped"] = len(skipped)
     with open(os.path.join(d, "dq_full.tsv"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     wrote["dq_full"] = len(lines)
     with open(os.path.join(d, "strat_pull.tsv"), "w", encoding="utf-8") as fh:
         fh.write(PW.strat_rows(leads, C, stage_l, labels["owners"], labels["options"].get("hs_lead_label", {})))
+    wrote["strat_no_contact"] = sum(1 for l in leads.values() if l.get("hs_pipeline") == PW.STRAT_PIPELINE and str(l.get("hs_primary_contact_id") or next(iter((l.get("_assoc") or {}).get("contacts", [])), "")) not in C)
     return wrote
 
 
@@ -98,7 +101,7 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     snap = {k: snapshot(rest, target, k) for k in KINDS}
     labels = fetch_labels(hub)
     d = SY.pdir(today)
-    write_pulls(snap, labels, d, PW, SB)
+    wrote = write_pulls(snap, labels, d, PW, SB)
     p = SY.params(today, SY.last_sync_date())
     contacts_full = snap["contact"]
     ms_contacts = {i: PW.tool_props(c, i) for i, c in contacts_full.items()}   # the aggregate rules read times in milliseconds
@@ -134,7 +137,7 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
         with open(os.path.join(folder, n + ".json"), "w", encoding="utf-8") as fh:
             json.dump(v, fh, ensure_ascii=False, separators=(",", ":"))
     result = gate.gate(folder, os.path.join(workdir, "published", "_page.json"))
-    return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
+    return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + unhandled(snap, wrote) + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
 
 
 def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
@@ -144,9 +147,11 @@ def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
     head, rows = SY._tsv(pull_path)
     got = {r[0]: (int(r[1]), int(float(r[2]))) for r in rows}
     won = {i: d for i, d in snap["deal"].items() if d.get("hs_is_closed_won") == "true"}
+    if set(got) != {o["model"] for o in old}:
+        raise RuntimeError("the Commercial Models in HubSpot changed: new %d, missing %d (the dashboard needs a decision on each)" % (len(set(got) - {o["model"] for o in old}), len({o["model"] for o in old} - set(got))))
     out = []
     for o in old:
-        n, pum = got.get(o["model"], (0, 0))
+        n, pum = got[o["model"]]
         r = dict(o, n=n, pum=pum)
         value = re.search(r"\(([^()]*)\)\s*$", o["model"]).group(1)
         cpum = cn = 0
@@ -167,6 +172,26 @@ def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
 def load_published(workdir, name):
     with open(os.path.join(workdir, "published", name + ".json"), encoding="utf-8") as fh:
         return json.load(fh)
+
+
+KNOWN_LEAD_PIPELINES = {"lead-pipeline-id", "1654501563", "3996662008"}   # MQL, Prospecting, Strategic
+KNOWN_DEAL_PIPELINES = {"default", "2298660077", "3784347852"}           # Sales, Conversion (CS), Renewals
+
+
+def unhandled(snap, wrote):
+    """HubSpot records the dashboard has no place for, counted so they are reported and never silently left out."""
+    notes = []
+    n = sum(1 for l in snap["lead"].values() if l.get("hs_pipeline") not in KNOWN_LEAD_PIPELINES)
+    if n:
+        notes.append("%d leads are in a lead pipeline the dashboard does not use" % n)
+    n = sum(1 for d in snap["deal"].values() if d.get("pipeline") not in KNOWN_DEAL_PIPELINES)
+    if n:
+        notes.append("%d deals are in a deal pipeline the dashboard does not use" % n)
+    if wrote.get("dq_skipped"):
+        notes.append("%d contacts with a Sales Qualified date and no deal are at a lifecycle stage the drop-off table has no column for" % wrote["dq_skipped"])
+    if wrote.get("strat_no_contact"):
+        notes.append("%d Strategic leads have no contact in the snapshot (shown as Unassigned)" % wrote["strat_no_contact"])
+    return notes
 
 
 def overlay(workdir, built, names):

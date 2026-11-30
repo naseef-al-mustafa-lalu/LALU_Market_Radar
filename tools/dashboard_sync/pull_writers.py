@@ -75,7 +75,7 @@ def _uk_date(v):
     return datetime.fromtimestamp(ms / 1000, timezone.utc).astimezone(ZoneInfo("Europe/London")).strftime("%Y-%m-%d")
 
 
-def dq_rows(contacts, leads, stage_label, reason_label, tz_date=_uk_date):
+def dq_rows(contacts, leads, stage_label, reason_label, tz_date=_uk_date, skipped=None):
     """Lines of the drop-off pull: every contact that reached SQL and has no deal, one line per associated lead (one blank-lead line when it has none).
     cid|name|company|lifecycle code|lead id|pipeline code|stage (D, Q or the stage name)|reason|date entered current stage|SQL date|re-engagement date|date entered Disqualified."""
     out = []
@@ -84,6 +84,8 @@ def dq_rows(contacts, leads, stage_label, reason_label, tz_date=_uk_date):
             continue
         lc = DQ_LC.get(c.get("lifecyclestage"))
         if lc is None:
+            if skipped is not None:
+                skipped.append(cid)   # counted and reported by the run, never silently dropped
             continue
         name = " ".join(x.strip() for x in (c.get("firstname"), c.get("lastname")) if x and x.strip())
         base = [cid, name, (c.get("company") or "").strip(), lc]

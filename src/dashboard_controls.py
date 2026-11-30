@@ -75,10 +75,7 @@ def fetch_labels(hub):
     options = {}
     for obj, props in (("contacts", ("lifecyclestage", "source_category", "job_role_standardised", "hs_analytics_source")), ("deals", ("dealtype",)), ("companies", ("lifecyclestage", "current_subscription")), ("leads", ("hs_lead_label", "hs_lead_disqualification_reason"))):
         for pr in props:
-            try:
-                d = hub.call("GET", f"/crm/v3/properties/{obj}/{pr}")
-            except RuntimeError:
-                continue
+            d = hub.call("GET", f"/crm/v3/properties/{obj}/{pr}")   # a failed lookup stops the run: labels must come from HubSpot, never fall back to raw values
             options.setdefault(pr, {}).update({o["value"]: o["label"] for o in d.get("options", [])})
     return {"pipelines": pipes, "stages": stages, "owners": owners, "options": options}
 

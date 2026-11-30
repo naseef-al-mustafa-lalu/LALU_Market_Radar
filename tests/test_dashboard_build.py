@@ -82,3 +82,19 @@ def test_source_labels_come_from_hubspot_and_map_back_to_the_raw_value():
     assert [lab["src"]({"source_category": v}) for v in ("Direct Traffic", "Organic", "Email Marketing", "")] == ["Website (Direct Traffic)", "Organic", "Email (Email Marketing)", ""]
     assert [SY.src_label(lab["src"]({"source_category": v})) for v in ("Direct Traffic", "Organic", "Email Marketing")] == ["Direct Traffic", "Organic", "Email Marketing"]
     assert lab["has"]({"hs_analytics_source": "OFFLINE"}) == "Offline Sources (OFFLINE)"
+
+
+def test_nothing_is_dropped_silently(tmp_path):
+    import pull_writers as PW
+    import sync as SY
+    snap = {"lead": {"1": {"hs_pipeline": "lead-pipeline-id"}, "2": {"hs_pipeline": "new-pipeline"}}, "deal": {"1": {"pipeline": "default"}, "2": {"pipeline": "x"}, "3": {"pipeline": "y"}}}
+    notes = DB.unhandled(snap, {"dq_skipped": 3, "strat_no_contact": 1})
+    assert len(notes) == 4 and notes[0].startswith("1 leads") and notes[1].startswith("2 deals")
+    skipped = []
+    lines = PW.dq_rows({"7": {"hs_v2_date_entered_salesqualifiedlead": "2026-01-01T00:00:00Z", "lifecyclestage": "customer"}}, {}, {}, lambda v: v, skipped=skipped)
+    assert lines == [] and skipped == ["7"]
+    pull = tmp_path / "s.tsv"
+    pull.write_text("Commercial Model\tn\tpum\nNew Model (X)\t1\t10\n")
+    import pytest
+    with pytest.raises(RuntimeError, match="Commercial Models in HubSpot changed"):
+        DB.pum_models_from_snapshot(str(pull), [{"m": "Old", "model": "Old (O)", "n": 1, "pum": 1, "cpum": 1, "cn": 0}], {"deal": {}, "company": {}}, SY, [])
