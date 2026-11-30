@@ -24,3 +24,25 @@ increment 3, when the HubSpot API ingestion supplies the records. Each is valida
 * Build from the **snapshot**, never by merging a pull into the previous published copy: that merge is how 2 Nov got into the daily series twice (fixed in `build_daily`, which now replaces exactly the dates a pull covers).
 * The 93 checks are evaluated by the dashboard page itself (Reconciliation tab), not in Python. The sync gate therefore runs the page headlessly (Playwright, as `tests/dashboards_nav_smoke.py` does) against the built datasets and reads "n of 93"; the HubSpot side of each check is `recon`, taken from independent API totals.
 * 26 of the 93 checks have no control pull (targets, fixed settings, cohort figures): they keep their template value, and the page marks which are fixed.
+
+## Review of the 12 (1 Dec 2026): needed or not, and how each joins the sync
+Checked against the dashboard code (`sales-dashboard-source/app.js`, the page that is live): which tiles read each dataset.
+
+| Dataset | Needed? | Where the page uses it | How it joins the sync (no manual comparison) |
+|---|---|---|---|
+| churn | **No** | Nothing reads it: only `svc_churn` is read. | Stop publishing it and drop the `s_churn` pull. |
+| svc_churn | Yes, core | 23+ tiles (PuM, ACV, win rate) | Services objects in the snapshot, with deal and company links; control: HubSpot's service totals by stage |
+| deal_org | Yes | org type column in the deals tables | Open deals + their companies' `org_type` from the snapshot ("any Group company = Group"); control: open-deal count |
+| lead_reason | Yes | disqualification reasons chart and MQL table | `hs_lead_disqualification_reason` per disqualified lead from the lead snapshot; control: HubSpot's disqualified-lead total |
+| mql_src | Yes | MQL by source (Marketing coverage chart) | contacts by MQL month and `hs_analytics_source` from the contact snapshot (`emit.series` has the rule); control: sum = HubSpot's MQL contacts ever (an existing control) |
+| sql_src | Yes | SQL by month beside MQL | rule unrecovered (see above). Find it by rebuilding candidates from the snapshot and comparing with the published months once, then keep the one that matches; control: sum = qualified leads |
+| mql_action | Yes | campaign and event tables, channel charts | the contact property behind "Form submission / Meeting booked / ..." is not in the kit: ingest the candidate properties for MQL contacts and cross-tabulate against the published values once to find it; control: every MQL contact has an action or "Not identifiable" |
+| mkt_mql_lt | Yes | latest-touch view of MQLs | latest-touch category and detail per MQL contact from the snapshot; the second field is found the same way as mql_action |
+| cohort_days | Yes | cohort chart and table (days between stages) | RUNBOOK step 11 as code on contact dates + the first Sales deal per contact; control: cohort sizes equal `mkt_cohort` |
+| dq_segment | Yes | Data quality tiles and table | `dq.py` states + lead, deal and service links from the snapshot; control: members + waiting + left = SQL contacts with no deal (existing control) |
+| event_deals | Yes | Event revenue table | contacts by source detail and Sales deals on Event contacts from the snapshot; `touch` needs its rule from `sync3/event/touch.json` |
+| sync_runs | Yes | Latest syncs table | written from `dashboard_sync_runs` by the sync itself; the 39 chat-written rows stay as history |
+
+The efficient shape: one snapshot feeds one module of pure builders (a registry: dataset -> builder, inputs, control). Each builder is checked against the published dataset ONCE (the T2 method, offline,
+with the discovery step above for sql_src, mql_action and mkt_mql_lt). After that every dataset has an automatic guard on every run: its control is an independent HubSpot total that goes into the 93 checks, so a
+wrong build stops publishing (`checks_failed`) instead of needing someone to compare by eye.
