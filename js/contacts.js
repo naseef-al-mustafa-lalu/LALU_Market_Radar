@@ -235,7 +235,7 @@ function ctSettings() {
 }
 
 function renderContacts() {
-  const box = $("ct-body"); if (!box || currentTab !== "contacts") return;
+  const box = $("ct-body"); if (!box || (currentTab !== "contacts" && !(currentTab === "settings" && ctSub === "settings"))) return;   // contacts settings also draw inside Admin › Settings
   $("ct-sub").querySelectorAll("button").forEach(b => b.className = "px-3 py-1 rounded-md " + (b.dataset.c === ctSub ? "bg-white shadow-sm" : "text-slate-500"));
   box.innerHTML = ctSub === "review" ? ctReview() : ctSub === "segments" ? ctSegmentsHub() : ctSub === "neverbounce" ? ctNeverbounce() : ctSub === "apollo" ? ctApolloView() : ctSub === "settings" ? ctSettings() : ctList();
   }

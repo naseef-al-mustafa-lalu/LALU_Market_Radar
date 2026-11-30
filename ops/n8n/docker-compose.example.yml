@@ -1,0 +1,16 @@
+# Example: run n8n with the Atlas jobs. Copy next to your existing n8n setup and merge what you need.
+services:
+  n8n:
+    build: .                      # ops/n8n/Dockerfile
+    restart: unless-stopped
+    ports: ["5678:5678"]
+    environment:
+      NODES_EXCLUDE: "[]"         # recent n8n versions switch the Execute Command step off by default; this turns it back on
+      GENERIC_TIMEZONE: "UTC"     # the Atlas schedules are written in UTC, as on GitHub
+      ATLAS_ENV_FILE: /etc/atlas/atlas.env
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - /opt/atlas:/opt/atlas                       # a clone of the repo, writable by the container user (uid 1000)
+      - /etc/atlas/atlas.env:/etc/atlas/atlas.env:ro
+volumes:
+  n8n_data:

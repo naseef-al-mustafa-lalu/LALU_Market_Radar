@@ -16,7 +16,23 @@ on:
 concurrency: neverbounce
 
 jobs:
+  where:   # the switch in Atlas › Admin › Connections: scheduled runs stand down when the jobs run on n8n (ops/n8n)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      runner: ${{ steps.r.outputs.runner }}
+    steps:
+      - id: r
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          r=$(curl -fsS -m 15 -X POST "$SUPABASE_URL/rest/v1/rpc/job_runner" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' | tr -d '"' || true)
+          [ "$r" = n8n ] || r=github   # unreadable means GitHub, so a job never runs twice
+          echo "runner=$r" >> "$GITHUB_OUTPUT"; echo "Scheduled jobs run on: $r"
   check:
+    needs: where
+    if: ${{ github.event_name != 'schedule' || needs.where.outputs.runner != 'n8n' }}   # Run workflow by hand always works
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:

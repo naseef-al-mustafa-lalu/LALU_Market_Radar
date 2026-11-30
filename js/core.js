@@ -2,6 +2,7 @@
 const SUPABASE_URL = "https://qvdnpvouqecfsinsvvwf.supabase.co";
 const SUPABASE_KEY = "sb_publishable_LpkAFZSZ977KX590OHJcXw_MMhtKxUy"; // publishable key: safe to expose, access is enforced by RLS
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+window.atlasDb = db;   // lets same-origin embedded dashboards (dashboards/*) read their data with this signed-in client
 const $ = id => document.getElementById(id);
 const PAGE = 100;
 let practices = [], byOds = new Map(), filtered = [], shown = 0, signals = [], sigShown = 0, sigList = [], channel = null, lastRunDate = null;
