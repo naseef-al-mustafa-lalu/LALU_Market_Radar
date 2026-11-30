@@ -179,11 +179,57 @@ def discover_sql_src(snap, pub):
         print("SQLSRC distance %3d | total %3d | exact %s | %s" % (dist, tot, exact, name))
 
 
+def discover_event_deals(snap, pub):
+    """How is event_deals made? Contact counts per event, the touch date, and the deals, each compared with the snapshot (counts and categories only)."""
+    d = pub["event_deals"]
+    ev = {i: c for i, c in snap["contact"].items() if c.get("source_category") == "Event"}
+    cnt = collections.Counter(c.get("um_source_detail_1") for c in ev.values())
+    print("EVENT contacts published:", d["contacts"], "| snapshot source_category=Event by detail:", dict(cnt))
+    touch = d["touch"]
+    print("EVENT touch contacts published %d, in snapshot Event contacts %d, overlap %d" % (len(touch), len(ev), len(set(touch) & set(ev))))
+    cand = {"createdate": "createdate", "first analytics timestamp": "hs_analytics_first_timestamp", "first conversion": "first_conversion_date", "recent conversion": "recent_conversion_date", "MQL date": SB.MQL,
+            "New date": "hs_v2_date_entered_lead", "SQL date": "hs_v2_date_entered_salesqualifiedlead"}
+    for name, prop in cand.items():
+        ok = tot = 0
+        for i, tv in touch.items():
+            c = snap["contact"].get(i)
+            if not c:
+                continue
+            tot += 1
+            ok += (SB._date_utc(c.get(prop)) == list(tv.values())[0])
+        print("EVENT touch date = %s: %d of %d" % (name, ok, tot))
+    pdeals = {r[1]: r for r in d["deals"]}
+    pipes = collections.Counter((snap["deal"].get(i) or {}).get("pipeline", "not in snapshot") for i in pdeals)
+    print("EVENT published deals by pipeline:", dict(pipes))
+    evc = set(ev)
+    linked = collections.defaultdict(set)
+    for i, dl in snap["deal"].items():
+        for cid in (dl.get("_assoc") or {}).get("contacts", []):
+            if cid in evc:
+                linked[i].add(cid)
+    print("EVENT deals linked to an Event-source contact: %d (published %d, overlap %d); by pipeline %s" % (len(linked), len(pdeals), len(set(linked) & set(pdeals)), dict(collections.Counter(snap["deal"][i].get("pipeline") for i in linked))))
+    ok = collections.Counter()
+    for i, r in pdeals.items():
+        dl = snap["deal"].get(i)
+        if not dl:
+            continue
+        ok["created"] += (SB._date_utc(dl.get("createdate")) == r[3])
+        ok["closedate"] += (SB._date_utc(dl.get("closedate")) == r[4])
+        ok["amount"] += (abs(float(dl.get("amount") or 0) - float(r[5] or 0)) < 0.01)
+        ok["pum contracted"] += (int(float(dl.get("contracted_patient_list_size") or dl.get("patient_list_size") or 0)) == int(r[6] or 0))
+        ok["status won"] += ((str(dl.get("hs_is_closed_won")).lower() == "true") == (r[2] == "won"))
+    print("EVENT deal field agreement (of %d published deals in the snapshot): %s" % (sum(1 for i in pdeals if i in snap["deal"]), dict(ok)))
+    print("EVENT deal statuses published:", dict(collections.Counter(r[2] for r in d["deals"])))
+
+
 def main():
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     dash = os.environ.get("DS_DASHBOARD") or "sales_shadow"
     snap = {k: snapshot(rest, dash, k) for k in ("contact", "deal", "lead", "company", "service")}
     print("snapshot:", {k: len(v) for k, v in snap.items()})
+    if os.environ.get("DS_DISCOVER") == "event_deals":
+        discover_event_deals(snap, {"event_deals": [r["payload"] for r in rest.select_all("dashboard_datasets", "payload", order="name", params={"dashboard": "eq.sales", "name": "eq.event_deals"})][0]})
+        return
     if os.environ.get("DS_DISCOVER") == "sql_src":
         discover_sql_src(snap, {"sql_src": [r["payload"] for r in rest.select_all("dashboard_datasets", "payload", order="name", params={"dashboard": "eq.sales", "name": "eq.sql_src"})][0]})
         return
