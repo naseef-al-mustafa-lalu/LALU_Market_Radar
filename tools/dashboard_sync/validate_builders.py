@@ -118,6 +118,20 @@ def main():
         eq["deal"] += ((a.get("deals") or [""])[0] == r["deal"])
         eq["company"] += ((a.get("companies") or [""])[0] == r["company"])
     print("svc_churn field agreement (of %d):" % len(ps), dict(eq))
+    nm = collections.Counter()
+    samples = []
+    for i, r in ps.items():
+        s = sv.get(i) or {}
+        a = s.get("_assoc") or {}
+        cn = (snap["company"].get((a.get("companies") or [""])[0]) or {}).get("name") or ""
+        hn = s.get("hs_name") or ""
+        nm["= company name"] += (cn == r["name"])
+        nm["= hs_name"] += (hn == r["name"])
+        nm["hs_name starts with published"] += hn.startswith(r["name"])
+        nm["published starts with company name"] += r["name"].startswith(cn) and bool(cn)
+        if len(samples) < 4 and cn != r["name"]:
+            samples.append({"published": r["name"], "company": cn, "service": hn})
+    print("svc_churn name agreement:", dict(nm), "| samples (business names):", samples)
     print("lead reasons labels:", dict(list(labels["lead_reason"].items())[:14]))
     print("lead reasons in HubSpot:", dict(raw.most_common(12)))
     print("lead reasons published:", dict(collections.Counter(r["r"] for r in pub["lead_reason"]).most_common(12)))
