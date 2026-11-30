@@ -121,7 +121,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         post(text)
         return {"run": run_id, "status": status, "mode": mode, "checks": [agree, total], "written": written, "dashboard": target}
-    except Exception as e:  # noqa: BLE001  nothing is published on any error
+    except (Exception, SystemExit) as e:  # noqa: BLE001  nothing is published on any error; the toolkit stops with SystemExit, which must still close the run (it was left 'running')
         msg = str(e)[:300]
         try:
             finish_run(rest, run_id, "failed", now, error=msg)
