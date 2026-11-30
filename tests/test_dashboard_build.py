@@ -60,20 +60,20 @@ def test_write_pulls_and_overlay(tmp_path):
     assert DB.overlay(str(tmp_path), {"b": 2}, ["a", "_page"]) == {"a": [1], "b": 2}
 
 
-def test_pum_models_contracted_size_is_the_non_churned_services():
+def test_pum_models_contracted_size_is_the_one_on_the_deal():
     import sync as SY
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         pull = Path(d) / "s.tsv"
         pull.write_text("Commercial Model\tn\tpum\nGP eMR (GP eMR)\t3\t300\nPAYG (PAYG)\t2\t20\n")
-        snap = {"service": {"1": {"current_subscription": "GP eMR", "contracted_patient_list_size": "100", "_assoc": {"companies": ["a"]}},
-                            "2": {"current_subscription": "GP eMR", "contracted_patient_list_size": "70", "_assoc": {"companies": ["b", "a"]}},
-                            "3": {"current_subscription": "GP eMR", "contracted_patient_list_size": "999", "date_churned": "2026-01-01", "_assoc": {"companies": ["c"]}},
-                            "4": {"current_subscription": "GP eMR", "_assoc": {"companies": ["d"]}}}}
+        snap = {"company": {"a": {"current_subscription": "GP eMR", "lifecyclestage": "customer", "_assoc": {"deals": ["1", "2"]}}, "b": {"current_subscription": "GP eMR", "lifecyclestage": "customer", "_assoc": {"deals": ["3"]}},
+                            "c": {"current_subscription": "GP eMR", "lifecyclestage": "opportunity", "_assoc": {"deals": ["3"]}}, "d": {"current_subscription": "GP eMR", "lifecyclestage": "customer"}},
+                "deal": {"1": {"hs_is_closed_won": "true", "closedate": "2026-01-01", "contracted_patient_list_size": "100"}, "2": {"hs_is_closed_won": "true", "closedate": "2026-06-01", "contracted_patient_list_size": "150"},
+                         "3": {"hs_is_closed_won": "true", "closedate": "2026-02-01", "contracted_patient_list_size": "70"}}}
         old = [{"m": "GP eMR", "model": "GP eMR (GP eMR)", "n": 2, "pum": 250, "cpum": 260, "cn": 2}, {"m": "PAYG", "model": "PAYG (PAYG)", "n": 2, "pum": 20, "cpum": 20, "cn": 0}]
         notes = []
         out = DB.pum_models_from_snapshot(str(pull), old, snap, SY, notes)
-    assert (out[0]["cpum"], out[0]["cn"], out[0]["n"]) == (170, 2, 3) and out[1]["cpum"] == 20 and len(notes) == 1
+    assert (out[0]["cpum"], out[0]["cn"], out[0]["n"]) == (220, 2, 3) and out[1]["cpum"] == 20 and len(notes) == 1   # the latest won deal of each company: 150 + 70
 
 
 def test_source_labels_come_from_hubspot_and_map_back_to_the_raw_value():
