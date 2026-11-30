@@ -85,7 +85,8 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
     publishing, with the run as it will be recorded (start time, mode, what was pulled, checks, report). Returns the finished run's summary."""
     env = env if env is not None else os.environ
     now = now or datetime.now(timezone.utc)
-    post = post or (lambda text: slack.post(text) if slack.configured() else print(text))
+    # The full report goes to Slack and to dashboard_sync_runs (read in Atlas, behind sign-in). The repository is public, so its Actions log gets the title and the check count only.
+    post = post or (lambda text: slack.post(text) if slack.configured() else print("\n".join(text.splitlines()[:2])))
     on = publish_enabled(env)
     target = dashboard or target_dashboard(on)
     state = (rest.select_all("dashboard_sync_state", "*", order="dashboard", params={"dashboard": f"eq.{target}"}) or [{}])[0]
