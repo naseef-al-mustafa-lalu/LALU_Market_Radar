@@ -60,7 +60,7 @@ def keep(kind, rec):
         props["em"] = 1 if props.pop("email", None) else 0
     for k in ("hs_object_id",):
         props.pop(k, None)
-    assoc = {a: [str(x["id"]) for x in ((rec.get("associations") or {}).get(a) or {}).get("results", [])] for a in KINDS[kind][3] if (rec.get("associations") or {}).get(a)}
+    assoc = {a: list(dict.fromkeys(str(x["id"]) for x in ((rec.get("associations") or {}).get(a) or {}).get("results", []))) for a in KINDS[kind][3] if (rec.get("associations") or {}).get(a)}   # HubSpot lists a link once for each of its association types: keep each id once
     if assoc:
         props["_assoc"] = assoc
     return str(rec["id"]), props
@@ -170,7 +170,11 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
 
 def snapshot(rest, dashboard, kind):
     """The stored records of one kind as {id: properties}."""
-    return {r["id"]: r["props"] for r in rest.select_all("dashboard_sync_snapshot", "id,props", order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)}
+    out = {r["id"]: r["props"] for r in rest.select_all("dashboard_sync_snapshot", "id,props", order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)}
+    for props in out.values():   # records stored before the de-duplication hold each linked id once per association type
+        for k, ids in (props.get("_assoc") or {}).items():
+            props["_assoc"][k] = list(dict.fromkeys(ids))
+    return out
 
 
 def main():

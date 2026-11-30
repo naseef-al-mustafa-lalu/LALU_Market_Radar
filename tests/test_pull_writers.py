@@ -21,3 +21,14 @@ def test_the_written_file_is_read_back_by_the_build_loader_in_id_order(tmp_path)
     rows = L.load(str(path))
     assert n == 2 and [r["hs_object_id"] for r in rows] == ["3", "20"] and rows[0]["amount"] == "7"
     assert json.loads(json.load(open(path))[0]["text"])["results"][0]["content"]
+
+
+def test_strat_rows_layout_and_labels():
+    leads = {"11": {"hs_pipeline": "3996662008", "hs_lead_name": "SSP Health ", "hs_createdate": "2026-08-03T10:00:00Z", "hs_lead_label": "HOT", "hubspot_owner_id": "7",
+                    "hs_pipeline_stage": "5", "hs_primary_contact_id": "c1", "hs_lead_outreach_activity_count": "2"},
+             "12": {"hs_pipeline": "lead-pipeline-id", "hs_lead_name": "Not strategic"}}
+    out = W.strat_rows(leads, {"c1": {"firstname": "Andy ", "lastname": "S", "company": "SSP"}}, {"5": "Discovery"}, {"7": "Richard"}, {"HOT": "Hot"}).splitlines()
+    assert out[0].startswith("Lead Name [hs_lead_name]\tRecord ID")
+    f = out[1].split("\t")
+    assert f[:4] == ["SSP Health ", "11", "2026-08-03", "Hot (HOT)"] and f[6] == "Richard (7)" and f[7] == "Andy " and f[8] == "Discovery (5)"
+    assert out[-1] == "Showing 1 of 1 total results." and len(out) == 4
