@@ -361,10 +361,10 @@ def run_build(today, base=None, d=None, only=None):
         strat = AL.parse_header_tsv(f('strat_pull.tsv')) if have(f('strat_pull.tsv')) else None
         enrich = json.load(open(f('lead_enrich.json'))) if have(f('lead_enrich.json')) else None
         dele = json.load(open(f('lead_deleted.json'))) if have(f('lead_deleted.json')) else None
-        res, rep = AL.apply_changed(L.load(f('leads_changed.json')), base, strat, enrich, deleted=dele); out.update(res); notes.append('leads: ' + json.dumps({k: v for k, v in rep.items() if v}, ensure_ascii=False))
+        res, rep = AL.apply_changed(L.load(f('leads_changed.json')), base, strat, enrich, deleted=dele); out.update(res); notes.append('leads: ' + json.dumps({k: (len(v) if isinstance(v, (list, dict, set, tuple)) else v) for k, v in rep.items() if v}, ensure_ascii=False))   # counts only: names and ids stay out of the log
     else: notes.append('leads_changed.json not saved: leads not rebuilt')
     if have(f('c_mql_p1.json')) and have(f('c_mql_p2.json')):
-        res = build_mql_contacts(L.load(f('c_mql_p1.json')) + L.load(f('c_mql_p2.json')), base); notes.append('MQL contacts: merged away %s, new %s' % (res.pop('_merged_away'), res.pop('_new_mql'))); out.update(res)
+        res = build_mql_contacts(L.load(f('c_mql_p1.json')) + L.load(f('c_mql_p2.json')), base); notes.append('MQL contacts: merged away %d, new %d' % (len(res.pop('_merged_away')), len(res.pop('_new_mql')))); out.update(res)
     if have(f('c_sqo.json')):
         sq = L.load(f('c_sqo.json')); out.update(build_sqo(sq))
         if st is not None:
