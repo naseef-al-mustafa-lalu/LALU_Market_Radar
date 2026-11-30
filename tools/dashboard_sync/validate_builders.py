@@ -154,6 +154,12 @@ def main():
     ma = SB.mql_action(snap)
     mis = collections.Counter((pub["mql_action"][i], ma[i]) for i in pub["mql_action"] if i in ma and ma[i] != pub["mql_action"][i])
     print("mql_action: published label -> built label, where they differ:", {"%s -> %s" % k: v for k, v in mis.most_common(12)})
+    for i in pub["mql_action"]:
+        if i in ma and ma[i] != pub["mql_action"][i]:   # the 18: gaps in days (MQL minus each candidate) so the tie-break and the event rule can be read off
+            c = snap["contact"][i]
+            g = {k[:5]: round((SB._ts(c[SB.MQL]) - SB._ts(c[p])) / 86400000, 2) for k, p in (("form", "recent_conversion_date"), ("mkt click", "hs_email_last_click_date"), ("sales click", "hs_sales_email_last_clicked"),
+                 ("meeting", "engagements_last_meeting_booked"), ("created", "createdate"), ("first ts", "hs_analytics_first_timestamp"), ("last ts", "hs_analytics_last_timestamp")) if c.get(p)}
+            print("MISMATCH published=%s built=%s src=%s/%s gaps=%s" % (pub["mql_action"][i], ma[i], c.get("source_category"), c.get("um_source_detail_1"), g))
     mq = [i for i, c in snap["contact"].items() if c.get(SB.MQL) and i not in pub["mkt_mql_lt"]]   # contacts with an MQL date that the published list lacks: their dates and stage (no names)
     print("MQL contacts missing from the published list:", [{"lc": snap["contact"][i].get("lifecyclestage"), "mql": SB._date_utc(snap["contact"][i].get(SB.MQL)), "modified": snap["contact"][i].get("lastmodifieddate", "")[:10], "created": snap["contact"][i].get("createdate", "")[:10]} for i in mq][:6])
     raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
