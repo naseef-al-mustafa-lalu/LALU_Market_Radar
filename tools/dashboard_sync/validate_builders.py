@@ -256,6 +256,12 @@ def discover_event_deals(snap, pub):
         dl = snap["deal"].get(i) or {}
         cs = (dl.get("_assoc") or {}).get("contacts", [])
         print("EVENTDEALS only-published:", {"pipeline": dl.get("pipeline"), "contacts": len(cs), "event contacts": sum(1 for c in cs if c in ev_of), "event": pdeals0[i][0], "status": pdeals0[i][2], "closed": str(dl.get("hs_is_closed"))})
+    for i in sorted(set(pdeals0) - set(cand))[:5]:
+        dl = snap["deal"].get(i) or {}
+        cs = (dl.get("_assoc") or {}).get("contacts", [])
+        print("EVENTDEALS only-published deal sources:", {k: dl.get(k) for k in ("ft_source_category", "ft_source_detail_1", "lt_source_category", "lt_source_detail_1")}, "| associated contacts' first/latest touch:", [(snap["contact"].get(c, {}).get("source_category"), snap["contact"].get(c, {}).get("um_source_detail_1"), snap["contact"].get(c, {}).get("um_lt_source_category"), snap["contact"].get(c, {}).get("um_lt_source_detail_1")) for c in cs], "| published event", pdeals0[i][0])
+    ext = {i for i, dl in snap["deal"].items() if dl.get("pipeline") in ("default", "2298660077") and (dl.get("ft_source_category") == "Event" or dl.get("lt_source_category") == "Event")}
+    print("EVENTDEALS deals whose own first or latest source category is Event: %d | in published %d | published deals that are not in the candidate but are in this set: %d" % (len(ext), len(ext & set(pdeals0)), len((ext & set(pdeals0)) - set(cand))))
     for i in sorted(set(cand) - set(pdeals0))[:5]:
         dl = snap["deal"][i]
         print("EVENTDEALS only-candidate:", {"pipeline": dl.get("pipeline"), "created": SB._date_utc(dl.get("createdate")), "closed": str(dl.get("hs_is_closed")), "won": str(dl.get("hs_is_closed_won")), "events": cand[i]})
