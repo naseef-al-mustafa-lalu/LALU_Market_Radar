@@ -1,5 +1,6 @@
 """Datasets built straight from the snapshot ({kind: {record id: properties}}), each a pure function. validate_builders.py checks each one against the published dataset (counts only in the output)."""
 import collections
+import re
 from datetime import datetime, timezone
 
 UTC = timezone.utc
@@ -78,6 +79,15 @@ def deal_org(snap, labels=None):
     return out
 
 
+_PRODUCT_TAIL = re.compile(r"\s*[-\u2013]\s*(?:\n|\s)*(?:GP\s+)?(?:eMR|ReportSure|Freemium|PAYG|Pay as you go|Subscri|Self Service|SAR)\b.*$", re.I | re.S)
+
+
+def service_name(hs_name, company_name):
+    """A short display name: the service's own name without the product part ("... - eMR+ - Subscription"), else the company's name. The published names were shortened by hand in places, so exact agreement is not expected."""
+    n = _PRODUCT_TAIL.sub("", (hs_name or "").replace("\n", " ")).strip(" -\u2013")
+    return n or company_name or ""
+
+
 def svc_churn(snap, labels=None):
     """[{id, name, created, churned, deal, company}]: every Service that is linked to a deal (its name is its company's name, dates are UTC dates; churned is blank until it churns)."""
     out = []
@@ -86,7 +96,7 @@ def svc_churn(snap, labels=None):
         if not a.get("deals"):
             continue
         comp = (a.get("companies") or [""])[0]
-        out.append({"id": i, "name": (snap["company"].get(comp) or {}).get("name") or "", "created": _date_utc(sv.get("hs_createdate")), "churned": _date_utc(sv.get("date_churned")), "deal": a["deals"][0], "company": comp})
+        out.append({"id": i, "name": service_name(sv.get("hs_name"), (snap["company"].get(comp) or {}).get("name")), "created": _date_utc(sv.get("hs_createdate")), "churned": _date_utc(sv.get("date_churned")), "deal": a["deals"][0], "company": comp})
     return out
 
 

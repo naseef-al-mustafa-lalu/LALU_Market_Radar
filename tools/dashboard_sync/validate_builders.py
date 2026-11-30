@@ -53,7 +53,15 @@ def modified_after(snap, kind, key):
 KIND_OF = {"svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
 
 
-def compare(built, pub, snap=None, kind=None):
+IGNORE = {"svc_churn": ("name",)}   # fields that are hand-written display text in the published copy: reported separately, not counted as differences
+
+
+def strip(rows, fields):
+    return [{k: v for k, v in r.items() if k not in fields} for r in rows] if fields and isinstance(rows, list) else rows
+
+
+def compare(built, pub, snap=None, kind=None, ignore=()):
+    built, pub = strip(built, ignore), strip(pub, ignore)
     b, p = entries(built), entries(pub)
     only_b, only_p = [k for k in b if k not in p], [k for k in p if k not in b]
     differ = [k for k in b if k in p and b[k] != p[k]]
@@ -79,7 +87,10 @@ def main():
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
     labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}
     for name, fn in SB.BUILDERS.items():
-        print(name, json.dumps(compare(fn(snap, labels), pub[name], snap, KIND_OF.get(name))))
+        print(name, json.dumps(compare(fn(snap, labels), pub[name], snap, KIND_OF.get(name), IGNORE.get(name, ()))))
+        if name == "svc_churn":
+            bn = {r["id"]: r["name"] for r in fn(snap, labels)}
+            print("svc_churn name agreement with the published names:", sum(1 for r in pub[name] if bn.get(r["id"]) == r["name"]), "of", len(pub[name]))
     mq = [i for i, c in snap["contact"].items() if c.get(SB.MQL) and i not in pub["mkt_mql_lt"]]   # contacts with an MQL date that the published list lacks: their dates and stage (no names)
     print("MQL contacts missing from the published list:", [{"lc": snap["contact"][i].get("lifecyclestage"), "mql": SB._date_utc(snap["contact"][i].get(SB.MQL)), "modified": snap["contact"][i].get("lastmodifieddate", "")[:10], "created": snap["contact"][i].get("createdate", "")[:10]} for i in mq][:6])
     raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
