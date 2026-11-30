@@ -102,4 +102,34 @@ def svc_churn(snap, labels=None, prev=None):
     return out
 
 
-BUILDERS = {"svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}
+ACTIONS = (("Form submission", "recent_conversion_date"), ("Marketing email click", "hs_email_last_click_date"), ("Sales email click", "hs_sales_email_last_clicked"), ("Meeting booked", "engagements_last_meeting_booked"))
+ACTION_WINDOW_MS = 2 * 86400000   # the activity that led to the MQL happened within two days before it (published gaps: 0 to 1.8 days)
+
+
+def _ts(v):
+    if v in (None, ""):
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        return int(datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp() * 1000)
+
+
+def mql_action(snap, labels=None):
+    """{contact id: what led to the MQL}: the activity (form conversion, marketing email click, sales email click, meeting booked) whose time is closest before the MQL date and within two days of it; otherwise
+    'Event registration' for a contact from a Webinar source, else 'Not identifiable'. Needs the contact properties named above (DS_DISCOVERY pulls them; add them to CONTACT_PROPS before this goes live)."""
+    out = {}
+    for i, c in snap["contact"].items():
+        m = _ts(c.get(MQL))
+        if m is None:
+            continue
+        best = None
+        for label, prop in ACTIONS:
+            t = _ts(c.get(prop))
+            if t is not None and -3600000 <= m - t <= ACTION_WINDOW_MS and (best is None or m - t < best[0]):
+                best = (m - t, label)
+        out[i] = best[1] if best else ("Event registration" if c.get("source_category") == "Webinar" else "Not identifiable")
+    return out
+
+
+BUILDERS = {"mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

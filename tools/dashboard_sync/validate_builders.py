@@ -50,7 +50,7 @@ def modified_after(snap, kind, key):
     return None
 
 
-KIND_OF = {"svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
+KIND_OF = {"mql_action": "contact", "svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
 
 
 IGNORE = {"svc_churn": ("name",)}   # fields that are hand-written display text in the published copy: reported separately, not counted as differences
@@ -151,6 +151,9 @@ def main():
         if name == "svc_churn":
             bn = {r["id"]: r["name"] for r in fn(snap, labels, None)}
             print("svc_churn name agreement with the published names:", sum(1 for r in pub[name] if bn.get(r["id"]) == r["name"]), "of", len(pub[name]))
+    ma = SB.mql_action(snap)
+    mis = collections.Counter((pub["mql_action"][i], ma[i]) for i in pub["mql_action"] if i in ma and ma[i] != pub["mql_action"][i])
+    print("mql_action: published label -> built label, where they differ:", {"%s -> %s" % k: v for k, v in mis.most_common(12)})
     mq = [i for i, c in snap["contact"].items() if c.get(SB.MQL) and i not in pub["mkt_mql_lt"]]   # contacts with an MQL date that the published list lacks: their dates and stage (no names)
     print("MQL contacts missing from the published list:", [{"lc": snap["contact"][i].get("lifecyclestage"), "mql": SB._date_utc(snap["contact"][i].get(SB.MQL)), "modified": snap["contact"][i].get("lastmodifieddate", "")[:10], "created": snap["contact"][i].get("createdate", "")[:10]} for i in mq][:6])
     raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
