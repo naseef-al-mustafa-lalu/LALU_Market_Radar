@@ -94,6 +94,30 @@ def main():
     po = {r["id"]: r["t"] for r in pub["deal_org"]}
     gone = collections.Counter(("not in snapshot" if i not in snap["deal"] else "now closed" if str(snap["deal"][i].get("hs_is_closed")).lower() == "true" else "still open") for i in po if i not in {r["id"] for r in SB.deal_org(snap)})
     print("deal_org: published deals not in the build:", dict(gone), "| open deals missing from the published list:", len([r for r in SB.deal_org(snap) if r["id"] not in po]))
+    ps = {r["id"]: r for r in pub["svc_churn"]}
+    sv = snap["service"]
+    def prof(ids):
+        c = collections.Counter()
+        for i in ids:
+            s = sv.get(i)
+            if s is None:
+                c["not in snapshot"] += 1
+                continue
+            a = s.get("_assoc") or {}
+            c[("stage=%s" % s.get("hs_pipeline_stage"), "churned=%s" % bool(s.get("date_churned")), "deal=%s" % bool(a.get("deals")), "company=%s" % bool(a.get("companies")))] += 1
+        return {str(k): v for k, v in c.most_common(10)}
+    print("svc_churn published services (by stage / churned / has deal / has company):", prof(ps))
+    print("svc_churn all services in HubSpot:", prof(sv))
+    eq = collections.Counter()
+    for i, r in ps.items():
+        s = sv.get(i) or {}
+        a = s.get("_assoc") or {}
+        eq["name"] += (s.get("hs_name") == r["name"])
+        eq["churned"] += ((s.get("date_churned") or "")[:10] == r["churned"])
+        eq["created"] += ((s.get("hs_createdate") or "")[:10] == r["created"])
+        eq["deal"] += ((a.get("deals") or [""])[0] == r["deal"])
+        eq["company"] += ((a.get("companies") or [""])[0] == r["company"])
+    print("svc_churn field agreement (of %d):" % len(ps), dict(eq))
     print("lead reasons labels:", dict(list(labels["lead_reason"].items())[:14]))
     print("lead reasons in HubSpot:", dict(raw.most_common(12)))
     print("lead reasons published:", dict(collections.Counter(r["r"] for r in pub["lead_reason"]).most_common(12)))
