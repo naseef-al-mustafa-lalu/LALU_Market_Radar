@@ -157,7 +157,25 @@ def snapshot(rest, dashboard, kind):
     return {r["id"]: r["props"] for r in rest.select_all("dashboard_sync_snapshot", "id,props", order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)}
 
 
-if __name__ == "__main__":   # counts check: python -m src.dashboard_pull  (read-only on HubSpot: the snapshot size HubSpot would give, no database writes)
+def main():
+    """python -m src.dashboard_pull  with DS_PULL=count (default: HubSpot's totals only, no database writes) or DS_PULL=snapshot (a full pull into the shadow snapshot, then a count comparison).
+    DS_KINDS limits the kinds (comma separated). Prints counts only."""
     import os
+    kinds = [k for k in (os.environ.get("DS_KINDS") or "").split(",") if k in KINDS] or list(KINDS)
     h = Hub(os.environ["HUBSPOT_TOKEN"])
-    print(json.dumps({k: total(h, k) for k in KINDS}))
+    totals = {k: total(h, k) for k in kinds}
+    print("HubSpot totals:", json.dumps(totals))
+    if (os.environ.get("DS_PULL") or "count") != "snapshot":
+        return
+    from .common import Rest
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    started = datetime.now(timezone.utc)
+    got = pull_snapshot(rest, "full", {"dashboard": "sales_shadow"}, 0, hub=h, kinds=kinds)["records"]
+    stored = {k: len(rest.select_all("dashboard_sync_snapshot", "id", order="id", params={"dashboard": "eq.sales_shadow", "kind": f"eq.{k}"}, page=1000)) for k in kinds}
+    print("Pulled:", json.dumps(got), "| stored:", json.dumps(stored), "| minutes:", round((datetime.now(timezone.utc) - started).total_seconds() / 60, 1))
+    for k in kinds:
+        print(f"  {k}: HubSpot {totals[k]}, pulled {got[k]}, stored {stored[k]}" + ("" if totals[k] == got[k] == stored[k] else "  <-- differs"))
+
+
+if __name__ == "__main__":
+    main()

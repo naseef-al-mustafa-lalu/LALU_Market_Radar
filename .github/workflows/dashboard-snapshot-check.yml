@@ -1,0 +1,28 @@
+name: Dashboard snapshot check
+on:
+  workflow_dispatch:
+    inputs:
+      pull:
+        description: 'count = only HubSpot''s totals (no writes); snapshot = a full pull into the shadow snapshot, then compare the counts'
+        default: 'count'
+      kinds:
+        description: 'Kinds to include, comma separated (contact,deal,lead,company,service); empty = all'
+        required: false
+        default: ''
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Count, and optionally pull the snapshot (counts only in the log)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          DS_PULL: ${{ inputs.pull }}
+          DS_KINDS: ${{ inputs.kinds }}
+        run: python -m src.dashboard_pull
