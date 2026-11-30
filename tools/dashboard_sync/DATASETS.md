@@ -61,3 +61,11 @@ Builders in `snapshot_builders.py`, checked by `validate_builders.py` (counts on
 | svc_churn | 150 of 151 equal on id, dates, deal and company | the rule is "every Service linked to a deal" (151 of the 152 published are found; the other was deleted). 2 new services since. The published `name` was shortened by hand (only 21 of 152 match a derived name), so services already published keep their name and only new ones get a derived name. |
 
 Still to build and validate: sql_src (rule unrecovered), mql_action (needs candidate properties ingested), cohort_days, dq_segment, event_deals, sync_runs.
+
+### mql_action (built 1 Dec 2026): 723 of 734 published labels reproduced (98.5%)
+Rule (recovered from the published labels with a one-off discovery pull of candidate contact properties): the action is whichever of **form conversion, marketing email click, sales email click, meeting booked**
+has its time closest to the MQL date (within two days before it, or at most an hour after it; on an exact tie marketing click, then sales click, then meeting, then form); if none qualifies, **Event registration**
+for a contact whose source category is Webinar, else **Not identifiable**. The four timestamp properties are now part of the normal contact snapshot.
+The 11 differences (3 new MQL contacts are not counted): 7 published "Event registration" contacts from non-Webinar sources (their registration signal is not in any property ingested), 2 Webinar-source contacts
+the chat left as "Not identifiable", and 2 near-ties (a marketing click 0.01 days after the MQL; a meeting booked 0.04 days before a form). OPEN DECISION for the owner at the end: accept this 98.5% reproduction
+(the only effect is a few contacts moving between "Event registration" and "Not identifiable"), or look for the webinar registration signal (webinar attendance property or event objects) to close the 7.
