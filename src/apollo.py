@@ -14,6 +14,7 @@ from .common import Rest
 
 API = "https://api.apollo.io/api/v1"
 MAX_PER_RUN = 1000
+SAVED_SEARCH_BUDGET = 150   # Apollo allows 400 saved-contact searches an hour for the whole account: a run re-checks at most this many people who are waiting for a reveal (oldest checked first), so one person's "check now" is never starved
 BULK_RUN = 20   # a run bigger than this waits only briefly on each waterfall (a request still working is saved and collected free later), so hundreds of people finish inside the job time limit
 WATERFALL_WAIT_BULK = 10
 LOCKED = re.compile(r"not_unlocked|@domain\.com$", re.I)   # Apollo's placeholder when the address is not revealed
@@ -409,6 +410,8 @@ def run(rest, key, cap=MAX_PER_RUN, post=requests.post, now=None, mode="enrich",
         approved = [c for c in approved if any(w in str(c.get("full_name") or "").lower() for w in wanted)]
     approved.sort(key=lambda c: c.get("match") != "matched")   # already-verified ones first: they are the ones that can be enriched
     approved = approved[:max(0, min(cap, MAX_PER_RUN))]
+    approved.sort(key=lambda c: (str(c.get("note") or "").startswith("needs reveal in Apollo"), str(c.get("checked_at") or "")))   # new approvals first, then the people waiting for a reveal, the longest unchecked first
+    searches, rate_limited = 0, False
     practices = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,practice_name,website,hubspot_website,hubspot_company_id", order="ods_code")}
     for r in practices.values():   # Atlas's own website first, else the one on the practice's HubSpot company: the employer domain is what Apollo (and its waterfall vendors) match on
         r["website"] = r.get("website") or r.get("hubspot_website")
@@ -428,11 +431,19 @@ def run(rest, key, cap=MAX_PER_RUN, post=requests.post, now=None, mode="enrich",
             if c.get("apollo_email") and not str(c.get("note") or "").startswith("needs reveal in Apollo"):   # found on an earlier run but the contact could not be saved: reuse the email, never look it up (or pay) twice. A person waiting for a reveal is not reused: the address held for them was not confirmed (a namesake's, or a vendor's guess), so the saved-contact pull below looks for the email you reveal
                 saved, reused = {"email": c["apollo_email"], "status": c.get("apollo_email_status")}, True
             else:
+                waiting_reveal = str(c.get("note") or "").startswith("needs reveal in Apollo")
+                if waiting_reveal and (rate_limited or (not only and searches >= SAVED_SEARCH_BUDGET)):   # nothing new to learn without a search: left for the next run, which starts with whoever has waited longest
+                    out["reveal_deferred"] = out.get("reveal_deferred", 0) + 1
+                    continue
                 try:   # step 0, free: already one of your Apollo contacts, at this practice?
+                    searches += 1
                     saved = saved_contact(c, pr.get("practice_name"), pr.get("website"), key, post, alt)
                 except Exception as e:  # noqa: BLE001  the saved-contacts search is a bonus: if it is refused, the normal check and enrich still work
                     saved = None
                     out["saved_search_error"] = str(e)[:160]
+                    if "429" in str(e):   # Apollo's hourly limit: stop searching for the rest of this run instead of failing every person
+                        rate_limited = True
+                        out["rate_limited"] = True
             if saved and saved.get("email"):   # enriched before: the email is just pulled, no credits
                 email, status, note = saved["email"], saved.get("status"), None
                 free = bool(c.get("free")) if reused else True
