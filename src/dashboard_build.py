@@ -115,7 +115,9 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     enrich = lead_enrich(snap, base, labels)
     json.dump(enrich, open(os.path.join(d, "lead_enrich.json"), "w"))
     json.dump(sorted(set(base["lead_labels"]) - set(leads)), open(os.path.join(d, "lead_deleted.json"), "w"))
-    out, controls, notes = PL.build_all(today, base)
+    notes_pum = []
+    out, controls, notes = PL.build_all(today, base, pum_models=lambda path, old: pum_models_from_snapshot(path, old, snap, SY, notes_pum))
+    notes += notes_pum
     lab = {"analytics_source": labels["options"].get("hs_analytics_source", {})}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)
@@ -130,6 +132,36 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
             json.dump(v, fh, ensure_ascii=False, separators=(",", ":"))
     result = gate.gate(folder, os.path.join(workdir, "published", "_page.json"))
     return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
+
+
+def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
+    """pum_models: n and pum from the product pull. The contracted size (cpum, cn) is kept while the model is unchanged; when it changed (or has won deals) it is read from the snapshot: for each company on the model that is
+    counted (not Opportunity or Past Customer), the contracted patient list size of its most recently closed Closed-won deal; cn = companies with such a deal. For SAR Only and GP eMR this gives the published figures exactly;
+    for All reports the published figure used a rule that is not recorded, so a change there is reported for the owner."""
+    import re
+    head, rows = SY._tsv(pull_path)
+    got = {r[0]: (int(r[1]), int(float(r[2]))) for r in rows}
+    won = {i: d for i, d in snap["deal"].items() if d.get("hs_is_closed_won") == "true"}
+    out = []
+    for o in old:
+        n, pum = got.get(o["model"], (0, 0))
+        r = dict(o, n=n, pum=pum)
+        if o["cn"] == 0:
+            r["cpum"] = pum
+        elif (n, pum) != (o["n"], o["pum"]):
+            value = re.search(r"\(([^()]*)\)\s*$", o["model"]).group(1)
+            cpum = cn = 0
+            for c in snap["company"].values():
+                if c.get("current_subscription") != value or c.get("lifecyclestage") in ("opportunity", "4726262995"):
+                    continue
+                ds = sorted((won[i] for i in (c.get("_assoc") or {}).get("deals", []) if i in won), key=lambda d: d.get("closedate") or "")
+                if ds:
+                    cn += 1
+                    cpum += int(float(ds[-1].get("contracted_patient_list_size") or 0))
+            r["cpum"], r["cn"] = cpum, cn
+            notes.append("pum_models %s: contracted size re-read from the snapshot (%d of %d companies have a won deal; was %d of %d)" % (o["m"], cn, n, o["cn"], o["n"]))
+        out.append(r)
+    return out
 
 
 def load_published(workdir, name):

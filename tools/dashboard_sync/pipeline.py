@@ -43,7 +43,7 @@ def recon_from_controls(template, controls, today):
     return r
 
 
-def build_all(today, base=None):
+def build_all(today, base=None, pum_models=None):
     """-> (datasets, controls, notes). base = the datasets as last published (the stored shards and rows a changed-only pull updates); default: the published folder."""
     P = S.pdir(today) + os.sep
     base = base or S.load_base()
@@ -52,7 +52,7 @@ def build_all(today, base=None):
     out['mkt_fnl'] = funnel_older_months(out.get('mkt_fnl') or base['mkt_fnl'], P)
     out['mkt_daily'] = daily_with_now(out.get('mkt_daily') or base['mkt_daily'], P)
     out['mkt_stage_x'] = BX.build(P, None)
-    out['pum_models'] = S.build_pum_models(P + 's_pum_models.tsv', base.get('pum_models') or published('pum_models'))
+    out['pum_models'] = (pum_models or S.build_pum_models)(P + 's_pum_models.tsv', base.get('pum_models') or published('pum_models'))
     controls = S.controls_from_pulls(P)
     out['recon'] = recon_from_controls(base.get('recon') or published('recon'), controls, today)
     return out, controls, notes
