@@ -322,4 +322,34 @@ def event_deals(snap, labels=None):
     return {"note": EVENT_NOTE, "contacts": dict(counts), "deals": deals, "touch": touch}
 
 
+def sync_run_row(run, id_suffix=""):
+    """One row of the Latest syncs table from a dashboard_sync_runs row: id (the UK date, with a suffix when there are several that day), start time in UK time, mode, HubSpot calls, records read, what was pulled, checks passed and total, and the report."""
+    from zoneinfo import ZoneInfo
+    start = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/London"))
+    recs = run.get("records") or {}
+    kinds = {k: v for k, v in recs.items() if k != "api_calls" and isinstance(v, int)}
+    full = run.get("mode") == "full"
+    pulled = ", ".join(f"{v:,} {k}{'' if v == 1 else 's'}" for k, v in kinds.items() if v) or "nothing"
+    return {"id": start.strftime("%Y-%m-%d") + id_suffix, "at": start.strftime("%Y-%m-%d %H:%M"), "mode": "Full rebuild" if full else "Changes only", "calls": int(recs.get("api_calls") or 0), "read": sum(kinds.values()),
+            "changed": ("Full rebuild of the snapshot: " if full else "Changed since the last run: ") + pulled, "pass": int(run.get("checks_agree") or 0), "total": int(run.get("checks_total") or 0), "note": run.get("report") or ""}
+
+
+def sync_runs(snap, labels=None, prev=None, runs=None):
+    """The Latest syncs table: the earlier rows (written by hand in chat) kept as they are, then one row for each finished automatic run (ok or checks_failed), oldest first. A run already listed is not added again."""
+    rows = list(prev or [])
+    have = {r["at"] for r in rows}   # a run is identified by its start minute
+    per_day = collections.Counter(r["id"][:10] for r in rows)
+    for run in sorted((x for x in (runs or []) if x.get("status") in ("ok", "checks_failed")), key=lambda x: x["started_at"]):
+        row = sync_run_row(run)
+        if row["at"] in have:
+            continue
+        n = per_day[row["id"][:10]]
+        if n:
+            row = sync_run_row(run, "-run%d" % (n + 1))
+        per_day[row["id"][:10]] += 1
+        have.add(row["at"])
+        rows.append(row)
+    return rows
+
+
 BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

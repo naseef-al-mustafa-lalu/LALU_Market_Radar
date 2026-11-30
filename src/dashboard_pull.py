@@ -163,6 +163,8 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
             recs = add_associations(hub, kind, search_window(hub, kind, lo, _ms(now) + 1))
             n = store(rest, dashboard, kind, recs, run_id, now)
         counts[kind] = n
+    if isinstance(getattr(hub, "calls", None), int):
+        counts["api_calls"] = hub.calls   # HubSpot requests this pull made (shown in Latest syncs)
     return {"records": counts, "cut": now.isoformat()}
 
 

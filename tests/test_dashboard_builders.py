@@ -118,3 +118,18 @@ def test_event_deals_links_contacts_to_events_by_text_then_category_and_deals_th
     out = SB.event_deals(sn)
     assert out["contacts"] == {"Best Practice": 1, "Other": 1} and out["touch"] == {"1": {"Best Practice": "2026-03-01"}, "2": {"Other": "2026-04-01"}}
     assert out["deals"] == [["Best Practice", "10", "won", "2026-03-10", "2026-04-10", 1000.5, 5000, "2026-03-03", "2026-03-01"], ["LMC Conference", "12", "open", "2026-05-01", "", 200, 800, "", ""]]
+
+
+def test_sync_runs_keeps_the_chat_history_and_adds_one_row_per_finished_run():
+    prev = [{"id": "2026-11-27", "at": "2026-11-27 09:45", "mode": "Changes only", "calls": 41, "read": 0, "changed": "x", "pass": 93, "total": 93, "note": "chat"}]
+    runs = [
+        {"id": 5, "started_at": "2026-12-01T06:15:03+00:00", "mode": "changes", "status": "ok", "records": {"contact": 12, "deal": 1, "lead": 0, "api_calls": 14}, "checks_total": 93, "checks_agree": 93, "report": "all agree"},
+        {"id": 6, "started_at": "2026-12-01T16:00:00+00:00", "mode": "full", "status": "checks_failed", "records": {"contact": 48025}, "checks_total": 93, "checks_agree": 92, "report": "1 differs"},
+        {"id": 7, "started_at": "2026-12-02T06:15:00+00:00", "mode": "changes", "status": "failed", "records": None},
+        {"id": 8, "started_at": "2026-06-30T23:30:00+00:00", "mode": "changes", "status": "ok", "records": {}, "checks_total": 93, "checks_agree": 93},
+    ]
+    out = SB.sync_runs({}, None, prev, runs)
+    assert out[0] == prev[0] and [r["id"] for r in out[1:]] == ["2026-07-01", "2026-12-01", "2026-12-01-run2"]   # 23:30 UTC in summer is already 1 Jul in the UK; the failed run is not listed
+    a = out[2]
+    assert a["at"] == "2026-12-01 06:15" and a["mode"] == "Changes only" and a["calls"] == 14 and a["read"] == 13 and a["changed"] == "Changed since the last run: 12 contacts, 1 deal" and (a["pass"], a["total"]) == (93, 93)
+    assert out[3]["mode"] == "Full rebuild" and out[3]["pass"] == 92 and SB.sync_runs({}, None, out, runs) == out   # running it again adds nothing

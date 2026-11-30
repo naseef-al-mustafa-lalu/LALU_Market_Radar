@@ -94,3 +94,8 @@ touch = the event and the date of the conversion that named it (first conversion
 associated contact that belongs to an event, or whose own first or latest source category is Event; the row is [event, id, status, created, close date, amount, PuM (contracted, else patient list), the contact's MQL date, touch date].
 Against the 27 Nov copy: 177 of 177 touch contacts have the same event (170 also the same date); 2 more contacts since; deals 29 of 31 found with 24 identical rows (the other 5 differ in one amount, one MQL date, four touch dates);
 2 published deals no longer have an event contact (their contacts' sources changed), 1 new deal since.
+
+### sync_runs (built 1 Dec 2026)
+`snapshot_builders.sync_runs(snap, labels, prev, runs)`: the 39 chat-written rows stay exactly as they are, then one row per finished automatic run (status ok or checks_failed; failed runs only alert Slack) read from
+`dashboard_sync_runs`: id = the UK date (with `-run2`, `-run3` when several in a day), `at` = start time in UK time, mode (Changes only or Full rebuild), `calls` = HubSpot requests (the Hub client now counts them), `read` = records
+pulled, `changed` = what was pulled by kind, `pass` and `total` = checks, `note` = the run report. A run already listed (same start minute) is never added twice. The current run's own row is added by the pipeline just before publishing.

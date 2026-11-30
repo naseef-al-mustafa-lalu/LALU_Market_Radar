@@ -64,7 +64,7 @@ def report_text(dashboard, mode, status, total, agree, changed, written, open_it
     """The run report (also stored in dashboard_sync_runs.report and posted to Slack): checks, what changed, what is open."""
     lines = [f"Dashboard sync ({dashboard}, {mode} run #{run_id}): {status.replace('_', ' ')}", f"Checks: {agree} of {total} agree"]
     if changed is not None:
-        lines.append("Changed: " + (", ".join(f"{k} {v}" for k, v in sorted(changed.items())) or "nothing"))
+        lines.append("Changed: " + (", ".join(f"{k} {v}" for k, v in sorted(changed.items()) if k != "api_calls") or "nothing"))
     lines.append(f"Datasets written: {written}")
     if open_items:
         lines.append("Open:")
