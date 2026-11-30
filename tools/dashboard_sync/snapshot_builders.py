@@ -262,4 +262,64 @@ def dq_segment(snap, labels=None, today=None):
             "names": {k: ", ".join(sorted(v)) for k, v in left.items()}, "members": sorted(members, key=lambda m: (m["st"] != "overdue", m["sql"], m["id"])), "rule": DQ_RULE.format(cut=cut.strftime("%-d %b"))}
 
 
+EVENT_NAMES = (("best practice", "Best Practice"), ("lmc", "LMC Conference"), ("management in practice", "Management In Practice"), ("digital transformation", "Digital Transformation Summit (Pathfinder)"))
+EVENT_TEXT_FIELDS = ("first_conversion_event_name", "recent_conversion_event_name", "um_source_detail_1", "um_lt_source_detail_1", "hs_analytics_first_touch_converting_campaign", "hs_analytics_last_touch_converting_campaign")
+EVENT_PIPELINES = ("default", "2298660077")   # Sales and Conversion
+EVENT_NOTE = ("Contacts and deals linked to an event, by HubSpot's source category or by the event named in the form, source or campaign text. touch: for each contact linked to an event, the event and the date of that touch. "
+              "deals: Sales and Conversion pipeline deals linked to the event, [event, deal id, status, created, closed or expected close, amount, PuM (contracted patient list size, else patient list size), contact's MQL date, event date].")
+
+
+def _event_in(text):
+    low = (text or "").lower()
+    return next((name for key, name in EVENT_NAMES if key in low), None)
+
+
+def event_of(c):
+    """(event, the field that named it) for a contact: the event named in its form, source or campaign text; else its latest-touch category is Event (detail names the event, else Other); else the first-touch category."""
+    for f in EVENT_TEXT_FIELDS:
+        e = _event_in(c.get(f))
+        if e:
+            return e, f
+    for cat, det in (("um_lt_source_category", "um_lt_source_detail_1"), ("source_category", "um_source_detail_1")):
+        if c.get(cat) == "Event":
+            return (_event_in(c.get(det)) or "Other"), cat
+    return None, None
+
+
+def _num(v):
+    f = float(v or 0)
+    return int(f) if f == int(f) else round(f, 2)
+
+
+def event_deals(snap, labels=None):
+    """{note, contacts, deals, touch}: see EVENT_NOTE. A deal is linked to an event through an associated contact that is linked to it, or through its own first or latest source category being Event."""
+    ev, touch, counts = {}, {}, collections.Counter()
+    for i, c in snap["contact"].items():
+        e, field = event_of(c)
+        if not e:
+            continue
+        ev[i] = e
+        counts[e] += 1
+        prop = "recent_conversion_date" if field == "recent_conversion_event_name" else "first_conversion_date"
+        touch[i] = {e: _date_utc(c.get(prop)) or _date_utc(c.get("createdate"))}
+    deals = []
+    for i, d in snap["deal"].items():
+        if d.get("pipeline") not in EVENT_PIPELINES:
+            continue
+        linked = sorted((c for c in (d.get("_assoc") or {}).get("contacts", []) if c in ev), key=int)
+        c = snap["contact"].get(linked[0]) if linked else None
+        if linked:
+            event, when = ev[linked[0]], list(touch[linked[0]].values())[0]
+        elif d.get("ft_source_category") == "Event" or d.get("lt_source_category") == "Event":
+            event, when = (_event_in(d.get("lt_source_detail_1")) or _event_in(d.get("ft_source_detail_1")) or "Other"), ""
+        else:
+            continue
+        won = str(d.get("hs_is_closed_won")).lower() == "true"
+        status = "won" if won else ("lost" if str(d.get("hs_is_closed")).lower() == "true" else "open")
+        deals.append([event, i, status, _date_utc(d.get("createdate")), _date_utc(d.get("closedate")), _num(d.get("amount")), _num(d.get("contracted_patient_list_size") or d.get("patient_list_size")),
+                      _date_utc((c or {}).get(MQL)), when])
+    deals.sort(key=lambda r: (r[3], int(r[1])))
+    return {"note": EVENT_NOTE, "contacts": dict(counts), "deals": deals, "touch": touch}
+
+
 BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

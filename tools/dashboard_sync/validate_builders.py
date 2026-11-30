@@ -317,6 +317,14 @@ def main():
     print("COHORT rows that differ (built vs published, month: sql,nA,sumA,nB,sumB,nC,sumC):", {m: (built[m][1:], pm[m][1:]) for m in pm if m in built and built[m] != pm[m]})
     late = [c for c in snap["contact"].values() if c.get("hs_v2_date_entered_salesqualifiedlead") and SB._day(c["hs_v2_date_entered_salesqualifiedlead"], SB.UTC).isoformat() >= "2026-11-18"]
     print("COHORT contacts that reached SQL on or after 18 Nov (the published build date):", len(late), "| months they entered New:", sorted((SB._day(c.get("hs_v2_date_entered_lead"), SB.UTC) or SB._day("0", SB.UTC)).strftime("%Y-%m") for c in late))
+    ed, pe = SB.event_deals(snap), pub["event_deals"]
+    bt, pt = {k: list(v.items())[0] for k, v in ed["touch"].items()}, {k: list(v.items())[0] for k, v in pe["touch"].items()}
+    print("EVENTBUILD contacts: built %s | published %s" % (ed["contacts"], pe["contacts"]))
+    print("EVENTBUILD touch: built %d, published %d, in both %d, same event+date %d, same event %d" % (len(bt), len(pt), len(set(bt) & set(pt)), sum(1 for k in set(bt) & set(pt) if bt[k] == pt[k]), sum(1 for k in set(bt) & set(pt) if bt[k][0] == pt[k][0])))
+    bd, pdd = {r[1]: r for r in ed["deals"]}, {r[1]: r for r in pe["deals"]}
+    both = set(bd) & set(pdd)
+    print("EVENTBUILD deals: built %d, published %d, in both %d, identical rows %d | differing rows by column (event,status,created,closed,amount,PuM,MQL,event date): %s" % (len(bd), len(pdd), len(both), sum(1 for k in both if bd[k] == pdd[k]),
+          [sum(1 for k in both if bd[k][j] != pdd[k][j]) for j in (0, 2, 3, 4, 5, 6, 7, 8)]))
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
     stage_labels = {st["id"]: st["label"] for pl in hub.call("GET", "/crm/v3/pipelines/leads").get("results", []) for st in pl.get("stages", [])}
     dql = {"analytics_source": {}, "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason"), "lead_stage": stage_labels}
