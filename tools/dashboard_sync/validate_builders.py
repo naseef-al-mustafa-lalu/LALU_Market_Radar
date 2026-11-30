@@ -1,5 +1,6 @@
 """Compare each snapshot builder with the published dataset. Run where the service key is (GitHub):  python -m ... needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
 Prints counts only: how many entries are equal, only in the build, only in the published copy, and the same-key entries whose value differs. No names, no emails."""
+import collections
 import json
 import os
 import sys
@@ -81,8 +82,18 @@ def main():
         print(name, json.dumps(compare(fn(snap, labels), pub[name], snap, KIND_OF.get(name))))
     mq = [i for i, c in snap["contact"].items() if c.get(SB.MQL) and i not in pub["mkt_mql_lt"]]   # contacts with an MQL date that the published list lacks: their dates and stage (no names)
     print("MQL contacts missing from the published list:", [{"lc": snap["contact"][i].get("lifecyclestage"), "mql": SB._date_utc(snap["contact"][i].get(SB.MQL)), "modified": snap["contact"][i].get("lastmodifieddate", "")[:10], "created": snap["contact"][i].get("createdate", "")[:10]} for i in mq][:6])
-    import collections   # lead reasons: the raw HubSpot value against the published label (categories only)
     raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
+    pr = {r["id"]: r["r"] for r in pub["lead_reason"]}
+    cross = collections.defaultdict(collections.Counter)
+    for i, l in snap["lead"].items():
+        if i in pr:
+            cross[l.get("hs_lead_disqualification_reason")][pr[i]] += 1
+    print("lead reason raw -> published label:", {k: dict(c) for k, c in cross.items()})
+    extra = [i for i, l in snap["lead"].items() if l.get("hs_lead_disqualification_reason") and l.get("hs_pipeline") == SB.MQL_PIPELINE and i not in pr]
+    print("leads with a reason, not published: by stage", dict(collections.Counter(snap["lead"][i].get("hs_pipeline_stage") for i in extra)), "| published ids no longer a lead with a reason:", len([i for i in pr if not snap["lead"].get(i, {}).get("hs_lead_disqualification_reason")]))
+    po = {r["id"]: r["t"] for r in pub["deal_org"]}
+    gone = collections.Counter(("not in snapshot" if i not in snap["deal"] else "now closed" if str(snap["deal"][i].get("hs_is_closed")).lower() == "true" else "still open") for i in po if i not in {r["id"] for r in SB.deal_org(snap)})
+    print("deal_org: published deals not in the build:", dict(gone), "| open deals missing from the published list:", len([r for r in SB.deal_org(snap) if r["id"] not in po]))
     print("lead reasons labels:", dict(list(labels["lead_reason"].items())[:14]))
     print("lead reasons in HubSpot:", dict(raw.most_common(12)))
     print("lead reasons published:", dict(collections.Counter(r["r"] for r in pub["lead_reason"]).most_common(12)))
