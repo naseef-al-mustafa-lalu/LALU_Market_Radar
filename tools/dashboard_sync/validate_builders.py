@@ -227,6 +227,38 @@ def discover_event_deals(snap, pub):
     miss = [i for i in pub_by_event if i not in U]
     print("EVENTSET published touch contacts the union misses: %d; their first-touch category / latest-touch category / first conversion name:" % len(miss),
           [(snap["contact"].get(i, {}).get("source_category"), snap["contact"].get(i, {}).get("um_lt_source_category"), (snap["contact"].get(i, {}).get("first_conversion_event_name") or "")[:50]) for i in miss[:8]])
+    FIELDS = ("first_conversion_event_name", "recent_conversion_event_name", "um_source_detail_1", "um_lt_source_detail_1", "hs_analytics_first_touch_converting_campaign", "hs_analytics_last_touch_converting_campaign")
+    DATES = {"first_conversion_date": "first_conversion_date", "recent_conversion_date": "recent_conversion_date", "createdate": "createdate", "MQL": SB.MQL, "first_timestamp": "hs_analytics_first_timestamp"}
+    cross = collections.defaultdict(collections.Counter)
+    for i, tv in touch.items():
+        c = snap["contact"].get(i)
+        if not c:
+            continue
+        field = next((f for f in FIELDS if by_text(c.get(f))), "category fallback")
+        want = list(tv.values())[0]
+        hit = [n for n, p in DATES.items() if SB._date_utc(c.get(p)) == want]
+        cross[field][tuple(hit) or ("none",)] += 1
+    for f, cc in cross.items():
+        print("EVENTDATE contacts matched by %s -> published touch date equals:" % f, {" & ".join(k): v for k, v in cc.most_common(6)})
+    ev_of = U
+    cand = {}
+    for i, dl in snap["deal"].items():
+        if dl.get("pipeline") not in ("default", "2298660077"):
+            continue
+        es = {ev_of[c] for c in (dl.get("_assoc") or {}).get("contacts", []) if c in ev_of}
+        if es:
+            cand[i] = sorted(es)
+    pdeals0 = {r[1]: r for r in d["deals"]}
+    print("EVENTDEALS candidate deals (Sales or Conversion pipeline, linked to an event contact): %d | published %d | overlap %d | only candidate %d | only published %d | deals with 2+ events %d" % (len(cand), len(pdeals0), len(set(cand) & set(pdeals0)), len(set(cand) - set(pdeals0)), len(set(pdeals0) - set(cand)), sum(1 for v in cand.values() if len(v) > 1)))
+    same_event = sum(1 for i in set(cand) & set(pdeals0) if pdeals0[i][0] in cand[i])
+    print("EVENTDEALS same event among the overlap:", same_event)
+    for i in sorted(set(pdeals0) - set(cand))[:5]:
+        dl = snap["deal"].get(i) or {}
+        cs = (dl.get("_assoc") or {}).get("contacts", [])
+        print("EVENTDEALS only-published:", {"pipeline": dl.get("pipeline"), "contacts": len(cs), "event contacts": sum(1 for c in cs if c in ev_of), "event": pdeals0[i][0], "status": pdeals0[i][2], "closed": str(dl.get("hs_is_closed"))})
+    for i in sorted(set(cand) - set(pdeals0))[:5]:
+        dl = snap["deal"][i]
+        print("EVENTDEALS only-candidate:", {"pipeline": dl.get("pipeline"), "created": SB._date_utc(dl.get("createdate")), "closed": str(dl.get("hs_is_closed")), "won": str(dl.get("hs_is_closed_won")), "events": cand[i]})
     pdeals = {r[1]: r for r in d["deals"]}
     pipes = collections.Counter((snap["deal"].get(i) or {}).get("pipeline", "not in snapshot") for i in pdeals)
     print("EVENT published deals by pipeline:", dict(pipes))
