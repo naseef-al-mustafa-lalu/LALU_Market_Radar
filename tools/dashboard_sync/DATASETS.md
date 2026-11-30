@@ -58,4 +58,6 @@ Builders in `snapshot_builders.py`, checked by `validate_builders.py` (counts on
 | lead_reason | 522 of 538 equal after the wording table | 13 differ because 23 leads were reclassified to "Churned Customer" in HubSpot after the build; 29 disqualified leads (28 at Disqualified) are missing from the published list and 3 published ones no longer have a reason. Wording table is exact for every pair seen. |
 | deal_org | 54 of 66 equal | the PUBLISHED list is stale: 11 of its deals are now closed, 1 is gone, and 11 open deals are missing from it (their org column shows a dash on the live dashboard). The build from the snapshot is the correct one. |
 
-Still to build and validate: sql_src (rule unrecovered), mql_action and mkt_mql_lt's neighbour needs candidate properties ingested, cohort_days, dq_segment, event_deals, svc_churn, sync_runs.
+| svc_churn | 150 of 151 equal on id, dates, deal and company | the rule is "every Service linked to a deal" (151 of the 152 published are found; the other was deleted). 2 new services since. The published `name` was shortened by hand (only 21 of 152 match a derived name), so services already published keep their name and only new ones get a derived name. |
+
+Still to build and validate: sql_src (rule unrecovered), mql_action (needs candidate properties ingested), cohort_days, dq_segment, event_deals, sync_runs.

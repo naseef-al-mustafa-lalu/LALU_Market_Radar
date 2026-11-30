@@ -88,15 +88,17 @@ def service_name(hs_name, company_name):
     return n or company_name or ""
 
 
-def svc_churn(snap, labels=None):
-    """[{id, name, created, churned, deal, company}]: every Service that is linked to a deal (its name is its company's name, dates are UTC dates; churned is blank until it churns)."""
+def svc_churn(snap, labels=None, prev=None):
+    """[{id, name, created, churned, deal, company}]: every Service that is linked to a deal. Dates are UTC dates (churned is blank until it churns). A service already in the previous dataset keeps its name
+    (those were shortened by hand); a new one gets the derived name."""
+    kept = {r["id"]: r["name"] for r in (prev or [])}
     out = []
     for i, sv in sorted(snap["service"].items(), key=lambda x: int(x[0])):
         a = sv.get("_assoc") or {}
         if not a.get("deals"):
             continue
         comp = (a.get("companies") or [""])[0]
-        out.append({"id": i, "name": service_name(sv.get("hs_name"), (snap["company"].get(comp) or {}).get("name")), "created": _date_utc(sv.get("hs_createdate")), "churned": _date_utc(sv.get("date_churned")), "deal": a["deals"][0], "company": comp})
+        out.append({"id": i, "name": kept.get(i) or service_name(sv.get("hs_name"), (snap["company"].get(comp) or {}).get("name")), "created": _date_utc(sv.get("hs_createdate")), "churned": _date_utc(sv.get("date_churned")), "deal": a["deals"][0], "company": comp})
     return out
 
 
