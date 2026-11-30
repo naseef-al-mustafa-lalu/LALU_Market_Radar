@@ -3,7 +3,9 @@
 let ctNbSet = { enabled: true, days: [0], auto_push: true }, ctNbWaiting = 0, ctNbMsg = "";   // NeverBounce schedule (saved on its own, the moment a choice changes)
 let ctOwnerNames = {};   // HubSpot owner id -> name (app_flags.hubspot_owners, saved by the eligibility push)
 let ctSub = "contacts", ctShown = 100, ctDirty = false, ctSegments = [], ctHeld = null, ctSaving = false;
-let ctMoreOpen = false, ctF = { dq: "", q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", country: "" };
+let ctDqOpen = false;   // the Disqualification reason list stays open while ticking
+const ctDqValue = f => Array.isArray(f.dqSel) ? f.dqSel : (f.dq || "");   // what the server filters on: the ticked reasons, or the old single reason; nothing ticked off = no filter
+let ctMoreOpen = false, ctF = { dq: "", dqSel: null, q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", country: "" };
 // Hand-picking: null while the filters decide who is in; once a box is ticked or unticked it is the explicit set of contact urns (a saved segment keeps it as its members).
 let ctPick = new Set(), ctOff = new Set(), ctEditing = null,   // ctPick: the urns ticked (none to begin with); null only after Select all = everything the filters show except the urns in ctOff
    ctNoEmail = 0;   // ctNoEmail: contacts with no email address, kept as a count only (never stored)
@@ -34,7 +36,7 @@ let ctSrvRows = [], ctSrvTotal = 0, ctSrvEligible = 0, ctSrvCounts = null, ctSrv
 let ctSegOthers = [], ctSegOthersTotal = 0, ctSegOthersOpen = false, ctOscar = null, ctFlagsReady = false, ctStats = null, ctNbQ = null, ctRev = { counts: {}, rows: [], titles: [] }, ctSegStatsMap = {}, ctSegCounts = new Map();
 const ctWrap = c => ({ c, p: byOds.get(c.ods_code), ev: { role: CT_ROLE[c.st_role] || CT_ROLE.other, quality: c.email_quality, name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.full_name || "", section: c.st_section, excluded: c.st_excluded || "", reasons: c.st_reasons || [], status: c.st_status } });
 
-const ctPageBox = f => ({ q: f.q, country: f.country || "", section: f.section, status: f.status, role: f.role, source: f.source, reason: f.reason, lifecycle: f.lifecycle, dq: ctMode === "reengage" ? f.dq : "" });
+const ctPageBox = f => ({ q: f.q, country: f.country || "", section: f.section, status: f.status, role: f.role, source: f.source, reason: f.reason, lifecycle: f.lifecycle, dq: ctMode === "reengage" ? ctDqValue(f) : "" });
 async function ctLoadPage() {
   const seq = ++ctSrvSeq; ctSrvBusy = true; if (!ctSrvReady) $("ct-body").innerHTML = '<p class="p-6 text-sm text-slate-500">Loading contacts…</p>'; else renderContacts();
   try {
@@ -57,7 +59,7 @@ async function ctLoadMore() {   // exactly 100 more, added to the list: nothing 
   ctSrvBusy = false; renderContacts();
 }
 
-const ctQueryFilters = () => ({ q: ctF.q, country: ctF.country || "", section: ctF.section, status: ctF.status, role: ctF.role, source: ctF.source, reason: ctF.reason, lifecycle: ctF.lifecycle, dq: ctMode === "reengage" ? ctF.dq : "" });
+const ctQueryFilters = () => ({ q: ctF.q, country: ctF.country || "", section: ctF.section, status: ctF.status, role: ctF.role, source: ctF.source, reason: ctF.reason, lifecycle: ctF.lifecycle, dq: ctMode === "reengage" ? ctDqValue(ctF) : "" });
 async function ctMatchIds(f = ctQueryFilters()) {   // the ids (never the records) of every contact matching: what ticking, select all and Create audience work from
   const { data, error } = await db.rpc("contacts_query", { p_f: f, p_mode: ctMode, p_what: "ids", p_limit: 0, p_offset: 0 }); if (error) throw error; return data;
 }
@@ -174,8 +176,19 @@ function ctRow(r) {
     <td class="px-2">${ctChip(st, why)} ${ctBadges(c)}${why ? `<div class="mt-0.5 max-w-[16rem] text-xs text-slate-500">${esc(why)}</div>` : ""}</td>
     <td class="px-2 text-xs text-slate-600">${c.hs_lifecycle ? esc(CT_LIFECYCLE[c.hs_lifecycle] || c.hs_lifecycle) : '<span class="text-slate-300">not in HubSpot</span>'}</td>${ctMode === "reengage" ? `<td class="px-2 text-xs">${[c.hs_dq_reason ? chip("Disqualified: " + ctDqLabel(c.hs_dq_reason), "bg-rose-100 text-rose-800") : "", c.hs_lost_reason ? chip("Deal lost (" + (CT_LOST_KIND[c.hs_lost_kind] || "was a lead") + "): " + c.hs_lost_reason, "bg-amber-100 text-amber-800") : ""].join(" ") || '<span class="text-slate-300">–</span>'}</td><td class="max-w-[16rem] px-2 text-xs text-slate-600">${c.hs_dq_note ? esc(c.hs_dq_note) : c.hs_lost_deal ? `<span class="text-slate-500">${esc(c.hs_lost_deal)}${c.hs_lost_at ? " · lost " + esc(fmtDate(c.hs_lost_at)) : ""}</span>` : '<span class="text-slate-300">–</span>'}</td><td class="whitespace-nowrap px-2 text-xs">${c.hs_reengage_date ? `${esc(fmtDate(c.hs_reengage_date))}${ctDue(c) ? " " + chip("due", "bg-sky-100 text-sky-800") : ""}` : '<span class="text-slate-300">–</span>'}</td>` : ""}</tr>`;
 }
+// Re-engagement > Disqualification reason: every reason listed (the ones switched on in Settings) is ticked until you untick some; untick to narrow, "Select all" to go back.
+function ctDqPicker() {
+  const all = ctSrvDq.slice().sort(), on = Array.isArray(ctF.dqSel) ? new Set(ctF.dqSel) : new Set(all), n = all.filter(v => on.has(v)).length;
+  const label = n === all.length ? `All reasons (${all.length})` : `${n} of ${all.length} reasons`;
+  return `<div class="block text-xs font-semibold text-slate-600">Disqualification reason<details id="ct-dq-box" class="relative mt-1" ${ctDqOpen ? "open" : ""}>
+    <summary class="flex cursor-pointer list-none items-center justify-between rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal text-slate-800"><span>${label}</span><svg class="h-4 w-4 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M5.5 7.5l4.5 4.5 4.5-4.5z"/></svg></summary>
+    <div class="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+      <div class="mb-1 flex gap-3 border-b border-slate-100 pb-1 text-xs"><button type="button" id="ct-dq-all" class="font-semibold text-lalu-teal-700 hover:underline">Select all</button><button type="button" id="ct-dq-none" class="font-semibold text-lalu-teal-700 hover:underline">Clear</button></div>
+      ${all.map(v => `<label class="flex items-center gap-2 rounded px-1 py-1 text-sm font-normal text-slate-800 hover:bg-slate-50"><input type="checkbox" class="ct-dq-opt h-4 w-4 accent-lalu-teal-700" value="${esc(v)}" ${on.has(v) ? "checked" : ""}>${esc(ctDqLabel(v))}</label>`).join("") || '<p class="px-1 py-2 text-sm font-normal italic text-slate-500">No reasons to choose from yet.</p>'}
+    </div></details></div>`;
+}
 function ctList() {
-  const rows = ctSrvRows, shown = rows, total = ctSrvTotal, elig = ctSrvEligible, nF = ["section", "status", "reason", "role", "source", "lifecycle", "country", "dq"].filter(k => ctF[k]).length, dqOpts = ctSrvDq.slice().sort().map(v => [v, ctDqLabel(v)]);
+  const rows = ctSrvRows, shown = rows, total = ctSrvTotal, elig = ctSrvEligible, nF = ["section", "status", "reason", "role", "source", "lifecycle", "country", "dq"].filter(k => ctF[k]).length + (Array.isArray(ctF.dqSel) ? 1 : 0), dqOpts = ctSrvDq.slice().sort().map(v => [v, ctDqLabel(v)]);
   const roleOpts = CT_ROLES.map(r => [r[0], r[1]]), reasonOpts = CT_RULES.map(r => [r[0], r[1]]);
   return `${ctTiles()}<div class="mt-3 flex flex-wrap items-center justify-between gap-2">${ctModeBar()}${ctMode === "reengage" ? `<button type="button" id="ct-make-aud" class="rounded-lg bg-lalu-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-lalu-navy-700">Create audience from ${elig.toLocaleString()} eligible contacts</button>` : ""}</div>
     <div class="relative mt-3 flex flex-wrap items-center gap-2">
@@ -185,7 +198,7 @@ function ctList() {
       <span class="ml-auto flex items-center gap-3"><span id="ct-count" class="text-sm text-slate-500">${total.toLocaleString()} contact${total === 1 ? "" : "s"} · ${elig.toLocaleString()} eligible${ctNoEmail ? ` · <span title="Contacts with no email address cannot be contacted, so they are counted here and not stored">${ctNoEmail.toLocaleString()} with no email (count only)</span>` : ""}${(ctPick ? ctPick.size > 0 : true) ? ` · <b class="text-slate-700">${ctPick ? ctPick.size.toLocaleString() + " picked" : ctOff.size ? ctOff.size.toLocaleString() + " left out" : "all selected"}</b> <button type="button" id="ct-pick-clear" class="font-semibold text-lalu-teal-700 hover:underline">back to the filters</button>` : ""}</span>
         ${ctEditing && ctSegments.find(x => x.id === ctEditing) ? `<button id="ct-seg-update" class="rounded-lg bg-lalu-navy px-3 py-2 text-sm font-semibold text-white hover:bg-lalu-navy-700">Update “${esc(ctSegments.find(x => x.id === ctEditing).name)}”</button>` : ""}<button id="ct-seg-save" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold hover:bg-slate-50">Save as segment</button><button id="ct-csv" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Export eligible</button></span>
       <div id="ct-more" class="${ctMoreOpen ? "" : "hidden"} absolute left-0 top-full z-20 mt-2 w-full max-w-3xl rounded-xl border border-slate-200 bg-white p-4 shadow-xl" role="region" aria-label="Filters"><div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        ${[["ct-section", "Section", ctOptions([["main", "Main"], ["other", "Other"]], ctF.section, "Any section")], ["ct-status", "Status", ctOptions([["eligible", "Eligible"], ["suppressed", "Held back"], ["excluded", "Not used"]], ctF.status, "Any status")], ["ct-reason", "Held back by", ctOptions(reasonOpts, ctF.reason, "Any rule")], ["ct-role", "Job role", ctOptions(roleOpts, ctF.role, "Any job role")], ["ct-source", "Source", ctOptions([["oscar", "Oscar"], ["hubspot", "HubSpot"]], ctF.source, "Any source")], ["ct-lifecycle", "Lifecycle stage", ctOptions(Object.entries(CT_LIFECYCLE), ctF.lifecycle, "Any stage")], ["ct-country", "Country", ctOptions(CT_COUNTRIES.map(c => [c, c]), ctF.country, "Any country")], ...(ctMode === "reengage" ? [["ct-dq", "Disqualification reason", ctOptions([["any", "Any disqualified lead"], ...dqOpts], ctF.dq, "Any contact")]] : [])].map(([id, l, o]) => `<label class="block text-xs font-semibold text-slate-600">${l}<span class="mt-1 block"><select id="${id}" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">${o}</select></span></label>`).join("")}</div>
+        ${[["ct-section", "Section", ctOptions([["main", "Main"], ["other", "Other"]], ctF.section, "Any section")], ["ct-status", "Status", ctOptions([["eligible", "Eligible"], ["suppressed", "Held back"], ["excluded", "Not used"]], ctF.status, "Any status")], ["ct-reason", "Held back by", ctOptions(reasonOpts, ctF.reason, "Any rule")], ["ct-role", "Job role", ctOptions(roleOpts, ctF.role, "Any job role")], ["ct-source", "Source", ctOptions([["oscar", "Oscar"], ["hubspot", "HubSpot"]], ctF.source, "Any source")], ["ct-lifecycle", "Lifecycle stage", ctOptions(Object.entries(CT_LIFECYCLE), ctF.lifecycle, "Any stage")], ["ct-country", "Country", ctOptions(CT_COUNTRIES.map(c => [c, c]), ctF.country, "Any country")]].map(([id, l, o]) => `<label class="block text-xs font-semibold text-slate-600">${l}<span class="mt-1 block"><select id="${id}" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">${o}</select></span></label>`).join("")}${ctMode === "reengage" ? ctDqPicker() : ""}</div>
         <div class="mt-3 text-right"><button id="ct-clear" type="button" class="text-xs font-semibold text-lalu-teal-700 hover:underline">Clear filters</button></div></div></div>
     <div class="mt-2 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th class="w-8 py-2 pl-2 pr-1"><input type="checkbox" id="ct-pick-all" class="h-4 w-4 accent-lalu-teal-700" ${!ctPick && ctOff.size === 0 ? "checked" : ""} aria-label="Select or clear every contact in this list"></th><th class="px-2 py-2">Contact</th><th class="px-2">Job title</th><th class="px-2">Practice</th><th class="px-2">Section</th><th class="px-2">Status</th><th class="px-2">Lifecycle</th>${ctMode === "reengage" ? '<th class="px-2">Why (disqualified or deal lost)</th><th class="px-2">Lead disqualification note</th><th class="px-2">Hear again</th>' : ""}</tr></thead>
       <tbody>${shown.map(ctRow).join("") || '<tr><td colspan="7" class="p-6 text-center text-sm italic text-slate-500">No contact matches.</td></tr>'}</tbody></table></div>
@@ -276,6 +289,7 @@ function ctCsv(rows, name) {
 document.addEventListener("input", e => { if (e.target.id === "ct-q") { ctF.q = e.target.value; ctRefilter(); } if (e.target.id === "ct-title-q") { ctTitleQ = e.target.value; ctTitleShown = 100; renderContacts(); const el = $("ct-title-q"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } } });
 document.addEventListener("change", e => {
   const id = e.target.id, m = { "ct-section": "section", "ct-status": "status", "ct-reason": "reason", "ct-role": "role", "ct-source": "source", "ct-lifecycle": "lifecycle", "ct-country": "country", "ct-dq": "dq" }[id];
+  if (e.target.classList && e.target.classList.contains("ct-dq-opt")) { const ticked = [...document.querySelectorAll(".ct-dq-opt:checked")].map(x => x.value); ctDqOpen = true; ctF.dq = ""; ctF.dqSel = ticked.length === ctSrvDq.length ? null : ticked; ctRefilter(); return; }
   if (m) { ctF[m] = e.target.value; ctRefilter(); return; }
   if (e.target.id === "ct-title-f") { ctTitleF = e.target.value; ctTitleShown = 100; renderContacts(); return; }
   if (e.target.classList && e.target.classList.contains("ct-bounce-set")) { ctRules.bounceHold = [...document.querySelectorAll(".ct-bounce-set:checked")].map(x => x.value); ctRulesChanged(); return; }
@@ -287,13 +301,15 @@ document.addEventListener("click", e => {
   const t = e.target;
   const o = t.closest("a.ct-open"); if (o) { e.preventDefault(); const p = byOds.get(o.dataset.ods); if (p) openDrawer(p); return; }   // opens the profile in the side drawer, so the page and your place stay put
 
+  if (t.closest("#ct-dq-all")) { ctDqOpen = true; ctF.dq = ""; ctF.dqSel = null; ctRefilter(); return; }
+  if (t.closest("#ct-dq-none")) { ctDqOpen = true; ctF.dq = ""; ctF.dqSel = []; ctRefilter(); return; }
   if (t.closest("#ct-make-aud")) { ctMakeAudience(); return; }
   const ts = t.closest(".ct-title-set"); if (ts) { ctRules.titleModes = { ...(ctRules.titleModes || {}), [ts.dataset.t.toLowerCase()]: ts.dataset.m }; ctRulesChanged(); return; }
   if (t.closest("#ct-title-more")) { ctTitleShown += 200; renderContacts(); return; }
   const md = t.closest(".ct-mode"); if (md) { ctMode = md.dataset.m; ctShown = 100; ctLoadPage(); return; }
   const rs = t.closest(".ct-role-set"); if (rs) { ctRules.roles[rs.dataset.id] = rs.dataset.m; ctRulesChanged(); return; }
   if (t.closest("#ct-more-btn")) { ctMoreOpen = !ctMoreOpen; renderContacts(); return; }
-  if (t.closest("#ct-clear")) { ctF = { ...ctF, section: "", status: "", reason: "", role: "", source: "", lifecycle: "", country: "", dq: "" }; ctShown = 100; ctLoadPage(); return; }
+  if (t.closest("#ct-clear")) { ctF = { ...ctF, section: "", status: "", reason: "", role: "", source: "", lifecycle: "", country: "", dq: "", dqSel: null }; ctDqOpen = false; ctShown = 100; ctLoadPage(); return; }
   if (ctMoreOpen && !t.closest("#ct-more")) { ctMoreOpen = false; renderContacts(); }
   if (t.closest("#ct-save")) { ctSave(); return; }
   if (t.closest("#ct-nb-push")) { ctNbPush(t.closest("#ct-nb-push")); return; }
@@ -305,8 +321,8 @@ document.addEventListener("click", e => {
   if (t.closest("#ct-seg-update")) { const s = ctSegments.find(x => x.id === ctEditing); if (s) { s.filters = { ...ctF }; if (ctPick && ctPick.size) s.members = [...ctPick]; else delete s.members; if (!ctPick && ctOff.size) s.exclude = [...ctOff]; else delete s.exclude; ctSaveSegments(); ctEditing = null; ctPick = new Set(); ctOff = new Set(); setCtSub("segments"); } return; }
   const sg = t.closest(".ct-seg-open, .ct-seg-csv, .ct-seg-del"); if (sg) {
     const s = ctSegments.find(x => x.id === sg.dataset.id); if (!s) return;
-    if (sg.classList.contains("ct-seg-open")) { ctF = { q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", country: "", ...s.filters }; ctPick = s.members ? new Set(s.members) : null; ctOff = new Set(s.exclude || []); ctEditing = s.id; ctTabReady.contacts = false; setCtSub("contacts"); }   // opening a segment lets you tick or untick who is in it, then Update
-    else if (sg.classList.contains("ct-seg-csv")) { ctExport({ q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", ...s.filters }, s.members ? new Set(s.members) : null, "atlas-segment-" + s.name.replace(/\W+/g, "-").toLowerCase() + ".csv", new Set(s.exclude || [])); }
+    if (sg.classList.contains("ct-seg-open")) { ctF = { q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", country: "", dqSel: null, ...s.filters }; ctPick = s.members ? new Set(s.members) : null; ctOff = new Set(s.exclude || []); ctEditing = s.id; ctTabReady.contacts = false; setCtSub("contacts"); }   // opening a segment lets you tick or untick who is in it, then Update
+    else if (sg.classList.contains("ct-seg-csv")) { ctExport({ q: "", section: "", status: "", role: "", source: "", reason: "", lifecycle: "", ...s.filters, dq: ctDqValue(s.filters) }, s.members ? new Set(s.members) : null, "atlas-segment-" + s.name.replace(/\W+/g, "-").toLowerCase() + ".csv", new Set(s.exclude || [])); }
     else if (confirm(`Delete the segment “${s.name}”?`)) { ctSegments = ctSegments.filter(x => x.id !== s.id); ctSaveSegments(); renderContacts(); }
   }
 });
@@ -316,7 +332,7 @@ document.addEventListener("click", e => {
 async function ctMakeAudience() {
   let d; try { d = await ctMatchIds(ctPick && ctPick.size ? { urns: [...ctPick] } : { ...ctQueryFilters(), exclude: ctPick ? [] : [...ctOff] }); } catch (e) { alert("Could not list the contacts: " + (e.message || e)); return; }
   const ids = (d.hubspot_ids || []).map(String), ods = d.ods || [];
-  const why = ctF.dq && ctF.dq !== "any" ? ctDqLabel(ctF.dq.replace(/^lost:/, "")) : "all reasons";
+  const why = Array.isArray(ctF.dqSel) ? (ctF.dqSel.length ? ctF.dqSel.slice(0, 3).map(v => ctDqLabel(v.replace(/^lost:/, ""))).join(", ") + (ctF.dqSel.length > 3 ? ` +${ctF.dqSel.length - 3} more` : "") : "no reasons") : ctF.dq && ctF.dq !== "any" ? ctDqLabel(ctF.dq.replace(/^lost:/, "")) : "all reasons";
   if (!ids.length) { audModal("Create audience", '<p class="text-sm text-slate-600">No eligible contacts in HubSpot are showing. Clear the filters, or check Settings for which reasons are switched on.</p>', null); return; }
   audModal("Create audience", `<label class="block text-xs font-semibold text-slate-600">Name<input type="text" id="aud-name" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" value="${esc("Re-engagement: " + why + " " + new Date().toISOString().slice(0, 10))}" maxlength="80"></label>
     <p class="mt-3 text-sm"><b>${ids.length.toLocaleString()}</b> eligible contact${ids.length === 1 ? "" : "s"} at <b>${ods.length.toLocaleString()}</b> practice${ods.length === 1 ? "" : "s"}.</p><p class="mt-1 text-xs text-slate-500">This is a snapshot of who is eligible now. Open it in Audiences to tick, approve and enrol them in a sequence; the usual checks (opt-out, bounce, customer) run again then.</p>`,
@@ -330,3 +346,5 @@ document.addEventListener("change", e => {
   if (t.classList && t.classList.contains("ct-pick")) { const u = Number(t.dataset.u), on = t.checked; if (ctPick) on ? ctPick.add(u) : ctPick.delete(u); else on ? ctOff.delete(u) : ctOff.add(u); ctKeepScroll(); return; }   // instant: nothing is fetched to tick a box
   if (t.id === "ct-pick-all") { if (t.checked) { ctPick = null; ctOff = new Set(); } else { ctPick = new Set(); ctOff = new Set(); } ctKeepScroll(); }
 });
+
+document.addEventListener("toggle", e => { if (e.target && e.target.id === "ct-dq-box") ctDqOpen = e.target.open; }, true);   // the Disqualification reason list: remember open or closed across redraws

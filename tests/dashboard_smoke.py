@@ -651,6 +651,16 @@ with sync_playwright() as p:
     pg.fill("#ct-q", "lena"); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && c[1].p_f.q === 'lena')"); pg.wait_for_function("document.querySelector('#ct-count').innerText.startsWith('1 contact')")      # search is answered by the database
     pg.fill("#ct-q", "")
     pg.click(".ct-mode[data-m=reengage]"); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && c[1].p_mode === 'reengage')"); pg.wait_for_function("document.querySelector('#ct-body').innerText.toLowerCase().includes('re-engagement candidates')")      # Re-engagement is also answered by the database
+    # Re-engagement > Disqualification reason is a multi-select, every reason ticked until some are unticked
+    pg.click("#ct-more-btn"); pg.wait_for_selector("#ct-dq-box"); pg.click("#ct-dq-box summary")
+    assert pg.evaluate("document.querySelectorAll('.ct-dq-opt').length === 2 && [...document.querySelectorAll('.ct-dq-opt')].every(x => x.checked)"), "every reason starts ticked"
+    assert "All reasons (2)" in pg.inner_text("#ct-dq-box summary"), pg.inner_text("#ct-dq-box summary")
+    assert not pg.evaluate("window.__rpc.filter(c => c[0] === 'contacts_query' && c[1].p_mode === 'reengage').some(c => Array.isArray(c[1].p_f.dq))"), "with everything ticked no list is sent"
+    pg.locator(".ct-dq-opt").first.uncheck(); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && Array.isArray(c[1].p_f.dq) && c[1].p_f.dq.length === 1 && c[1].p_f.dq[0] === 'Timing / Project Delayed')")
+    assert pg.evaluate("document.querySelector('#ct-dq-box').open"), "the list stays open while ticking"; assert "1 of 2 reasons" in pg.inner_text("#ct-dq-box summary")
+    pg.click("#ct-dq-none"); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && Array.isArray(c[1].p_f.dq) && c[1].p_f.dq.length === 0)")
+    pg.click("#ct-dq-all"); pg.wait_for_function("window.__rpc.filter(c => c[0] === 'contacts_query' && c[1].p_mode === 'reengage').slice(-1)[0][1].p_f.dq === ''"); assert "All reasons (2)" in pg.inner_text("#ct-dq-box summary")
+    pg.click("#ct-more-btn"); pg.wait_for_function("document.querySelector('#ct-more').classList.contains('hidden')")   # close the filters again
     pg.click(".ct-mode[data-m=standard]"); pg.wait_for_function("document.querySelector('#ct-body').innerText.includes('Usable contacts')")
     assert pg.evaluate("ctPick.size === 0") and pg.locator(".ct-pick:checked").count() == 0, "nothing is ticked to begin with"
     pg.locator(".ct-pick").first.check(); pg.wait_for_function("ctPick && ctPick.size === 1"); assert pg.evaluate("!window.__rpc.some(c => c[0] === 'contacts_query' && c[1].p_what === 'ids')"), "ticking is instant: nothing is fetched and every contact is not downloaded"
