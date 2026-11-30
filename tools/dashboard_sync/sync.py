@@ -61,8 +61,10 @@ def series(path):          # date -> count, non-zero days only
     return {r[0][:10]: int(r[1]) for r in read_tsv(path) if len(r) >= 2 and int(r[1])}
 def monthly(path):         # 'YYYY-MM' -> count
     return {r[0][:7]: int(r[1]) for r in read_tsv(path) if len(r) >= 2}
-SRC = {'Sales/Customer Success (Sales)': 'Sales', 'Website (Direct Traffic)': 'Direct Traffic', 'Email Referral (Email Marketing)': 'Email Marketing', 'Direct Meeting Link (Meeting Link)': 'Meeting Link'}
-def src_label(s): return SRC.get(s, s)
+def src_label(s):
+    """The raw HubSpot value of a source as the tool prints it: 'Label (value)' -> value; a plain value stays (the tool prints the value alone when label and value are the same)."""
+    m = re.search(r'\(([^()]*)\)\s*$', s or '')
+    return m.group(1) if m else s
 def role_label(s): return 'No job role' if s in ('Unassigned', '', None) else s
 LIFE = {'lead': 'New', '2207373534': 'Engaged', 'marketingqualifiedlead': 'Marketing Qualified Lead', '5640141025': 'Prospecting', 'salesqualifiedlead': 'Sales Qualified Lead', 'opportunity': 'Opportunity', 'customer': 'Customer', '4726262995': 'Past Customer', 'other': 'Other', '4025181418': 'Client Services', 'evangelist': 'Evangelist'}
 

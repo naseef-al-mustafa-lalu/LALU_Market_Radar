@@ -73,7 +73,7 @@ def fetch_labels(hub):
         if not after:
             break
     options = {}
-    for obj, props in (("contacts", ("lifecyclestage", "source_category", "job_role_standardised", "hs_analytics_source")), ("deals", ("dealtype",)), ("companies", ("lifecyclestage", "current_subscription")), ("leads", ("hs_lead_label",))):
+    for obj, props in (("contacts", ("lifecyclestage", "source_category", "job_role_standardised", "hs_analytics_source")), ("deals", ("dealtype",)), ("companies", ("lifecyclestage", "current_subscription")), ("leads", ("hs_lead_label", "hs_lead_disqualification_reason"))):
         for pr in props:
             try:
                 d = hub.call("GET", f"/crm/v3/properties/{obj}/{pr}")

@@ -56,15 +56,15 @@ REASON_LABELS = {   # HubSpot's value -> the wording the dashboard shows (read o
     "Practice Closed/Merged": "Practice closed or merged"}
 
 
-def reason_label(v):
-    """The dashboard's wording for a disqualification reason; a value not in the table is shown as HubSpot gives it (sentence case), so a new option still appears."""
-    return REASON_LABELS.get(v) or (v[:1].upper() + v[1:].lower().replace("_", " ") if v.isupper() else v)
+def reason_label(v, options=None):
+    """The dashboard's wording for a disqualification reason (the table above, kept for the shortened wording); a reason not in the table is shown with HubSpot's own option label, so a new option appears as HubSpot names it."""
+    return REASON_LABELS.get(v) or (options or {}).get(v) or v
 
 
 def lead_reason(snap, labels=None):
     """[{id, r}]: the disqualification reason (as HubSpot labels it) of each MQL-pipeline lead that has one."""
     labels = labels or {}
-    return [{"id": i, "r": reason_label(l["hs_lead_disqualification_reason"])} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))
+    return [{"id": i, "r": reason_label(l["hs_lead_disqualification_reason"], labels.get("reasons"))} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))
             if l.get("hs_lead_disqualification_reason") and l.get("hs_pipeline") == MQL_PIPELINE]
 
 

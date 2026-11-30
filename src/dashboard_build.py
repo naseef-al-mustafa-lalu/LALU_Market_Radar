@@ -76,7 +76,7 @@ def write_pulls(snap, labels, d, PW, SB):
         wrote[n] = PW.write_rows(os.path.join(d, n + ".json"), "0-1", part, lm)
     wrote["c_sqo"] = PW.write_rows(os.path.join(d, "c_sqo.json"), "0-1", C, lm, keep=lambda p: p.get("hs_v2_date_entered_salesqualifiedlead") or p.get("hs_v2_date_entered_opportunity"))
     leads = {i: dict(l, _id=i) for i, l in snap["lead"].items()}
-    stage_l, reason_l = labels["stages"], lambda v: SB.reason_label(v) if v else ""   # noqa: E731
+    stage_l, reason_l = labels["stages"], lambda v: SB.reason_label(v, labels["options"].get("hs_lead_disqualification_reason", {})) if v else ""   # noqa: E731
     lines = PW.dq_rows(C, leads, stage_l, reason_l)
     with open(os.path.join(d, "dq_full.tsv"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -118,7 +118,7 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     notes_pum = []
     out, controls, notes = PL.build_all(today, base, pum_models=lambda path, old: pum_models_from_snapshot(path, old, snap, SY, notes_pum))
     notes += notes_pum
-    lab = {"analytics_source": labels["options"].get("hs_analytics_source", {})}
+    lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": labels["options"].get("hs_lead_disqualification_reason", {})}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)
     out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
@@ -180,10 +180,16 @@ def overlay(workdir, built, names):
 
 
 def aggregate_labels(labels):
-    """The two label rules of the aggregate files: the source category as the dashboard words it, and HubSpot's analytics source as 'Label (CODE)'."""
-    import agg
+    """The two label rules of the aggregate files, both read from HubSpot's own option labels: the first-touch source category as the SQL tool prints it ('Label (value)', the value alone when the two are the same),
+    and HubSpot's analytics source as 'Label (CODE)'."""
+    cat = labels["options"].get("source_category", {})
     m = {v: "%s (%s)" % (lab, v) for v, lab in labels["options"].get("hs_analytics_source", {}).items()}
-    return {"src": agg.src, "has": lambda c: m.get(c.get("hs_analytics_source") or "", c.get("hs_analytics_source") or "")}
+
+    def src(c):
+        v = c.get("source_category") or ""
+        lab = cat.get(v, v)
+        return v if lab == v else "%s (%s)" % (lab, v)
+    return {"src": src, "has": lambda c: m.get(c.get("hs_analytics_source") or "", c.get("hs_analytics_source") or "")}
 
 
 def lead_enrich(snap, base, labels):
@@ -195,7 +201,7 @@ def lead_enrich(snap, base, labels):
             continue
         cid = l.get("hs_primary_contact_id") or next(iter((l.get("_assoc") or {}).get("contacts", [])), "")
         c = snap["contact"].get(str(cid), {})
-        out[i] = {"camp": "No campaign recorded", "lc": c.get("um_lt_source_category") or "Unassigned", "ld": c.get("um_lt_source_detail_1") or "Unassigned", "fc": c.get("source_category") or "Unassigned",
+        out[i] = {"camp": c.get("recent_um_campaign") or "No campaign recorded", "lc": c.get("um_lt_source_category") or "Unassigned", "ld": c.get("um_lt_source_detail_1") or "Unassigned", "fc": c.get("source_category") or "Unassigned",
                   "fd": c.get("um_source_detail_1") or "Unassigned", "jr": jr.get(c.get("job_role_standardised"), c.get("job_role_standardised") or "Unassigned"), "cid": str(cid)}
     return out
 

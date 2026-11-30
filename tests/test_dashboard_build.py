@@ -74,3 +74,11 @@ def test_pum_models_contracted_size_is_the_non_churned_services():
         notes = []
         out = DB.pum_models_from_snapshot(str(pull), old, snap, SY, notes)
     assert (out[0]["cpum"], out[0]["cn"], out[0]["n"]) == (170, 2, 3) and out[1]["cpum"] == 20 and len(notes) == 1
+
+
+def test_source_labels_come_from_hubspot_and_map_back_to_the_raw_value():
+    import sync as SY
+    lab = DB.aggregate_labels({"options": {"source_category": {"Direct Traffic": "Website", "Organic": "Organic", "Email Marketing": "Email"}, "hs_analytics_source": {"OFFLINE": "Offline Sources"}}})
+    assert [lab["src"]({"source_category": v}) for v in ("Direct Traffic", "Organic", "Email Marketing", "")] == ["Website (Direct Traffic)", "Organic", "Email (Email Marketing)", ""]
+    assert [SY.src_label(lab["src"]({"source_category": v})) for v in ("Direct Traffic", "Organic", "Email Marketing")] == ["Direct Traffic", "Organic", "Email Marketing"]
+    assert lab["has"]({"hs_analytics_source": "OFFLINE"}) == "Offline Sources (OFFLINE)"

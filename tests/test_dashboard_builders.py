@@ -31,7 +31,7 @@ def test_latest_touch_is_kept_for_mql_contacts_only():
 
 def test_lead_reason_uses_the_dashboards_wording_and_only_the_mql_pipeline():
     assert SB.lead_reason(snap()) == [{"id": "10", "r": "No interest"}]
-    assert SB.reason_label("Some Reason") == "Some Reason" and SB.reason_label("NEW_THING") == "New thing"
+    assert SB.reason_label("Some Reason") == "Some Reason" and SB.reason_label("NEW_THING", {"NEW_THING": "New Thing"}) == "New Thing"   # a new option shows HubSpot's own label
 
 
 def test_deal_org_is_group_when_any_company_is_a_group_and_closed_deals_are_left_out():
