@@ -198,6 +198,35 @@ def discover_event_deals(snap, pub):
             tot += 1
             ok += (SB._date_utc(c.get(prop)) == list(tv.values())[0])
         print("EVENT touch date = %s: %d of %d" % (name, ok, tot))
+    names = {"best practice": "Best Practice", "lmc": "LMC Conference", "management in practice": "Management In Practice", "digital transformation": "Digital Transformation Summit (Pathfinder)"}
+
+    def by_text(txt):
+        low = (txt or "").lower()
+        return next((v for k, v in names.items() if k in low), None)
+    pub_by_event = {i: list(v)[0] for i, v in touch.items()}
+
+    def score(label, found):   # found: {contact id: event}
+        both = set(found) & set(pub_by_event)
+        right = sum(1 for i in both if found[i] == pub_by_event[i])
+        print("EVENTSET %-58s found %3d | in published %3d | same event %3d | missing from published %3d" % (label, len(found), len(both), right, len(set(pub_by_event) - set(found))))
+    A = {i: c.get("um_source_detail_1") for i, c in snap["contact"].items() if c.get("source_category") == "Event"}
+    B = {i: c.get("um_lt_source_detail_1") for i, c in snap["contact"].items() if c.get("um_lt_source_category") == "Event"}
+    T = {}
+    for i, c in snap["contact"].items():
+        for f in ("first_conversion_event_name", "recent_conversion_event_name", "um_source_detail_1", "um_lt_source_detail_1", "hs_analytics_first_touch_converting_campaign", "hs_analytics_last_touch_converting_campaign"):
+            e = by_text(c.get(f))
+            if e:
+                T[i] = e
+                break
+    U = {**{i: v for i, v in T.items()}, **{i: v for i, v in B.items() if i not in T}, **{i: v for i, v in A.items() if i not in T}}
+    score("first-touch category Event (by um_source_detail_1)", {i: (v if v in pub_by_event.values() else "Other") for i, v in A.items()})
+    score("latest-touch category Event (by um_lt_source_detail_1)", {i: (v if v in set(pub_by_event.values()) else "Other") for i, v in B.items()})
+    score("event named in form / source / campaign text", T)
+    score("text, else latest touch, else first touch", U)
+    print("EVENTSET text matches by event:", dict(collections.Counter(T.values())), "| published by event:", dict(collections.Counter(pub_by_event.values())))
+    miss = [i for i in pub_by_event if i not in U]
+    print("EVENTSET published touch contacts the union misses: %d; their first-touch category / latest-touch category / first conversion name:" % len(miss),
+          [(snap["contact"].get(i, {}).get("source_category"), snap["contact"].get(i, {}).get("um_lt_source_category"), (snap["contact"].get(i, {}).get("first_conversion_event_name") or "")[:50]) for i in miss[:8]])
     pdeals = {r[1]: r for r in d["deals"]}
     pipes = collections.Counter((snap["deal"].get(i) or {}).get("pipeline", "not in snapshot") for i in pdeals)
     print("EVENT published deals by pipeline:", dict(pipes))
