@@ -169,7 +169,12 @@ def discover_sql_src(snap, pub):
     for name, vals in cands.items():
         vv = vec(vals)
         rows.append((sum(abs(vv[m] - target[m]) for m in months), name, sum(vv.values()), vv == target))
-    print("sql_src published total", sum(target.values()))
+    D = "hs_v2_date_entered_2218634480"
+    best = vec([l.get(D) for l in leads.values()])
+    print("SQLSRC month differences (built minus published), non-zero only:", {m: best[m] - target[m] for m in months if best[m] != target[m]})
+    late = [l for l in leads.values() if l.get(D) and SB._date_utc(l.get(D)) >= "2026-11-27"]
+    print("SQLSRC leads whose Discovery Call Scheduled date is on or after 27 Nov:", len(late), "| leads with the date and modified after the published build:", len([l for l in leads.values() if l.get(D) and (SB._ts(l.get("hs_lastmodifieddate")) or 0) >= CUTOFF_MS]))
+    print("SQLSRC published total", sum(target.values()))
     for dist, name, tot, exact in sorted(rows)[:8]:
         print("SQLSRC distance %3d | total %3d | exact %s | %s" % (dist, tot, exact, name))
 
