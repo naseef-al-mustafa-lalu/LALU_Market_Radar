@@ -134,3 +134,18 @@ def test_the_current_run_is_added_before_publishing_and_only_when_the_gate_passe
     seen.clear()
     out = ds.run(FakeRest(), lambda r, m, s, i: {"records": {}, "cut": "c"}, lambda r, m: build(r, m, False), lambda d, t: seen.update(d=d), env={}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
     assert out["status"] == "checks_failed" and not seen
+
+
+def test_a_failed_build_is_kept_in_the_shadow_for_inspection_only_when_asked():
+    def build(rest, mode):
+        return {"datasets": {"a": 1}, "checks": [{"agree": True}, {"agree": False, "name": "x", "hubspot": 1, "dashboard": 2}], "open": []}
+    seen = {}
+    pull = lambda r, m, s, i: {"records": {}, "cut": "c"}  # noqa: E731
+    rest = FakeRest()
+    out = ds.run(rest, pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_KEEP_FAILED": "1"})
+    assert out["status"] == "checks_failed" and seen["d"] == {"a": 1} and not rest.states   # written to the shadow, the cut did not move
+    seen.clear()
+    ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={})
+    assert not seen
+    ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_KEEP_FAILED": "1", "DASHBOARD_SYNC_PUBLISH": "1"})
+    assert not seen   # never for the live dashboard
