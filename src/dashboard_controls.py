@@ -197,3 +197,81 @@ def stage_ids(hub, pipeline_id):
 
 def now_utc():
     return datetime.now(timezone.utc)
+
+
+FIVE_STAGES = ("lead", "2207373534", "marketingqualifiedlead", "salesqualifiedlead", "opportunity")
+SQL_RESET_STAGES = ("lead", "marketingqualifiedlead", "salesqualifiedlead", "5640141025")   # New, MQL, SQL, Prospecting: the drop-off segment's lifecycle stages
+
+
+def deliverable_counts(hub, lifecycle_labels):
+    """HubSpot's own number of deliverable contacts (an email, not opted out, no bounce) at each of the five stages, {stage code: count}. Search filters are ANDed inside a group and groups are ORed, so each
+    of the four ways of being 'not opted out' x 'not bounced' is a group."""
+    out = {}
+    for code in FIVE_STAGES:
+        if code not in lifecycle_labels:
+            continue
+        groups = [[f("lifecyclestage", "EQ", code), f("email", "HAS_PROPERTY"), o, b]
+                  for o in (f("hs_email_optout", "EQ", "false"), f("hs_email_optout", "NOT_HAS_PROPERTY"))
+                  for b in (f("hs_email_bounce", "EQ", "0"), f("hs_email_bounce", "NOT_HAS_PROPERTY"))]
+        out[code] = search_total(hub, "contacts", groups)
+    return out
+
+
+def month_range(ym):
+    y, m = int(ym[:4]), int(ym[5:7])
+    nxt = "%04d-%02d" % (y + (m == 12), m % 12 + 1)
+    return ym + "-01T00:00:00Z", nxt + "-01T00:00:00Z"
+
+
+def contact_ids(hub, groups):
+    return [r["hs_object_id"] for r in search_rows(hub, "contacts", groups, ["hs_object_id"])]
+
+
+def assoc_to(hub, from_obj, to_obj, ids):
+    """{from id: [to ids]} (v4 batch read, 1000 a call)."""
+    out = {}
+    for i in range(0, len(ids), 1000):
+        d = hub.call("POST", f"/crm/v4/associations/{from_obj}/{to_obj}/batch/read", json={"inputs": [{"id": x} for x in ids[i:i + 1000]]})
+        for res in d.get("results", []):
+            out[str((res.get("from") or {}).get("id"))] = [str(t["toObjectId"]) for t in res.get("to", [])]
+    return out
+
+
+def live_controls(hub, p, today, labels):
+    """Controls for the checks the pull files do not cover, each asked of HubSpot directly: leads created this month by pipeline, the contact cohort funnel (September to November), the drop-off segment and the
+    five-stage totals. Months are the ones the checks are written for (Sep, Oct, Nov 2026); a month boundary is UTC midnight."""
+    c = {}
+    lo, hi = month_range(p["month_start"][:7])
+    for key, pipe in (("leads_new_m", LEAD_PIPE), ("leads_new_r", "1654501563"), ("leads_new_s", STRAT_PIPE)):
+        c[key] = search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_createdate", "GTE", lo)]])
+    mql = f("hs_v2_date_entered_marketingqualifiedlead", "HAS_PROPERTY")
+    for name, ym in (("sep", "2026-09"), ("oct", "2026-10"), ("nov", "2026-11")):
+        a, b = month_range(ym)
+        entered = [f("hs_v2_date_entered_lead", "GTE", a), f("hs_v2_date_entered_lead", "LT", b)]
+        c["coh_new_" + name] = search_total(hub, "contacts", [entered])
+        c["coh_mql_" + name] = search_total(hub, "contacts", [entered + [mql]])
+    c["dq_seg_sql"] = search_total(hub, "contacts", [[f("hs_v2_date_entered_salesqualifiedlead", "HAS_PROPERTY"), f("lifecyclestage", "EQ", s)] for s in SQL_RESET_STAGES])
+    # deal and disqualification cohorts: MQL contacts created in the month, linked (in HubSpot) to a Sales-pipeline deal at a stage, or to a lead at Disqualified
+    dq_leads = [r["hs_object_id"] for r in search_rows(hub, "leads", [[f("hs_pipeline_stage", "EQ", UNQUAL)]], ["hs_object_id"])]
+    dq_contacts = {cid for tos in assoc_to(hub, "leads", "contacts", dq_leads).values() for cid in tos}
+    for name, ym in (("sep", "2026-09"), ("oct", "2026-10")):
+        a, b = month_range(ym)
+        ids = contact_ids(hub, [[mql, f("createdate", "GTE", a), f("createdate", "LT", b)]])
+        links = assoc_to(hub, "contacts", "deals", ids)
+        deal_ids = sorted({d for ds in links.values() for d in ds})
+        deals = {}
+        for i in range(0, len(deal_ids), 100):
+            r = hub.call("POST", "/crm/v3/objects/deals/batch/read", json={"inputs": [{"id": x} for x in deal_ids[i:i + 100]], "properties": ["pipeline", "dealstage"]})
+            deals.update({str(x["id"]): x.get("properties") or {} for x in r.get("results", [])})
+
+        def linked(cid, stage=None):
+            return any((deals.get(d) or {}).get("pipeline") == SALES and (stage is None or deals[d].get("dealstage") == stage) for d in links.get(cid, []))
+        c["coh_opp_" + name] = sum(1 for i in ids if linked(i))
+        c["coh_won_" + name] = sum(1 for i in ids if linked(i, "closedwon"))
+        c["coh_lost_" + name] = sum(1 for i in ids if linked(i, "closedlost"))
+        c["coh_disq_" + name] = sum(1 for i in ids if i in dq_contacts)
+    d = deliverable_counts(hub, labels["options"].get("lifecyclestage", {}))
+    totals = stage_counts(hub, labels["options"].get("lifecyclestage", {}))
+    c["stagex_src_nd"] = c["stagex_role_nd"] = sum(d.values())
+    c["stagex_src_n"] = c["stagex_role_n"] = sum(totals[k] for k in FIVE_STAGES if k in totals)
+    return c

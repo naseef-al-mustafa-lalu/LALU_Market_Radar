@@ -99,7 +99,7 @@ def stage_stats(C, now_ms, labels):
     return out
 
 
-def write_all(C, p, now, labels, outdir, stage_counts=None):
+def write_all(C, p, now, labels, outdir, stage_counts=None, deliverable_counts=None):
     """Write every aggregate pull into outdir; returns {name: rows written}. stage_counts: {lifecycle label: HubSpot's own count} replaces the counts in c_stage_totals (independent of the snapshot)."""
     W = windows(p)
     now_ms = int(now.timestamp() * 1000)
@@ -110,9 +110,10 @@ def write_all(C, p, now, labels, outdir, stage_counts=None):
         with open(os.path.join(outdir, name + ".tsv"), "w", encoding="utf-8") as f:
             f.write(HEADERS[name] + "\n" + "".join(l + "\n" for l in lines))
         wrote[name] = len(lines)
+    own_d = {stl(labels)[code]: n for code, n in (deliverable_counts or {}).items() if code in stl(labels)}   # HubSpot's own deliverable counts, by the stage name the file prints
     for name, cnt in S.items():
         if name in HEADERS:
-            write(name, ["\t".join(k + (str(n),)) for k, n in sorted(cnt.items())])
+            write(name, ["\t".join(k + (str(own_d.get(k[0], n) if name == "c_stage_deliverable" else n),)) for k, n in sorted(cnt.items())])
     own = {stl(labels)[code]: n for code, n in (stage_counts or {}).items() if code in stl(labels)}   # HubSpot's own totals, by the stage name the file prints
     for name, rows in stage_stats(C, now_ms, labels).items():
         if name in HEADERS:

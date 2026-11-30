@@ -11,7 +11,7 @@ import tempfile
 from datetime import date, datetime, timezone
 
 from .common import Rest
-from .dashboard_controls import fetch_labels, stage_counts, write_controls
+from .dashboard_controls import deliverable_counts, fetch_labels, live_controls, stage_counts, write_controls
 from .dashboard_pull import KINDS, snapshot
 from .hubspot_sync import Hub
 
@@ -105,7 +105,9 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     p = SY.params(today, SY.last_sync_date())
     contacts_full = snap["contact"]
     ms_contacts = {i: PW.tool_props(c, i) for i, c in contacts_full.items()}   # the aggregate rules read times in milliseconds
-    AG.write_all(ms_contacts, p, datetime.now(timezone.utc), aggregate_labels(labels), d, stage_counts(hub, labels["options"].get("lifecyclestage", {})))
+    totals = stage_counts(hub, labels["options"].get("lifecyclestage", {}))
+    deliverable = deliverable_counts(hub, labels["options"].get("lifecyclestage", {}))
+    AG.write_all(ms_contacts, p, datetime.now(timezone.utc), aggregate_labels(labels), d, totals, deliverable)
     snapdir = SY.ST.SNAP   # the rows for contacts new to MQL (mql_new.py) read the contact and lead detail from here
     os.makedirs(snapdir, exist_ok=True)
     for fn, obj in (("contacts.json", ms_contacts), ("contact_detail.json", ms_contacts), ("leads.json", {i: PW.tool_props(l, i) for i, l in snap["lead"].items()})):
@@ -114,17 +116,20 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     leads = snap["lead"]
     AG.entity_files(contacts_full, {i: dict(l) for i, l in leads.items()}, snap["company"], snap["deal"], p, d, labels["pipelines"], labels["options"].get("current_subscription", {}), labels["stages"])
     write_controls(hub, p, d, labels)
+    extra = live_controls(hub, p, today, labels)
     base = SY.load_base()
     enrich = lead_enrich(snap, base, labels)
     json.dump(enrich, open(os.path.join(d, "lead_enrich.json"), "w"))
     json.dump(sorted(set(base["lead_labels"]) - set(leads)), open(os.path.join(d, "lead_deleted.json"), "w"))
     notes_pum = []
-    out, controls, notes = PL.build_all(today, base, pum_models=lambda path, old: pum_models_from_snapshot(path, old, snap, SY, notes_pum))
+    out, controls, notes = PL.build_all(today, base, extra_controls=extra, pum_models=lambda path, old: pum_models_from_snapshot(path, old, snap, SY, notes_pum))
     notes += notes_pum
     for k, v in sorted(controls.items()):   # HubSpot counts the dashboard has no check for: say so, never leave them unmentioned
         if (k == "lead_new" or k.startswith("lead_unknown_")) and v:
             notes.append("MQL pipeline leads at %s: %d in HubSpot, counted in the lead total, but the dashboard has no check or figure for this stage" % ("New" if k == "lead_new" else k[len("lead_unknown_"):], v))
-    lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": labels["options"].get("hs_lead_disqualification_reason", {})}
+    reasons = labels["options"].get("hs_lead_disqualification_reason", {})
+    lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": reasons, "lead_stage": labels["stages"],
+           "lead_reason": {v: SB.reason_label(v, reasons) for v in reasons}}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)
     out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
