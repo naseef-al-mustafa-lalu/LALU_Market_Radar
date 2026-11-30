@@ -78,4 +78,16 @@ def deal_org(snap, labels=None):
     return out
 
 
-BUILDERS = {"mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}
+def svc_churn(snap, labels=None):
+    """[{id, name, created, churned, deal, company}]: every Service that is linked to a deal (its name is its company's name, dates are UTC dates; churned is blank until it churns)."""
+    out = []
+    for i, sv in sorted(snap["service"].items(), key=lambda x: int(x[0])):
+        a = sv.get("_assoc") or {}
+        if not a.get("deals"):
+            continue
+        comp = (a.get("companies") or [""])[0]
+        out.append({"id": i, "name": (snap["company"].get(comp) or {}).get("name") or "", "created": _date_utc(sv.get("hs_createdate")), "churned": _date_utc(sv.get("date_churned")), "deal": a["deals"][0], "company": comp})
+    return out
+
+
+BUILDERS = {"svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

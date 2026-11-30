@@ -50,7 +50,7 @@ def modified_after(snap, kind, key):
     return None
 
 
-KIND_OF = {"mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
+KIND_OF = {"svc_churn": "service", "mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
 
 
 def compare(built, pub, snap=None, kind=None):
