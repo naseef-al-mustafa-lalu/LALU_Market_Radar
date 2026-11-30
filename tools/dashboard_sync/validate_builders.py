@@ -200,6 +200,10 @@ def main():
         col = [sum(1 for m in pm if m in built and built[m][i] != pm[m][i]) for i in range(1, 8)]
         print("COHORT %s: months published %d, equal rows %d, rows differing per column (sql,nA,sumA,nB,sumB,nC,sumC): %s" % (name, len(pm), len(same), col))
         print("COHORT %s totals built vs published (sql,nA,sumA,nB,sumB,nC,sumC): %s vs %s" % (name, [sum(built[m][i] for m in pm if m in built) for i in range(1, 8)], [sum(pm[m][i] for m in pm) for i in range(1, 8)]))
+    built = {r[0]: r for r in SB.cohort_days(snap)["rows"]}
+    print("COHORT rows that differ (built vs published, month: sql,nA,sumA,nB,sumB,nC,sumC):", {m: (built[m][1:], pm[m][1:]) for m in pm if m in built and built[m] != pm[m]})
+    late = [c for c in snap["contact"].values() if c.get("hs_v2_date_entered_salesqualifiedlead") and SB._day(c["hs_v2_date_entered_salesqualifiedlead"], SB.UTC).isoformat() >= "2026-11-18"]
+    print("COHORT contacts that reached SQL on or after 18 Nov (the published build date):", len(late), "| months they entered New:", sorted((SB._day(c.get("hs_v2_date_entered_lead"), SB.UTC) or SB._day("0", SB.UTC)).strftime("%Y-%m") for c in late))
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
     labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}
     for name, fn in SB.BUILDERS.items():

@@ -167,9 +167,9 @@ def _day(v, tz):
     return datetime.fromtimestamp(t / 1000, tz).date()
 
 
-def cohort_days(snap, labels=None, today=None, tz=None, start="2025-04"):
+def cohort_days(snap, labels=None, today=None, tz="Europe/London", start="2025-04"):
     """{note, fields, rows}: for each month contacts entered New (from `start` to the last complete month), [month, contacts that reached SQL, n and total days MQL->SQL, n and total days SQL->first Sales deal created
-    (only when that deal was created on or after the SQL date), n and total days first Sales deal created->closed won (only when that deal is won)]. Dates are whole days in `tz` (default UTC)."""
+    (only when that deal was created on or after the SQL date), n and total days first Sales deal created->closed won (only when that deal is won)]. Dates are whole days in `tz` (default UK time, as the runbook says; UTC gives the same figures on the published data)."""
     from zoneinfo import ZoneInfo
     tz = tz or UTC
     if isinstance(tz, str):
