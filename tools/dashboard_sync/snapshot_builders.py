@@ -105,7 +105,6 @@ def svc_churn(snap, labels=None, prev=None):
 ACTIONS = (("Marketing email click", "hs_email_last_click_date"), ("Sales email click", "hs_sales_email_last_clicked"), ("Meeting booked", "engagements_last_meeting_booked"), ("Form submission", "recent_conversion_date"))   # order = preference on an exact tie
 ACTION_WINDOW_MS = 2 * 86400000    # the activity that led to the MQL is within two days of it (published gaps: 0 to 1.8 days) ...
 ACTION_AFTER_MS = 3600000          # ... or at most an hour after it (a form or click is stamped seconds either side of the MQL moment)
-EVENT_WINDOW_MS = 1800000          # an Event registration: the MQL falls within 30 minutes after the contact's last tracked interaction and nothing above applies (published gaps 0.01 day)
 
 
 def _ts(v):
@@ -119,7 +118,7 @@ def _ts(v):
 
 def mql_action(snap, labels=None):
     """{contact id: what led to the MQL}: of form conversion, marketing email click, sales email click and meeting booked, the one whose time is CLOSEST to the MQL date (within two days before or an hour after);
-    otherwise 'Event registration' when the MQL came within 30 minutes of the contact's last tracked interaction, else 'Not identifiable'. Read off the published labels: reproduces 97% (see DATASETS.md)."""
+    otherwise 'Event registration' for a contact whose source category is Webinar, else 'Not identifiable'. Read off the published labels (see DATASETS.md for how closely it reproduces them)."""
     out = {}
     for i, c in snap["contact"].items():
         m = _ts(c.get(MQL))
@@ -135,8 +134,7 @@ def mql_action(snap, labels=None):
         if best:
             out[i] = best[1]
             continue
-        last = _ts(c.get("hs_analytics_last_timestamp"))
-        out[i] = "Event registration" if last is not None and 0 <= m - last <= EVENT_WINDOW_MS else "Not identifiable"
+        out[i] = "Event registration" if c.get("source_category") == "Webinar" else "Not identifiable"
     return out
 
 
