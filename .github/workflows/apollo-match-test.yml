@@ -1,0 +1,23 @@
+name: Apollo match test
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'People to test (part of the full name, separate with semicolons, at most 3). Credits are spent only when a lookup returns an email.'
+        required: true
+concurrency: apollo
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Try the lookup methods on the named people
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          APOLLO_API_KEY: ${{ secrets.APOLLO_API_KEY }}
+          APOLLO_ONLY: ${{ inputs.only }}
+        run: python -m src.apollo_match_test
