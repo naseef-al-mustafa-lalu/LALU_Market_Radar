@@ -1,7 +1,7 @@
-"""T2 regression: rebuild the 27 Nov 2026 datasets from the saved pulls and compare with the published ones.
+"""T2 regression: rebuild the 27 Nov 2026 datasets from the saved pulls in one pass (tools/dashboard_sync/pipeline.build_all) and compare with the published ones.
 Needs private business data, so it only runs when DS_FIXTURES points at a folder holding  published/ (the datasets as published),  pulls/2026-11-27/  and  data/  (the toolkit's saved pulls). Never committed.
-Result recorded 1 Dec 2026: 36 of 38 rebuilt datasets identical; mkt_fnl equal as a set (row order only); mkt_daily differs because the PUBLISHED copy already holds the 2 Nov row twice (see test)."""
-import collections
+Result 1 Dec 2026: all 41 rebuilt datasets identical to the published ones (38 from the build, plus mkt_stage_x, pum_models and recon). Before the window fix a rebuild added 2 Nov to the daily series a
+second time; test_a_rebuild_does_not_add_a_day_twice keeps that fixed."""
 import json
 import os
 import pathlib
@@ -14,22 +14,34 @@ import pytest
 FIX = os.environ.get("DS_FIXTURES") or ""
 pytestmark = pytest.mark.skipif(not (FIX and (pathlib.Path(FIX) / "pulls" / "2026-11-27").is_dir()), reason="DS_FIXTURES (private saved pulls) not set")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+CODE = """
+import json, sys
+sys.path.insert(0, 'tools/dashboard_sync')
+from datetime import date
+import pipeline, settings
+out, ctl, notes = pipeline.build_all(date(2026, 11, 27))
+print(json.dumps({n: json.load(open(settings.ASSETS + n + '.json')) == v for n, v in out.items()}))
+"""
 
 
-def test_27_nov_rebuild_matches_the_published_datasets(tmp_path):
+def rebuild(tmp_path):
     work = tmp_path / "work"
     shutil.copytree(FIX, work)
-    r = subprocess.run([sys.executable, str(ROOT / "tools/dashboard_sync/sync.py"), "build", "--today", "2026-11-27"], env={**os.environ, "DS_WORKDIR": str(work)}, capture_output=True, text=True, cwd=ROOT)
+    r = subprocess.run([sys.executable, "-c", CODE], env={**os.environ, "DS_WORKDIR": str(work)}, capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-500:]
-    built, pub = work / "out" / "build_2026-11-27", work / "published"
-    names = sorted(p.stem for p in built.glob("*.json"))
-    assert len(names) >= 38
-    differ = [n for n in names if json.loads((built / f"{n}.json").read_text()) != json.loads((pub / f"{n}.json").read_text())]
-    assert set(differ) <= {"mkt_daily", "mkt_fnl"}, f"unexpected differences: {differ}"
-    if "mkt_fnl" in differ:   # same rows, different order
-        a, b = json.loads((built / "mkt_fnl.json").read_text()), json.loads((pub / "mkt_fnl.json").read_text())
-        assert all(sorted(map(json.dumps, a[k])) == sorted(map(json.dumps, b[k])) for k in a)
-    if "mkt_daily" in differ:   # the published New and Engaged series already hold 2 Nov twice, so its total is above HubSpot's all-time count; the rebuild adds the window again
-        pub_daily = json.loads((pub / "mkt_daily.json").read_text())
-        dup = [k for k, v in collections.Counter(x[0] for x in pub_daily["new"]).items() if v > 1]
-        assert dup == ["2026-11-02"]
+    return work, json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_27_nov_rebuild_is_identical_to_the_published_datasets(tmp_path):
+    _, same = rebuild(tmp_path)
+    assert len(same) >= 41 and all(same.values()), [n for n, ok in same.items() if not ok]
+    assert {"mkt_stage_x", "pum_models", "recon", "mkt_daily", "mkt_fnl"} <= set(same)
+
+
+def test_a_rebuild_does_not_add_a_day_twice(tmp_path):
+    work, _ = rebuild(tmp_path)
+    for name in ("mkt_daily",):
+        d = json.loads((work / "published" / f"{name}.json").read_text())
+        for key in ("new", "engaged", "mql"):
+            days = [x[0] for x in d[key]]
+            assert len(days) == len(set(days)), f"{key} holds a day twice"

@@ -54,6 +54,9 @@ def code(s):
     m = re.search(r'\(([^()]*)\)\s*$', s or ''); return m.group(1) if m else (s or '')
 def ms_to_days(s):
     m = re.search(r'\((\d+) ms\)', s or ''); return round(int(m.group(1)) / 86400000, 1) if m else None
+def pull_start(path):      # first date a daily pull covers (zero days included)
+    rows = [r[0][:10] for r in read_tsv(path) if len(r) >= 2 and re.match(r'\d{4}-\d\d-\d\d', r[0])]
+    return min(rows) if rows else '9999-12-31'
 def series(path):          # date -> count, non-zero days only
     return {r[0][:10]: int(r[1]) for r in read_tsv(path) if len(r) >= 2 and int(r[1])}
 def monthly(path):         # 'YYYY-MM' -> count
@@ -147,7 +150,7 @@ def build_daily(base, p):
     d = json.loads(json.dumps(base)); w = p['window']; today = p['today']
     for key, name in (('new', 'c_daily_new'), ('engaged', 'c_daily_engaged'), ('mql', 'c_daily_mql')):
         f = os.path.join(p['_dir'], name + '.tsv')
-        if os.path.exists(f): d[key] = replace_window(d[key], w, today, series(f))
+        if os.path.exists(f): d[key] = replace_window(d[key], min(w, pull_start(f)), today, series(f))   # replace exactly the dates the pull covers, so a rebuild never adds a day twice
     return {'mkt_daily': d}
 def build_stage(p):
     t = os.path.join(p['_dir'], 'c_stage_totals.tsv'); dl = os.path.join(p['_dir'], 'c_stage_deliverable.tsv')

@@ -1,0 +1,26 @@
+# Dashboard datasets: how each one is made
+
+`pipeline.build_all(today)` builds 41 of the 53 Sales datasets in one pass from the saved pulls, without touching the published copy, and `tests/test_dashboard_sync_regression.py` proves
+all 41 equal the published ones for 27 Nov 2026 (private fixtures, `DS_FIXTURES`). The other 12 below have **no builder in the chat toolkit**: the chat compared a fresh pull with the stored
+dataset by eye ("not yet scripted" in RUNBOOK). They cannot be written responsibly without the raw records and a check against the published values, so they are specified here and built in
+increment 3, when the HubSpot API ingestion supplies the records. Each is validated by rebuilding it from an API snapshot and comparing it with the published dataset (T2/T3).
+
+| Dataset | Shape (published) | Source and rule (from RUNBOOK) | What the build still needs |
+|---|---|---|---|
+| mql_src | `[{month, hs_analytics_source, count}]` | contacts by month of first MQL date and `hs_analytics_source` (`emit.series` already writes `s_mql_src` from a contact snapshot) | contact snapshot with `hs_analytics_source` and the MQL date; the 27 Nov folder has no `s_mql_src` pull |
+| mql_action | `{contact id: action}` | the action behind each MQL contact (form, meeting, email click); contacts merged away are dropped | which property gives the action: not in the kit |
+| mkt_mql_lt | `{contact id: [latest touch category, ...]}` | latest-touch category per MQL contact (merged contacts dropped) | `um_lt_source_category` and the second field's source for MQL contacts |
+| lead_reason | `[{id, r}]` (538 leads) | `hs_lead_disqualification_reason` per disqualified lead | lead snapshot with the reason; `leads_changed` already pulls it for changed leads |
+| sql_src | `[{month, count}]` | "lead rows by month of the Discovery Call Scheduled date". NOT equal to the MQL leads' stage dates in the published datasets (tested: neither `s`, `d` nor `q` reproduce it), so the exact lead set and date are unrecovered | the lead pull with the Discovery Call Scheduled entry date, and the rule for which leads count |
+| cohort_days | `{note, fields, rows}` stage durations by month of entering New | contacts that reached SQL with New, MQL, SQL dates plus the first Sales-pipeline deal linked to each (created, closed won) | contact and deal snapshot with the contact-deal association |
+| dq_segment | `{asof, wait, left, n, names, members, rule}` | the SQL-no-deal contacts who left the drop-off flow (open lead, open deal, service), from `dq.py` states plus company and service links | contact-lead-deal-company-service associations; `dq_cdate` pull (missing from the 27 Nov folder) |
+| event_deals | `{note, contacts, deals, touch}` | contacts by `um_source_detail_1` for event sources, and Sales-pipeline deals on contacts whose `source_category` is Event, with each contact's touches | `s_event_contacts`, `s_event_deals` pulls (missing) and the touch history |
+| deal_org | `[{id, t}]` (66 open deals) | "a deal with any Group company is Group", else the company's org type | open-deal to company association and company org type; `s_deal_org` pull (missing) |
+| svc_churn | `[{id, name, created, churned, deal, company}]` (152 services) | HubSpot Services objects with churn dates, and the deal and company they belong to | Services object ingestion (custom object read) |
+| churn | `[{month, current_subscription, count, contracted_patient_list_size}]` | companies that churned by month and plan | company snapshot with `current_subscription`, churn date, list size; `s_churn` pull (missing) |
+| sync_runs | `[{id, at, mode, calls, read, changed, pass, total, note}]` | one row per run. The 39 existing rows are chat-written history (free-text notes); new rows come from `dashboard_sync_runs` (counts, mode, checks), with `changed` from the run's record counts and a machine-written note | map `dashboard_sync_runs` to this row shape (small; do after the first real run) |
+
+## Notes for increment 3
+* Build from the **snapshot**, never by merging a pull into the previous published copy: that merge is how 2 Nov got into the daily series twice (fixed in `build_daily`, which now replaces exactly the dates a pull covers).
+* The 93 checks are evaluated by the dashboard page itself (Reconciliation tab), not in Python. The sync gate therefore runs the page headlessly (Playwright, as `tests/dashboards_nav_smoke.py` does) against the built datasets and reads "n of 93"; the HubSpot side of each check is `recon`, taken from independent API totals.
+* 26 of the 93 checks have no control pull (targets, fixed settings, cohort figures): they keep their template value, and the page marks which are fixed.
