@@ -103,6 +103,11 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     contacts_full = snap["contact"]
     ms_contacts = {i: PW.tool_props(c, i) for i, c in contacts_full.items()}   # the aggregate rules read times in milliseconds
     AG.write_all(ms_contacts, p, datetime.now(timezone.utc), aggregate_labels(labels), d, stage_counts(hub, labels["options"].get("lifecyclestage", {})))
+    snapdir = SY.ST.SNAP   # the rows for contacts new to MQL (mql_new.py) read the contact and lead detail from here
+    os.makedirs(snapdir, exist_ok=True)
+    for fn, obj in (("contacts.json", ms_contacts), ("contact_detail.json", ms_contacts), ("leads.json", {i: PW.tool_props(l, i) for i, l in snap["lead"].items()})):
+        with open(os.path.join(snapdir, fn), "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, separators=(",", ":"))
     leads = snap["lead"]
     AG.entity_files(contacts_full, {i: dict(l) for i, l in leads.items()}, snap["company"], snap["deal"], p, d, labels["pipelines"], labels["options"].get("current_subscription", {}), labels["stages"])
     write_controls(hub, p, d, labels)

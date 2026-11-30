@@ -9,6 +9,7 @@ Logs carry counts only, never names or email addresses (datasets may hold contac
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 from . import slack
@@ -60,12 +61,18 @@ def finish_run(rest, run_id, status, now, **fields):
     rest.patch("dashboard_sync_runs", {"id": f"eq.{run_id}"}, {"status": status, "finished_at": now.isoformat(), **fields})
 
 
-def report_text(dashboard, mode, status, total, agree, changed, written, open_items, run_id):
+def duration(sec):
+    return "%dm %02ds" % divmod(int(sec), 60)
+
+
+def report_text(dashboard, mode, status, total, agree, changed, written, open_items, run_id, timings=None):
     """The run report (also stored in dashboard_sync_runs.report and posted to Slack): checks, what changed, what is open."""
     lines = [f"Dashboard sync ({dashboard}, {mode} run #{run_id}): {status.replace('_', ' ')}", f"Checks: {agree} of {total} agree"]
     if changed is not None:
         lines.append("Changed: " + (", ".join(f"{k} {v}" for k, v in sorted(changed.items()) if k != "api_calls") or "nothing"))
     lines.append(f"Datasets written: {written}")
+    if timings:
+        lines.append("Time: " + ", ".join(f"{k} {duration(v)}" for k, v in timings.items()) + f", total {duration(sum(timings.values()))}")
     if open_items:
         lines.append("Open:")
         lines += [f"- {x}" for x in open_items]
@@ -85,8 +92,12 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
     mode = choose_mode(rest, target, mode_override or env.get("DASHBOARD_SYNC_MODE") or None)
     run_id = start_run(rest, target, mode, state.get("last_cut"))
     try:
+        t0 = time.monotonic()
         pulled = pull(rest, mode, state, run_id)
+        t1 = time.monotonic()
         built = build(rest, mode)
+        t2 = time.monotonic()
+        timings = {"pull": t1 - t0, "build and gate": t2 - t1}
         ok, total, agree = gate(built["checks"])
         written = 0
         status = "ok" if ok else "checks_failed"
@@ -94,14 +105,16 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             datasets = built["datasets"]
             planned = len(datasets) + (0 if "sync_runs" in datasets else 1)
             add_run(datasets, {"started_at": now.isoformat(), "mode": mode, "status": "ok", "records": pulled.get("records"), "checks_agree": agree, "checks_total": total,
-                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, built.get("open") or [], run_id)})
+                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, built.get("open") or [], run_id, timings)})
         if ok:
+            t3 = time.monotonic()
             publish(built["datasets"], target)
+            timings["publish"] = time.monotonic() - t3
             written = len(built["datasets"])
             if mode == "full":
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
             rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
-        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + ([] if ok else disagreements(built["checks"])), run_id)
+        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + ([] if ok else disagreements(built["checks"])), run_id, timings)
         finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         post(text)

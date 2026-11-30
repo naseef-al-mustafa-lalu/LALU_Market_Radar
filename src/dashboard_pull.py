@@ -17,7 +17,8 @@ CONTACT_PROPS = (["lifecyclestage", "createdate", "lastmodifieddate", "email", "
                   "um_lt_source_category", "um_lt_source_detail_1", "job_role_standardised", "hs_analytics_source", "hs_latest_disqualified_lead_date", "hs_merged_object_ids", "hs_v2_date_entered_current_stage",
                   "hs_v2_time_in_current_stage", "hs_v2_cumulative_time_in_marketingqualifiedlead", "hs_v2_latest_time_in_marketingqualifiedlead", "hs_v2_cumulative_time_in_salesqualifiedlead",
                   "hs_v2_cumulative_time_in_opportunity", "hs_v2_cumulative_time_in_lead",
-                  "recent_conversion_date", "hs_email_last_click_date", "hs_sales_email_last_clicked", "engagements_last_meeting_booked"]   # the last four give mql_action
+                  "recent_conversion_date", "hs_email_last_click_date", "hs_sales_email_last_clicked", "engagements_last_meeting_booked",   # the first four give mql_action
+                  "jobtitle", "is_marketing_influenced", "is_marketing_sourced", "recent_um_campaign", "recent_conversion_event_name"]   # a contact new to MQL gets its row from these
                  + [f"hs_v2_date_entered_{s}" for s in CONTACT_STAGES] + [f"hs_v2_date_exited_{s}" for s in CONTACT_STAGES])
 DEAL_PROPS = ["dealname", "pipeline", "dealstage", "dealtype", "hubspot_owner_id", "contracted_patient_list_size", "patient_list_size", "amount", "hs_acv", "actual_annual_contract_value__acv_", "standard_acv", "closedate",
               "createdate", "contract_signed_date", "contract_start_date", "contract_end_date", "standard_mrr", "actual_mrr_agreed_new", "actual_mrr_agreed", "actual_value_per_patient_calculated", "commercial_model",
