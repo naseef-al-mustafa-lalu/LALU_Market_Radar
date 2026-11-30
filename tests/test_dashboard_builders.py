@@ -50,3 +50,24 @@ def test_sql_src_counts_mql_leads_by_the_month_they_reached_discovery_call_sched
                   "3": {"hs_pipeline": "other", SB.DISCOVERY_SCHEDULED: MS("2025-02-21T10:00:00")}, "4": {"hs_pipeline": SB.MQL_PIPELINE}}}
     out = SB.sql_src(sn, today=__import__("datetime").datetime(2025, 4, 5, tzinfo=SB.UTC))
     assert out == [{"month": "2025-01", "count": 0}, {"month": "2025-02", "count": 2}, {"month": "2025-03", "count": 0}, {"month": "2025-04", "count": 0}]
+
+
+def test_cohort_days_counts_stage_durations_by_the_month_the_contact_entered_new():
+    from datetime import datetime, timezone
+    d = lambda iso: MS(iso + "T12:00:00")  # noqa: E731
+    sn = {
+        "contact": {
+            "1": {"hs_v2_date_entered_lead": d("2026-01-05"), SB.MQL: d("2026-01-10"), "hs_v2_date_entered_salesqualifiedlead": d("2026-01-20"), "_assoc": {"deals": ["50", "51"]}},
+            "2": {"hs_v2_date_entered_lead": d("2026-01-06"), "hs_v2_date_entered_salesqualifiedlead": d("2026-01-30"), "_assoc": {"deals": ["52"]}},
+            "3": {"hs_v2_date_entered_lead": d("2026-01-07")},   # never reached SQL: not counted
+        },
+        "deal": {
+            "50": {"pipeline": "default", "createdate": d("2026-01-25"), "closedate": d("2026-02-04"), "hs_is_closed_won": "true"},
+            "51": {"pipeline": "default", "createdate": d("2026-02-01")},   # not the first Sales deal
+            "52": {"pipeline": "default", "createdate": d("2026-01-10")},   # created before the contact reached SQL: left out of SQL to Opportunity
+        },
+    }
+    out = SB.cohort_days(sn, today=datetime(2026, 3, 5, tzinfo=timezone.utc))
+    assert out["fields"] == SB.COHORT_FIELDS and out["rows"][0] == ["2025-04", 0, 0, 0, 0, 0, 0, 0] and out["rows"][-1][0] == "2026-02" and len(out["rows"]) == 11
+    jan = next(r for r in out["rows"] if r[0] == "2026-01")
+    assert jan == ["2026-01", 2, 1, 10, 1, 5, 1, 10]   # 2 reached SQL; MQL to SQL 10 days (1 contact); SQL to first deal 5 days (1 contact); deal to won 10 days (1 contact)

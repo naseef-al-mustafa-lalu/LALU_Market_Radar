@@ -73,3 +73,9 @@ the chat left as "Not identifiable", and 2 near-ties (a marketing click 0.01 day
 ### sql_src (built 1 Dec 2026)
 Rule (found by testing 30 candidate dates against the published months): **MQL-pipeline leads by the month they entered Discovery Call Scheduled** (stage 2218634480), from 2025-01 to the current month. Equal to the published
 dataset in 22 of 23 months; November differs by 5 leads that all reached the stage before 27 Nov, i.e. the published November figure had not been refreshed (the chat refreshed it only when lead rows changed).
+
+### cohort_days (built 1 Dec 2026): rule confirmed on live data
+Per month a contact entered New (from 2025-04 to the last complete month): contacts that reached SQL; contacts and total days for MQL to SQL (SQL on or after MQL); for SQL to the first Sales-pipeline deal created (only when
+that deal was created on or after the SQL date); for that deal created to closed won (only when it is won). Whole days, UK dates (UTC gives the same figures). Against the 18 Nov published copy: 15 of 19 months identical, and the
+MQL-to-SQL and deal-to-won counts match exactly (125 and 34). The 4 months that differ are explained by changes after 18 Nov: 2 April 2025 contacts reached SQL later, 1 March 2026 contact's SQL date moved 147 days on,
+and new first deals were created for the September and October 2026 cohorts.
