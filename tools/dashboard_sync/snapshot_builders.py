@@ -1,0 +1,59 @@
+"""Datasets built straight from the snapshot ({kind: {record id: properties}}), each a pure function. validate_builders.py checks each one against the published dataset (counts only in the output)."""
+import collections
+from datetime import datetime, timezone
+
+UTC = timezone.utc
+
+
+def _ms(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _date_utc(v):
+    """A HubSpot timestamp (ms since 1970, or an ISO string) as 'YYYY-MM-DD' in UTC; blank when missing."""
+    if v in (None, ""):
+        return ""
+    ms = _ms(v)
+    if ms is not None:
+        return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d")
+    return str(v)[:10]
+
+
+MQL = "hs_v2_date_entered_marketingqualifiedlead"
+
+
+def mql_src(snap, since="2025-04-01"):
+    """[{month, hs_analytics_source, count}]: contacts by month of their first MQL date and analytics source."""
+    cnt = collections.Counter()
+    for c in snap["contact"].values():
+        d = _date_utc(c.get(MQL))
+        if d and d >= since:
+            cnt[(d[:7], c.get("hs_analytics_source") or "")] += 1
+    return [{"month": m, "hs_analytics_source": s, "count": n} for (m, s), n in sorted(cnt.items())]
+
+
+def mkt_mql_lt(snap):
+    """{contact id: [latest-touch category, latest-touch detail]} for every contact that has an MQL date."""
+    return {i: [c.get("um_lt_source_category") or "", c.get("um_lt_source_detail_1") or ""] for i, c in snap["contact"].items() if c.get(MQL)}
+
+
+def lead_reason(snap):
+    """[{id, r}]: the disqualification reason of each lead that has one."""
+    return [{"id": i, "r": l["hs_lead_disqualification_reason"]} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0])) if l.get("hs_lead_disqualification_reason")]
+
+
+def deal_org(snap):
+    """[{id, t}]: open deals and 'Group' when any associated company is a group, else 'Practice'."""
+    out = []
+    for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0])):
+        if str(d.get("hs_is_closed")).lower() == "true":
+            continue
+        orgs = {str((snap["company"].get(c) or {}).get("org_type") or "").lower() for c in (d.get("_assoc") or {}).get("companies", [])}
+        out.append({"id": i, "t": "Group" if any("group" in o for o in orgs) else "Practice"})
+    return out
+
+
+BUILDERS = {"mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

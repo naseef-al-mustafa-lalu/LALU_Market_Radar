@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pull:
-        description: 'count = only HubSpot''s totals (no writes); snapshot = a full pull into the shadow snapshot, then compare the counts'
+        description: 'count = only HubSpot''s totals (no writes); snapshot = a full pull into the shadow snapshot, then compare the counts; validate = compare the snapshot builders with the published datasets'
         default: 'count'
       kinds:
         description: 'Kinds to include, comma separated (contact,deal,lead,company,service); empty = all'
@@ -29,4 +29,4 @@ jobs:
           DS_KINDS: ${{ inputs.kinds }}
         run: |
           if [ "${{ github.event_name }}" = push ]; then set -a; . .github/dashboard-check.env; set +a; fi
-          python -m src.dashboard_pull
+          if [ "${DS_PULL:-count}" = validate ]; then python tools/dashboard_sync/validate_builders.py; else python -m src.dashboard_pull; fi
