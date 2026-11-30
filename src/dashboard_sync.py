@@ -1,0 +1,126 @@
+"""Automatic Sales dashboard sync: the run around the pull and the build.
+
+A run is: choose the mode (daily 'changes' or a 'full' rebuild, decided by the database function dashboard_sync_mode), record a run row, pull from HubSpot
+into the snapshot, build every dataset and the 93 reconciliation checks, and publish ONLY when every check agrees. Anything else keeps the previous
+datasets: status 'checks_failed' (the differences are posted) or 'failed' (an error: nothing published, Slack alert).
+The pull and the build are passed in, so this part is tested without HubSpot; they live in tools/dashboard_sync (the chat toolkit) and
+src/dashboard_pull.py. Shadow mode: datasets go to dashboard 'sales_shadow' until DASHBOARD_SYNC_PUBLISH=1.
+Logs carry counts only, never names or email addresses (datasets may hold contact names; nothing personal goes to a log or to Slack)."""
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+from . import slack
+from .common import Rest, need_env
+
+LIVE, SHADOW = "sales", "sales_shadow"
+MODES = ("changes", "full")
+
+
+def target_dashboard(publish_enabled):
+    """Where the datasets are written: the live dashboard only when publishing is switched on, otherwise the shadow copy."""
+    return LIVE if publish_enabled else SHADOW
+
+
+def publish_enabled(env=None):
+    return str((env if env is not None else os.environ).get("DASHBOARD_SYNC_PUBLISH") or "0").strip() == "1"
+
+
+def choose_mode(rest, dashboard, override=None):
+    """The mode override (tests, a forced full run) or the database's own decision (Monday UK, overdue, or no snapshot yet = full)."""
+    if override:
+        if override not in MODES:
+            raise ValueError(f"unknown mode {override!r}")
+        return override
+    mode = rest.rpc("dashboard_sync_mode", {"p_dashboard": dashboard})
+    if mode not in MODES:
+        raise RuntimeError(f"dashboard_sync_mode returned {mode!r}")
+    return mode
+
+
+def gate(checks):
+    """(ok, total, agree). Every check must agree; a run with no checks never publishes."""
+    total = len(checks)
+    agree = sum(1 for c in checks if c.get("agree"))
+    return total > 0 and agree == total, total, agree
+
+
+def disagreements(checks, limit=25):
+    """The differing checks as short lines: name, HubSpot value, dashboard value (numbers only)."""
+    return [f"{c.get('name')}: HubSpot {c.get('hubspot')} vs dashboard {c.get('dashboard')}" for c in checks if not c.get("agree")][:limit]
+
+
+def start_run(rest, dashboard, mode, cut_from=None):
+    row = {"dashboard": dashboard, "mode": mode, "status": "running", "cut_from": cut_from}
+    return rest.insert("dashboard_sync_runs", [row], returning=True)[0]["id"]
+
+
+def finish_run(rest, run_id, status, now, **fields):
+    rest.patch("dashboard_sync_runs", {"id": f"eq.{run_id}"}, {"status": status, "finished_at": now.isoformat(), **fields})
+
+
+def report_text(dashboard, mode, status, total, agree, changed, written, open_items, run_id):
+    """The run report (also stored in dashboard_sync_runs.report and posted to Slack): checks, what changed, what is open."""
+    lines = [f"Dashboard sync ({dashboard}, {mode} run #{run_id}): {status.replace('_', ' ')}", f"Checks: {agree} of {total} agree"]
+    if changed is not None:
+        lines.append("Changed: " + (", ".join(f"{k} {v}" for k, v in sorted(changed.items())) or "nothing"))
+    lines.append(f"Datasets written: {written}")
+    if open_items:
+        lines.append("Open:")
+        lines += [f"- {x}" for x in open_items]
+    return "\n".join(lines)
+
+
+def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=None, now=None, post=None):
+    """One sync run. pull(rest, mode, state) -> {'records': {...counts...}, 'cut': iso} (fills the snapshot); build(rest, mode) -> {'datasets': {name: payload}, 'checks': [...], 'open': [...]};
+    publish(dataset_name_to_payload, target_dashboard) writes them. Returns the finished run's summary."""
+    env = env if env is not None else os.environ
+    now = now or datetime.now(timezone.utc)
+    post = post or (lambda text: slack.post(text) if slack.configured() else print(text))
+    on = publish_enabled(env)
+    target = dashboard or target_dashboard(on)
+    state = (rest.select_all("dashboard_sync_state", "*", order="dashboard", params={"dashboard": f"eq.{target}"}) or [{}])[0]
+    mode = choose_mode(rest, target, mode_override or env.get("DASHBOARD_SYNC_MODE") or None)
+    run_id = start_run(rest, target, mode, state.get("last_cut"))
+    try:
+        pulled = pull(rest, mode, state, run_id)
+        built = build(rest, mode)
+        ok, total, agree = gate(built["checks"])
+        written = 0
+        status = "ok" if ok else "checks_failed"
+        if ok:
+            publish(built["datasets"], target)
+            written = len(built["datasets"])
+            if mode == "full":
+                rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
+            rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
+        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + ([] if ok else disagreements(built["checks"])), run_id)
+        finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
+                   datasets=sorted(built["datasets"]) if ok else None, report=text)
+        post(text)
+        return {"run": run_id, "status": status, "mode": mode, "checks": [agree, total], "written": written, "dashboard": target}
+    except Exception as e:  # noqa: BLE001  nothing is published on any error
+        msg = str(e)[:300]
+        try:
+            finish_run(rest, run_id, "failed", now, error=msg)
+        finally:
+            slack.alert(f"Dashboard sync failed ({target}, run #{run_id})", msg)
+        return {"run": run_id, "status": "failed", "mode": mode, "error": msg, "dashboard": target}
+
+
+def main():
+    need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "HUBSPOT_TOKEN")
+    try:
+        from .dashboard_pull import build_datasets, publish_datasets, pull_snapshot
+    except ImportError:
+        print("The HubSpot pull and the dataset build are not in this version yet (phase 2, increments 2 and 3): nothing was run.", file=sys.stderr)
+        sys.exit(2)
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    out = run(rest, pull_snapshot, build_datasets, publish_datasets)
+    print(json.dumps({k: v for k, v in out.items() if k != "error"}), "error" in out and "(see Slack)" or "")
+    sys.exit(0 if out["status"] in ("ok", "checks_failed") else 1)
+
+
+if __name__ == "__main__":
+    main()
