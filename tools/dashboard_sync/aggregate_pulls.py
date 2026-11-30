@@ -17,6 +17,11 @@ STL = {"lead": "New (lead)", "2207373534": "Engaged (2207373534)", "marketingqua
        "opportunity": "Opportunity (opportunity)"}
 
 
+def stl(labels):
+    """The lifecycle stage names as the tool prints them ('Label (value)'): from HubSpot's option labels when given (labels['stl']), else the fixed names above."""
+    return {**STL, **(labels.get("stl") or {})}
+
+
 def windows(p):
     """The dates the pulls start from, from sync.params(today): rolling day window, last three months, last nine months, and the fixed April 2025 start of the cohort tables."""
     d = lambda s: datetime.datetime.fromisoformat(s).replace(tzinfo=UTC)  # noqa: E731
@@ -61,10 +66,10 @@ def series(C, labels, W):
     put("s_mql_src", [c for c in A if ge(c, "M", W["cohort"])], lambda c: (month(c[E["M"]]), ha(c)))
     five = [c for c in A if c.get("lifecyclestage") in STAGES]
     dl = [c for c in five if deliverable(c)]
-    put("x_role_nd", dl, lambda c: (STL[c["lifecyclestage"]], R(c)))
-    put("x_src_nd", dl, lambda c: (STL[c["lifecyclestage"]], S(c)))
-    put("x_nir_nd", [c for c in dl if nonimport(c)], lambda c: (STL[c["lifecyclestage"]], R(c)))
-    put("c_stage_deliverable", dl, lambda c: (STL[c["lifecyclestage"]],))
+    put("x_role_nd", dl, lambda c: (stl(labels)[c["lifecyclestage"]], R(c)))
+    put("x_src_nd", dl, lambda c: (stl(labels)[c["lifecyclestage"]], S(c)))
+    put("x_nir_nd", [c for c in dl if nonimport(c)], lambda c: (stl(labels)[c["lifecyclestage"]], R(c)))
+    put("c_stage_deliverable", dl, lambda c: (stl(labels)[c["lifecyclestage"]],))
     return out
 
 
@@ -87,10 +92,10 @@ def stage_stats(C, now_ms, labels):
             e = agg.ms(c.get("hs_v2_date_entered_current_stage"))
             tot[k] += (now_ms - e) if e else 0
         out[name] = {k: (cnt[k], tot[k] / cnt[k]) for k in cnt}
-    stat("c_stage_totals", five, lambda c: (STL[c["lifecyclestage"]],))
-    stat("x_role_n", five, lambda c: (STL[c["lifecyclestage"]], role(c)))
-    stat("x_src_n", five, lambda c: (STL[c["lifecyclestage"]], labels["src"](c)))
-    stat("x_nir_n", [c for c in five if nonimport(c)], lambda c: (STL[c["lifecyclestage"]], role(c)))
+    stat("c_stage_totals", five, lambda c: (stl(labels)[c["lifecyclestage"]],))
+    stat("x_role_n", five, lambda c: (stl(labels)[c["lifecyclestage"]], role(c)))
+    stat("x_src_n", five, lambda c: (stl(labels)[c["lifecyclestage"]], labels["src"](c)))
+    stat("x_nir_n", [c for c in five if nonimport(c)], lambda c: (stl(labels)[c["lifecyclestage"]], role(c)))
     return out
 
 
@@ -108,9 +113,10 @@ def write_all(C, p, now, labels, outdir, stage_counts=None):
     for name, cnt in S.items():
         if name in HEADERS:
             write(name, ["\t".join(k + (str(n),)) for k, n in sorted(cnt.items())])
+    own = {stl(labels)[code]: n for code, n in (stage_counts or {}).items() if code in stl(labels)}   # HubSpot's own totals, by the stage name the file prints
     for name, rows in stage_stats(C, now_ms, labels).items():
         if name in HEADERS:
-            write(name, ["\t".join(k + (str((stage_counts or {}).get(k[0], n)) if name == "c_stage_totals" else str(n), fmt_avg(a))) for k, (n, a) in sorted(rows.items())])
+            write(name, ["\t".join(k + (str(own.get(k[0], n)) if name == "c_stage_totals" else str(n), fmt_avg(a))) for k, (n, a) in sorted(rows.items())])
     return wrote
 
 

@@ -48,3 +48,14 @@ def test_entity_files(tmp_path):
     assert w["dc_linked"] == 2 and w["dc_won"] == 1 and w["dc_lost"] == 1 and w["dc_dq"] == 1 and w["s_pum_models"] == 1
     assert (tmp_path / "leads_count.tsv").read_text().splitlines()[1] == "MQL Pipeline (lead-pipeline-id)\t1"
     assert (tmp_path / "s_pum_models.tsv").read_text().splitlines()[1] == "ReportSure PAYG (PAYG)\t2\t101"
+
+
+def test_stage_totals_use_hubspots_own_counts_and_labels(tmp_path):
+    import aggregate_pulls as A
+    from datetime import datetime, timezone
+    C = {"1": {"lifecyclestage": "lead", "hs_v2_date_entered_current_stage": "1700000000000", "hs_v2_date_entered_lead": "1700000000000"}}
+    labels = {"src": lambda c: "x", "has": lambda c: "y", "stl": {"lead": "Brand New (lead)"}}
+    p = {"today": "2026-11-30", "window": "2026-11-06", "day_from": "2026-11-26", "month_from": "2026-09-01", "eng_from": "2026-02-01"}
+    A.write_all(C, p, datetime(2026, 11, 30, tzinfo=timezone.utc), labels, str(tmp_path), {"lead": 7})
+    line = (tmp_path / "c_stage_totals.tsv").read_text().splitlines()[1].split("\t")
+    assert line[0] == "Brand New (lead)" and line[1] == "7"   # HubSpot's count, not the one worked out from the snapshot

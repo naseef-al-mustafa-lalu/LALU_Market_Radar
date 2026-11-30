@@ -186,7 +186,8 @@ def aggregate_labels(labels):
         v = c.get("source_category") or ""
         lab = cat.get(v, v)
         return v if lab == v else "%s (%s)" % (lab, v)
-    return {"src": src, "has": lambda c: m.get(c.get("hs_analytics_source") or "", c.get("hs_analytics_source") or "")}
+    stl = {v: "%s (%s)" % (lab, v) for v, lab in labels["options"].get("lifecyclestage", {}).items()}
+    return {"src": src, "stl": stl, "has": lambda c: m.get(c.get("hs_analytics_source") or "", c.get("hs_analytics_source") or "")}
 
 
 def lead_enrich(snap, base, labels):
