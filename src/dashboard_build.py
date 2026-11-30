@@ -134,32 +134,32 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
 
 
+# a company's Commercial Model (as the product pull labels it) -> the same product as HubSpot's Service records name it
+SERVICE_MODEL = {"eMR Plus": "eMR+ Subscription", "GP eMR": "GP eMR", "eMR+ SAR Only": "eMR+ SAR Only"}
+
+
 def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
-    """pum_models: n and pum from the product pull. The contracted size (cpum, cn) is kept while the model is unchanged; when it changed (or has won deals) it is read from the snapshot: for each company on the model that is
-    counted (not Opportunity or Past Customer), the contracted patient list size of its most recently closed Closed-won deal; cn = companies with such a deal. For SAR Only and GP eMR this gives the published figures exactly;
-    for All reports the published figure used a rule that is not recorded, so a change there is reported for the owner."""
+    """pum_models: n and pum from the product pull. The contracted size is HubSpot's own: the contracted patient list size on the product's Service records that have not churned (date_churned empty), as the Services
+    hold it. cpum = their total, cn = the companies they belong to. Models with no contracted services (Freemium, PAYG) use the patient list size."""
     import re
     head, rows = SY._tsv(pull_path)
     got = {r[0]: (int(r[1]), int(float(r[2]))) for r in rows}
-    won = {i: d for i, d in snap["deal"].items() if d.get("hs_is_closed_won") == "true"}
     out = []
     for o in old:
         n, pum = got.get(o["model"], (0, 0))
         r = dict(o, n=n, pum=pum)
-        if o["cn"] == 0:
+        value = re.search(r"\(([^()]*)\)\s*$", o["model"]).group(1)
+        name = SERVICE_MODEL.get(value)
+        if o["cn"] == 0 and name is None:
             r["cpum"] = pum
-        elif (n, pum) != (o["n"], o["pum"]):
-            value = re.search(r"\(([^()]*)\)\s*$", o["model"]).group(1)
-            cpum = cn = 0
-            for c in snap["company"].values():
-                if c.get("current_subscription") != value or c.get("lifecyclestage") in ("opportunity", "4726262995"):
-                    continue
-                ds = sorted((won[i] for i in (c.get("_assoc") or {}).get("deals", []) if i in won), key=lambda d: d.get("closedate") or "")
-                if ds:
-                    cn += 1
-                    cpum += int(float(ds[-1].get("contracted_patient_list_size") or 0))
-            r["cpum"], r["cn"] = cpum, cn
-            notes.append("pum_models %s: contracted size re-read from the snapshot (%d of %d companies have a won deal; was %d of %d)" % (o["m"], cn, n, o["cn"], o["n"]))
+        elif name is None:
+            notes.append("pum_models %s: no Service name is set for this model, contracted size left as published" % o["m"])
+        else:
+            live = [v for v in snap["service"].values() if v.get("current_subscription") == name and not v.get("date_churned") and v.get("contracted_patient_list_size")]
+            r["cpum"] = int(sum(float(v["contracted_patient_list_size"]) for v in live))
+            r["cn"] = len({c for v in live for c in (v.get("_assoc") or {}).get("companies", [])})
+            if (r["cpum"], r["cn"]) != (o["cpum"], o["cn"]):
+                notes.append("pum_models %s: contracted size %d over %d companies (was %d over %d)" % (o["m"], r["cpum"], r["cn"], o["cpum"], o["cn"]))
         out.append(r)
     return out
 

@@ -60,15 +60,17 @@ def test_write_pulls_and_overlay(tmp_path):
     assert DB.overlay(str(tmp_path), {"b": 2}, ["a", "_page"]) == {"a": [1], "b": 2}
 
 
-def test_pum_models_reads_the_contracted_size_from_the_snapshot_when_the_model_changed(tmp_path):
+def test_pum_models_contracted_size_is_the_non_churned_services():
     import sync as SY
-    pull = tmp_path / "s.tsv"
-    pull.write_text("Commercial Model\tn\tpum\nGP eMR (GP eMR)\t3\t300\nPAYG (PAYG)\t2\t20\n")
-    snap = {"company": {"c1": {"current_subscription": "GP eMR", "lifecyclestage": "customer", "_assoc": {"deals": ["d1", "d2"]}}, "c2": {"current_subscription": "GP eMR", "lifecyclestage": "customer", "_assoc": {"deals": ["d3"]}},
-                        "c3": {"current_subscription": "GP eMR", "lifecyclestage": "opportunity", "_assoc": {"deals": ["d3"]}}, "c4": {"current_subscription": "GP eMR", "lifecyclestage": "customer"}},
-            "deal": {"d1": {"hs_is_closed_won": "true", "closedate": "2026-01-01", "contracted_patient_list_size": "100"}, "d2": {"hs_is_closed_won": "true", "closedate": "2026-06-01", "contracted_patient_list_size": "150"},
-                     "d3": {"hs_is_closed_won": "true", "closedate": "2026-02-01", "contracted_patient_list_size": "70"}}}
-    old = [{"m": "GP eMR", "model": "GP eMR (GP eMR)", "n": 2, "pum": 250, "cpum": 260, "cn": 2}, {"m": "PAYG", "model": "PAYG (PAYG)", "n": 2, "pum": 20, "cpum": 20, "cn": 0}]
-    notes = []
-    out = DB.pum_models_from_snapshot(str(pull), old, snap, SY, notes)
-    assert out[0]["cpum"] == 220 and out[0]["cn"] == 2 and out[0]["n"] == 3 and out[1]["cpum"] == 20 and len(notes) == 1   # latest deal per company: 150 + 70
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        pull = Path(d) / "s.tsv"
+        pull.write_text("Commercial Model\tn\tpum\nGP eMR (GP eMR)\t3\t300\nPAYG (PAYG)\t2\t20\n")
+        snap = {"service": {"1": {"current_subscription": "GP eMR", "contracted_patient_list_size": "100", "_assoc": {"companies": ["a"]}},
+                            "2": {"current_subscription": "GP eMR", "contracted_patient_list_size": "70", "_assoc": {"companies": ["b", "a"]}},
+                            "3": {"current_subscription": "GP eMR", "contracted_patient_list_size": "999", "date_churned": "2026-01-01", "_assoc": {"companies": ["c"]}},
+                            "4": {"current_subscription": "GP eMR", "_assoc": {"companies": ["d"]}}}}
+        old = [{"m": "GP eMR", "model": "GP eMR (GP eMR)", "n": 2, "pum": 250, "cpum": 260, "cn": 2}, {"m": "PAYG", "model": "PAYG (PAYG)", "n": 2, "pum": 20, "cpum": 20, "cn": 0}]
+        notes = []
+        out = DB.pum_models_from_snapshot(str(pull), old, snap, SY, notes)
+    assert (out[0]["cpum"], out[0]["cn"], out[0]["n"]) == (170, 2, 3) and out[1]["cpum"] == 20 and len(notes) == 1
