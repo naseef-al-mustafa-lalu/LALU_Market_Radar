@@ -78,11 +78,54 @@ def option_labels(hub, obj, prop):
     return {o["value"]: o["label"] for o in hub.call("GET", f"/crm/v3/properties/{obj}/{prop}").get("options", [])}
 
 
+def discover_mql_action(snap, pub):
+    """Which contact property gives the action? For each published action label: how many of its MQL contacts have each candidate property, how many have its date within 3 days before the MQL date,
+    and the top values of the text candidates. Counts and category values only."""
+    from datetime import datetime
+    act = pub["mql_action"]
+    dates = ["recent_conversion_date", "first_conversion_date", "hs_email_last_click_date", "hs_email_first_click_date", "hs_sales_email_last_clicked", "engagements_last_meeting_booked", "hs_email_last_open_date",
+             "hs_latest_meeting_activity", "hs_sales_email_last_replied", "hs_analytics_first_timestamp", "hs_analytics_last_timestamp", "hs_email_first_send_date"]
+    texts = ["recent_conversion_event_name", "first_conversion_event_name", "hs_latest_source", "hs_latest_source_data_1", "hs_analytics_first_touch_converting_campaign"]
+
+    def ms(v):
+        if v in (None, ""):
+            return None
+        try:
+            return int(v)
+        except ValueError:
+            return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() * 1000
+
+    out = {}
+    for cid, label in act.items():
+        c = snap["contact"].get(cid)
+        if not c:
+            continue
+        m = ms(c.get(SB.MQL))
+        row = out.setdefault(label, {"n": 0, "has": collections.Counter(), "near": collections.Counter(), "text": {t: collections.Counter() for t in texts}})
+        row["n"] += 1
+        for d in dates:
+            v = ms(c.get(d))
+            if v is not None:
+                row["has"][d] += 1
+                if m is not None and 0 <= (m - v) <= 3 * 86400000:
+                    row["near"][d] += 1
+        for t in texts:
+            row["text"][t][str(c.get(t))[:40]] += 1
+    for label, row in sorted(out.items(), key=lambda x: -x[1]["n"]):
+        print("ACTION", label, "n=%d" % row["n"], "| has:", dict(row["has"]), "| within 3 days before MQL:", dict(row["near"]))
+        for t in texts:
+            print("   ", label, t, dict(row["text"][t].most_common(5)))
+
+
 def main():
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     dash = os.environ.get("DS_DASHBOARD") or "sales_shadow"
     snap = {k: snapshot(rest, dash, k) for k in ("contact", "deal", "lead", "company", "service")}
     print("snapshot:", {k: len(v) for k, v in snap.items()})
+    if os.environ.get("DS_DISCOVER") == "mql_action":
+        pub0 = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.mql_action"})}
+        discover_mql_action(snap, pub0)
+        return
     pub = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales"})}
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
     labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}

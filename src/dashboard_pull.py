@@ -40,6 +40,11 @@ KINDS = {
     "company": ("companies", "hs_lastmodifieddate", COMPANY_PROPS, ["deals"]),
     "service": (SERVICE_OBJECT, "hs_lastmodifieddate", SERVICE_PROPS, ["deals", "companies"]),
 }
+# Candidate properties read only when DS_DISCOVERY=1, to work out which one(s) give a dataset's value (mql_action): not part of the normal snapshot.
+DISCOVERY_CONTACT = ["recent_conversion_event_name", "first_conversion_event_name", "recent_conversion_date", "first_conversion_date", "hs_email_last_click_date", "hs_email_first_click_date", "hs_sales_email_last_clicked",
+                     "engagements_last_meeting_booked", "hs_latest_source", "hs_latest_source_data_1", "hs_latest_source_data_2", "hs_analytics_source_data_1", "hs_analytics_source_data_2",
+                     "hs_analytics_first_touch_converting_campaign", "hs_analytics_last_touch_converting_campaign", "hs_email_last_open_date", "notes_last_contacted", "hs_latest_meeting_activity",
+                     "hs_analytics_first_timestamp", "hs_analytics_last_timestamp", "hs_analytics_num_event_completions", "hs_email_first_send_date", "hs_sales_email_last_replied"]
 SEARCH_LIMIT = 9500   # HubSpot's search stops at 10,000 results: a window with this many is split in two by time
 
 
@@ -60,9 +65,16 @@ def keep(kind, rec):
     return str(rec["id"]), props
 
 
+def props_for(kind):
+    import os
+    props = KINDS[kind][2]
+    return props + [p for p in DISCOVERY_CONTACT if p not in props] if (kind == "contact" and os.environ.get("DS_DISCOVERY") == "1") else props
+
+
 def list_all(hub, kind, page=100):
     """Every record of this kind, with its associations (the list API returns them with the record)."""
-    obj, _, props, assoc = KINDS[kind]
+    obj, _, _, assoc = KINDS[kind]
+    props = props_for(kind)
     after = None
     while True:
         params = {"limit": page, "properties": ",".join(props), "associations": ",".join(assoc)}
@@ -77,7 +89,8 @@ def list_all(hub, kind, page=100):
 
 def search_window(hub, kind, lo, hi):
     """Records modified in [lo, hi) as raw records; a window holding more than SEARCH_LIMIT is split in two (a time window, so no record falls between the halves)."""
-    obj, mod, props, _ = KINDS[kind]
+    obj, mod, _, _ = KINDS[kind]
+    props = props_for(kind)
     flt = [{"propertyName": mod, "operator": "GTE", "value": str(lo)}, {"propertyName": mod, "operator": "LT", "value": str(hi)}]
     out, after = [], None
     while True:
