@@ -1,0 +1,71 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "dashboard_sync"))
+from src import dashboard_controls as DC  # noqa: E402
+import sync as SY  # noqa: E402
+
+
+def match(props, flt):
+    v, op, want = props.get(flt["propertyName"]), flt["operator"], flt.get("value")
+    if op == "EQ":
+        return str(v) == want
+    if op == "NEQ":
+        return v is not None and str(v) != want
+    if op == "HAS_PROPERTY":
+        return v not in (None, "")
+    if op == "NOT_HAS_PROPERTY":
+        return v in (None, "")
+    if op == "GTE":
+        return v not in (None, "") and str(v) >= want
+    if op == "LT":
+        return v not in (None, "") and str(v) < want
+    raise AssertionError(op)
+
+
+class FakeHub:
+    def __init__(self, data):
+        self.data, self.calls = data, 0
+
+    def call(self, method, path, json=None, params=None):
+        self.calls += 1
+        if path.startswith("/crm/v3/objects/") and path.endswith("/search"):
+            rows = [r for r in self.data[path.split("/")[4]] if any(all(match(r, f) for f in g["filters"]) for g in json["filterGroups"])]
+            return {"total": len(rows), "results": [{"properties": r} for r in rows]}
+        if path == "/crm/v4/associations/leads/contacts/batch/read":
+            return {"results": [{"from": {"id": i["id"]}, "to": [{"toObjectId": c} for c in self.data["lead_contacts"].get(i["id"], [])]} for i in json["inputs"]]}
+        if path == "/crm/v3/objects/contacts/batch/read":
+            by = {r["hs_object_id"]: r for r in self.data["contacts"]}
+            return {"results": [{"properties": by[i["id"]]} for i in json["inputs"] if i["id"] in by]}
+        if path == "/crm/v3/pipelines/leads":
+            return {"results": [{"id": "lead-pipeline-id", "label": "MQL", "stages": [{"id": "unqualified-stage-id", "label": "Disqualified", "displayOrder": 1}, {"id": "qualified-stage-id", "label": "Qualified", "displayOrder": 0}]},
+                                {"id": "3996662008", "label": "Strategic", "stages": [{"id": "5772015815", "label": "Prospecting", "displayOrder": 0}]}]}
+        raise AssertionError(path)
+
+
+def test_write_controls_feeds_the_reader(tmp_path, monkeypatch):
+    import json
+    (tmp_path / "pum_models.json").write_text(json.dumps([{"model": "ReportSure PAYG (PAYG)", "m": "PAYG"}]))
+    monkeypatch.setattr(SY, "ASSETS", str(tmp_path) + "/")
+    t = "2026-01-01T00:00:00Z"
+    contacts = [{"hs_object_id": "c1", "hs_v2_date_entered_lead": t, "hs_v2_date_entered_marketingqualifiedlead": t, "hs_v2_date_entered_salesqualifiedlead": t, "source_category": "Import", "hs_v2_date_entered_2207373534": t},
+                {"hs_object_id": "c2", "hs_v2_date_entered_lead": t, "hs_v2_date_entered_salesqualifiedlead": t, "num_associated_deals": "1"}]
+    deals = [{"pipeline": "default", "dealstage": "closedwon", "hs_is_closed": "true", "hs_is_closed_won": "true", "amount": "100", "contracted_patient_list_size": "10", "closedate": "2026-02-01", "createdate": "2025-11-01T00:00:00Z", "hs_acv": "5"},
+             {"pipeline": "default", "dealstage": "closedlost", "hs_is_closed": "true", "hs_is_closed_won": "false", "closedate": "2026-03-01", "createdate": "2025-12-01T00:00:00Z"},
+             {"pipeline": "default", "dealstage": "x", "hs_is_closed": "false", "hs_is_closed_won": "false", "amount": "50", "patient_list_size": "7", "createdate": "2026-01-01T00:00:00Z"}]
+    leads = [{"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id"}, {"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "qualified-stage-id", DC.LEAD_STAGE_QUAL: "2026-11-05T00:00:00Z", "hs_object_id": "l2"}]
+    leads[0]["hs_object_id"] = "l1"
+    companies = [{"current_subscription": "PAYG", "lifecyclestage": "customer", "patient_list_size": "100"}]
+    hub = FakeHub({"contacts": contacts, "deals": deals, "leads": leads, "companies": companies, "lead_contacts": {"l1": ["c1"]}})
+    p = {"fy_from": "2025-10-01", "fy_to": "2026-10-01", "month_start": "2026-11-01"}
+    labels = {"pipelines": {"default": "Sales Pipeline"}, "stages": {"closedlost": "Closed Lost"}, "owners": {}, "options": {"current_subscription": {"PAYG": "ReportSure PAYG"}, "lifecyclestage": {"customer": "Customer"}}}
+    DC.write_controls(hub, p, str(tmp_path), labels)
+    c = SY.controls_from_pulls(str(tmp_path) + "/")
+    assert c["sql_nodeal"] == 1 and c["sqo_sql"] == 2 and c["contacts_mql_ever"] == 1
+    assert c["coh_sqldq"] == 1                      # the disqualified lead's contact reached MQL and SQL and has no deal
+    assert c["deals_won"] == 1 and c["won_value_all"] == 100.0 and c["won_pum_sales"] == 10
+    assert c["deals_open"] == 1 and c["open_value_sales"] == 50.0 and c["open_pum_sales"] == 7
+    assert c["deals_lost"] == 1 and c["fy_opps"] == 3 and c["fy_won"] == 1
+    assert c["lead_disq"] == 1 and c["lead_qualified"] == 1 and c["lead_total"] == 2 and c["lead_qual_nov"] == 1
+    assert c["fnl_e_src"] == 1 and c["fnl_ni_n"] == 1
+    assert c["pm_payg_n"] == 1 and c["pm_payg_pum"] == 100

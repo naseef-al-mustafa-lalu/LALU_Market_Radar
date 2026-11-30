@@ -36,12 +36,15 @@ def test_strat_rows_layout_and_labels():
 
 def test_entity_files(tmp_path):
     import aggregate_pulls as A
-    contacts = {"1": {"createdate": "2026-10-03T10:00:00Z", "num_associated_deals": "1", "_assoc": {"deals": ["d1"]}, "hs_v2_date_entered_lead": "2026-10-03T10:00:00Z"},
-                "2": {"createdate": "2026-09-05T10:00:00Z", "_assoc": {"deals": ["d2"]}}, "3": {"createdate": "2024-01-01T10:00:00Z", "num_associated_deals": "2"}}
+    m = "2026-01-01T00:00:00Z"
+    contacts = {"1": {"createdate": "2026-10-03T10:00:00Z", "hs_v2_date_entered_marketingqualifiedlead": m, "hs_v2_date_entered_lead": m, "_assoc": {"deals": ["d1"]}},
+                "2": {"createdate": "2026-09-05T10:00:00Z", "hs_v2_date_entered_marketingqualifiedlead": m, "_assoc": {"deals": ["d2", "d3"]}},
+                "3": {"createdate": "2026-09-06T10:00:00Z", "_assoc": {"deals": ["d1"]}}}   # never reached MQL: not in the cohort
     leads = {"9": {"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "dq", "_assoc": {"contacts": ["2"]}}}
-    deals = {"d1": {"hs_is_closed": "true", "hs_is_closed_won": "true"}, "d2": {"hs_is_closed": "true", "hs_is_closed_won": "false"}}
-    companies = {"c1": {"current_subscription": "PAYG", "lifecyclestage": "customer", "patient_list_size": "100"}, "c2": {"current_subscription": "PAYG", "lifecyclestage": "opportunity", "patient_list_size": "5"}}
+    deals = {"d1": {"pipeline": "default", "dealstage": "closedwon"}, "d2": {"pipeline": "default", "dealstage": "closedlost"}, "d3": {"pipeline": "renew", "dealstage": "closedwon"}}
+    companies = {"c1": {"current_subscription": "PAYG", "lifecyclestage": "customer", "patient_list_size": "100"}, "c2": {"current_subscription": "PAYG", "lifecyclestage": "opportunity", "patient_list_size": "5"},
+                 "c3": {"current_subscription": "PAYG", "patient_list_size": "1"}}
     w = A.entity_files(contacts, leads, companies, deals, {"month_from": "2026-09-01"}, str(tmp_path), {"lead-pipeline-id": "MQL Pipeline"}, {"PAYG": "ReportSure PAYG"}, {"dq": "Disqualified"})
     assert w["dc_linked"] == 2 and w["dc_won"] == 1 and w["dc_lost"] == 1 and w["dc_dq"] == 1 and w["s_pum_models"] == 1
     assert (tmp_path / "leads_count.tsv").read_text().splitlines()[1] == "MQL Pipeline (lead-pipeline-id)\t1"
-    assert (tmp_path / "s_pum_models.tsv").read_text().splitlines()[1] == "ReportSure PAYG (PAYG)\t1\t100"
+    assert (tmp_path / "s_pum_models.tsv").read_text().splitlines()[1] == "ReportSure PAYG (PAYG)\t2\t101"

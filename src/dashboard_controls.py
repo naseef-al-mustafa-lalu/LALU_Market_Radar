@@ -1,0 +1,202 @@
+"""The independent control totals of the dashboard sync, asked of HubSpot's search API directly (counts from the search `total`, sums from a fresh filtered read), never taken from the snapshot the
+datasets are built from. Written as the ctl_* files in the layout tools/dashboard_sync/sync.controls_from_pulls reads, so the reconciliation checks compare two separate routes to the same figure.
+Also the label maps (pipelines, stages, owners, option labels) read from HubSpot's definitions at run time. Counts only in logs."""
+import json
+import os
+from datetime import datetime, timezone
+
+SALES = "default"
+LEAD_PIPE = "lead-pipeline-id"
+STRAT_PIPE = "3996662008"
+LEAD_STAGE_QUAL = "hs_v2_date_entered_qualified_stage_id_233247981"
+UNQUAL = "unqualified-stage-id"
+
+
+def headers():
+    """The header line of each pull file, kept in tools/dashboard_sync/pull_headers.json."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync", "pull_headers.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def f(prop, op, value=None):
+    d = {"propertyName": prop, "operator": op}
+    if value is not None:
+        d["value"] = str(value)
+    return d
+
+
+def search_total(hub, obj, groups):
+    """HubSpot's own count: a list of filter groups (OR of ANDs)."""
+    body = {"limit": 1, "properties": ["hs_object_id"], "filterGroups": [{"filters": g} for g in groups]}
+    return int(hub.call("POST", f"/crm/v3/objects/{obj}/search", json=body).get("total", 0))
+
+
+def search_rows(hub, obj, groups, props):
+    """Every matching record's properties (paged; the filters used here stay under the search's 10,000 limit)."""
+    out, after = [], None
+    while True:
+        body = {"limit": 100, "properties": props, "filterGroups": [{"filters": g} for g in groups], "sorts": [{"propertyName": "hs_object_id", "direction": "ASCENDING"}]}
+        if after:
+            body["after"] = after
+        d = hub.call("POST", f"/crm/v3/objects/{obj}/search", json=body)
+        out += [r.get("properties") or {} for r in d.get("results", [])]
+        after = (d.get("paging") or {}).get("next", {}).get("after")
+        if not after:
+            return out
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def not_import():
+    return [[f("source_category", "NEQ", "Import")], [f("source_category", "NOT_HAS_PROPERTY")]]
+
+
+def fetch_labels(hub):
+    """{'pipelines': {id: name}, 'stages': {id: name} (deal and lead stages), 'owners': {id: name}, 'options': {property: {value: label}}}."""
+    pipes, stages = {}, {}
+    for obj in ("deals", "leads"):
+        for p in hub.call("GET", f"/crm/v3/pipelines/{obj}").get("results", []):
+            pipes[p["id"]] = p["label"]
+            for s in p.get("stages", []):
+                stages[s["id"]] = s["label"]
+    owners, after = {}, None
+    while True:
+        d = hub.call("GET", "/crm/v3/owners", params={"limit": 500, **({"after": after} if after else {})})
+        for o in d.get("results", []):
+            owners[str(o["id"])] = (" ".join(x for x in (o.get("firstName"), o.get("lastName")) if x) or o.get("email") or "").strip()
+        after = (d.get("paging") or {}).get("next", {}).get("after")
+        if not after:
+            break
+    options = {}
+    for obj, props in (("contacts", ("lifecyclestage", "source_category", "job_role_standardised")), ("companies", ("lifecyclestage", "current_subscription")), ("leads", ("hs_lead_label",))):
+        for pr in props:
+            try:
+                d = hub.call("GET", f"/crm/v3/properties/{obj}/{pr}")
+            except RuntimeError:
+                continue
+            options.setdefault(pr, {}).update({o["value"]: o["label"] for o in d.get("options", [])})
+    return {"pipelines": pipes, "stages": stages, "owners": owners, "options": options}
+
+
+def named(m, v):
+    return "%s (%s)" % (m.get(v, v), v)
+
+
+def stage_counts(hub, lifecycle_labels):
+    """HubSpot's own number of contacts at each lifecycle stage ({stage code: count}), for c_stage_totals."""
+    return {code: search_total(hub, "contacts", [[f("lifecyclestage", "EQ", code)]]) for code in lifecycle_labels}
+
+
+def write_controls(hub, p, outdir, labels):
+    """Write every ctl_* file for the run parameters p (sync.params). Returns {file: rows}."""
+    pipes, stages = labels["pipelines"], labels["stages"]
+    opt = labels["options"]
+    wrote = {}
+
+    def put(name, header, lines, footer=False):
+        with open(os.path.join(outdir, name + ".tsv"), "w", encoding="utf-8") as fh:
+            fh.write(header + "\n" + "".join(l + "\n" for l in lines) + ("\nShowing %d of %d total results.\n" % (len(lines), len(lines)) if footer else ""))
+        wrote[name] = len(lines)
+
+    def count_file(name, n):
+        with open(os.path.join(outdir, name + ".tsv"), "w", encoding="utf-8") as fh:
+            fh.write("The total count is %d.\n" % n)
+        wrote[name] = 1
+    H = headers()
+    # contacts
+    ever = lambda k: search_total(hub, "contacts", [[f("hs_v2_date_entered_" + k, "HAS_PROPERTY")]])  # noqa: E731
+    put("ctl_contact_ever", H["ctl_contact_ever"], ["\t".join(str(ever(k)) for k in ("opportunity", "salesqualifiedlead", "marketingqualifiedlead"))], True)
+    sql, mql, opp, cust = (f("hs_v2_date_entered_%s" % k, "HAS_PROPERTY") for k in ("salesqualifiedlead", "marketingqualifiedlead", "opportunity", "customer"))
+    nodeal = f("num_associated_deals", "NOT_HAS_PROPERTY")
+    count_file("ctl_sql_nodeal", search_total(hub, "contacts", [[sql, nodeal]]))
+    pop = [sql, mql, f("hs_v2_date_entered_opportunity", "NOT_HAS_PROPERTY"), f("hs_v2_date_entered_customer", "NOT_HAS_PROPERTY"), nodeal]
+    count_file("ctl_sqldrop_pop", search_total(hub, "contacts", [pop]))
+    # the contacts of those who also have a lead at Disqualified: leads first, then their contacts (the search cannot filter contacts by their leads)
+    ids = set()
+    leads = search_rows(hub, "leads", [[f("hs_pipeline_stage", "EQ", UNQUAL)]], ["hs_object_id"])
+    lead_ids = [r["hs_object_id"] for r in leads]
+    for i in range(0, len(lead_ids), 1000):
+        d = hub.call("POST", "/crm/v4/associations/leads/contacts/batch/read", json={"inputs": [{"id": x} for x in lead_ids[i:i + 1000]]})
+        for res in d.get("results", []):
+            ids |= {str(t["toObjectId"]) for t in res.get("to", [])}
+    ok = 0
+    ids = sorted(ids)
+    for i in range(0, len(ids), 100):
+        d = hub.call("POST", "/crm/v3/objects/contacts/batch/read", json={"inputs": [{"id": x} for x in ids[i:i + 100]], "properties": ["hs_v2_date_entered_marketingqualifiedlead", "hs_v2_date_entered_salesqualifiedlead", "hs_v2_date_entered_opportunity", "hs_v2_date_entered_customer", "num_associated_deals"]})
+        for r in d.get("results", []):
+            pr = r.get("properties") or {}
+            if pr.get("hs_v2_date_entered_marketingqualifiedlead") and pr.get("hs_v2_date_entered_salesqualifiedlead") and not pr.get("hs_v2_date_entered_opportunity") and not pr.get("hs_v2_date_entered_customer") and not pr.get("num_associated_deals"):
+                ok += 1
+    count_file("ctl_sqldrop_dq", ok)
+    lead_from = f("hs_v2_date_entered_lead", "GTE", "2025-04-01T00:00:00Z")
+    eng = f("hs_v2_date_entered_2207373534", "HAS_PROPERTY")
+    count_file("ctl_f_e", search_total(hub, "contacts", [[lead_from, eng]]))
+    count_file("ctl_f_ni_n", search_total(hub, "contacts", [[lead_from, g[0]] for g in not_import()]))
+    count_file("ctl_f_ni_e", search_total(hub, "contacts", [[lead_from, eng, g[0]] for g in not_import()]))
+    # deals
+    D = ["pipeline", "dealstage", "amount", "patient_list_size", "contracted_patient_list_size", "hs_acv", "actual_annual_contract_value__acv_", "standard_acv", "standard_mrr", "actual_mrr_agreed_new", "actual_mrr_agreed", "createdate", "closedate"]
+    won = search_rows(hub, "deals", [[f("hs_is_closed_won", "EQ", "true")]], D)
+    by = {}
+    for d in won:
+        a = by.setdefault(d.get("pipeline"), [0, 0.0, 0.0])
+        a[0] += 1
+        a[1] += num(d.get("amount"))
+        a[2] += num(d.get("contracted_patient_list_size"))
+    put("ctl_won_by_pipeline", H["ctl_won_by_pipeline"], ["%s\t%d\t%s\tUnassigned\t%d" % (named(pipes, k), a[0], round(a[1], 2), a[2]) for k, a in sorted(by.items(), key=lambda x: str(x[0]))], True)
+    recent = [d for d in won if (d.get("closedate") or "") >= "2025-01-01"]
+    s = lambda k: round(sum(num(d.get(k)) for d in recent), 2)  # noqa: E731
+    put("ctl_won_sums", H["ctl_won_sums"], ["\t".join([str(s("hs_acv")), "Unassigned", str(s("actual_annual_contract_value__acv_")), "GBP", str(s("standard_acv")), str(s("standard_mrr")), str(s("actual_mrr_agreed_new")), str(s("actual_mrr_agreed")), str(s("amount"))])], True)
+    open_ = search_rows(hub, "deals", [[f("hs_is_closed", "EQ", "false")]], D)
+    ob = {}
+    for d in open_:
+        a = ob.setdefault(d.get("pipeline"), [0, 0.0, 0.0, 0.0, 0.0])
+        a[0] += 1
+        a[1] += num(d.get("amount"))
+        a[2] += num(d.get("patient_list_size"))
+        a[3] += num(d.get("contracted_patient_list_size"))
+        a[4] += num(d.get("contracted_patient_list_size")) if d.get("contracted_patient_list_size") not in (None, "") else num(d.get("patient_list_size"))
+    put("ctl_open_by_pipeline", H["ctl_open_by_pipeline"], ["%s\t%d\t%s\tUnassigned\t%d\t%d" % (named(pipes, k), a[0], round(a[1], 2), a[2], a[3]) for k, a in sorted(ob.items(), key=lambda x: str(x[0]))])
+    put("ctl_open_pum", H["ctl_open_pum"], ["%s\t%d\t%d" % (named(pipes, k), a[0], a[4]) for k, a in sorted(ob.items(), key=lambda x: str(x[0]))], True)
+    lost = search_rows(hub, "deals", [[f("hs_is_closed", "EQ", "true"), f("hs_is_closed_won", "EQ", "false"), f("closedate", "HAS_PROPERTY")]], D)
+    lc = {}
+    for d in lost:
+        k = (d.get("pipeline"), d.get("dealstage"))
+        lc[k] = lc.get(k, 0) + 1
+    put("ctl_lost_by_stage", H["ctl_lost_by_stage"], ["%s\t%s\t%d" % (named(pipes, a), named(stages, b), n) for (a, b), n in sorted(lc.items(), key=lambda x: str(x[0]))])
+    fy = [d for d in search_rows(hub, "deals", [[f("pipeline", "EQ", SALES), f("createdate", "GTE", p["fy_from"] + "T00:00:00Z"), f("createdate", "LT", p["fy_to"] + "T00:00:00Z")]], D + ["hs_is_closed", "hs_is_closed_won"])]
+    wn = [d for d in fy if d.get("hs_is_closed_won") == "true"]
+    ls = [d for d in fy if d.get("hs_is_closed") == "true" and d.get("hs_is_closed_won") != "true"]
+    put("ctl_fy", H["ctl_fy"], ["%d\t%d\t%d\t%d" % (len(fy), len(wn), len(ls), sum(num(d.get("contracted_patient_list_size")) for d in wn))], True)
+    # leads
+    for name, pipe, hdr in (("ctl_lead_stages", LEAD_PIPE, "ctl_lead_stages"), ("ctl_strat_stages", STRAT_PIPE, "ctl_strat_stages")):
+        rows = []
+        for sid, label in stage_ids(hub, pipe):
+            rows.append("%s\t%d" % (named(stages, sid), search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_pipeline_stage", "EQ", sid)]])))
+        put(name, H[hdr], rows)
+    count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("hs_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", p["month_start"] + "T00:00:00Z")]]))
+    # companies by Commercial Model and lifecycle stage (the PuM rule is applied in sync.py)
+    comp = search_rows(hub, "companies", [[f("current_subscription", "HAS_PROPERTY")]], ["current_subscription", "lifecyclestage", "patient_list_size"])
+    cm = {}
+    for c in comp:
+        a = cm.setdefault((c.get("current_subscription"), c.get("lifecyclestage") or ""), [0, 0.0])
+        a[0] += 1
+        a[1] += num(c.get("patient_list_size"))
+    put("ctl_pum_by_stage", H["ctl_pum_by_stage"], ["%s\t%s\t%d\t%d" % (named(opt.get("current_subscription", {}), m), named(opt.get("lifecyclestage", {}), lc_) if lc_ else "Unassigned", a[0], a[1]) for (m, lc_), a in sorted(cm.items())])   # no footer: sync._tsv reads every line
+    return wrote
+
+
+def stage_ids(hub, pipeline_id):
+    """The stage ids and labels of a lead pipeline, in order."""
+    for pl in hub.call("GET", "/crm/v3/pipelines/leads").get("results", []):
+        if pl["id"] == pipeline_id:
+            return [(s["id"], s["label"]) for s in sorted(pl.get("stages", []), key=lambda s: s.get("displayOrder", 0))]
+    return []
+
+
+def now_utc():
+    return datetime.now(timezone.utc)

@@ -114,13 +114,13 @@ def write_all(C, p, now, labels, outdir, stage_counts=None):
     return wrote
 
 
-PUM_EXCLUDED_LIFECYCLE = ("opportunity", "other")   # Opportunity and Past Customer companies are not counted as customers (see sync.PUM_RULE_EXCLUDED)
+PUM_EXCLUDED_LIFECYCLE = ("opportunity", "4726262995")   # Opportunity and Past Customer companies are not counted as customers (see sync.PUM_RULE_EXCLUDED)
 
 
 def entity_files(contacts, leads, companies, deals, p, outdir, pipeline_label, model_label, lead_stage_label):
     """The aggregate pulls that do not come from the contact timestamps alone: c_alltime (contacts that ever entered each stage), leads_count (leads per pipeline),
     s_pum_models (companies per Commercial Model: count and patient list size, customers only) and the deal cohorts dc_* (contacts created in the window, by month,
-    that are linked to a deal / to a won deal / to a lost deal / have a disqualified lead). `contacts` carries full properties (createdate, num_associated_deals, _assoc).
+    that reached MQL and are linked to a Sales-pipeline deal / one at Closed won / one at Closed lost / have a disqualified lead). `contacts` carries full properties (createdate, _assoc).
     Labels come from HubSpot's definitions: pipeline_label {id: name}, model_label {value: label}, lead_stage_label {stage id: name}. Returns {name: rows}."""
     def write(name, lines):
         with open(os.path.join(outdir, name + ".tsv"), "w", encoding="utf-8") as f:
@@ -140,14 +140,14 @@ def entity_files(contacts, leads, companies, deals, p, outdir, pipeline_label, m
             a[1] += int(float(c.get("patient_list_size") or 0))
     wrote["s_pum_models"] = write("s_pum_models", ["%s (%s)\t%d\t%d" % (model_label.get(m, m), m, n, s) for m, (n, s) in sorted(agg_m.items())])
     lo = p["month_from"][:7]
-    won = {i for i, d in deals.items() if d.get("hs_is_closed_won") == "true"}
-    lost = {i for i, d in deals.items() if d.get("hs_is_closed") == "true" and d.get("hs_is_closed_won") != "true"}
+    sales = {i: d for i, d in deals.items() if d.get("pipeline") == "default"}
     dq_stage = {s for s, n in lead_stage_label.items() if n.startswith("Disqualified")}
     dq_contacts = {i for l in leads.values() if l.get("hs_pipeline_stage") in dq_stage for i in (l.get("_assoc") or {}).get("contacts", [])}
-    sets = {"dc_linked": lambda i, c: int(c.get("num_associated_deals") or 0) > 0 or bool((c.get("_assoc") or {}).get("deals")),
-            "dc_won": lambda i, c: bool(won & set((c.get("_assoc") or {}).get("deals", []))),
-            "dc_lost": lambda i, c: bool(lost & set((c.get("_assoc") or {}).get("deals", []))),
-            "dc_dq": lambda i, c: i in dq_contacts}
+
+    def deal_in(c, stage=None):   # a Sales-pipeline deal (optionally at one stage) on the contact
+        return any(i in sales and (stage is None or sales[i].get("dealstage") == stage) for i in (c.get("_assoc") or {}).get("deals", []))
+    sets = {"dc_linked": lambda i, c: deal_in(c), "dc_won": lambda i, c: deal_in(c, "closedwon"), "dc_lost": lambda i, c: deal_in(c, "closedlost"), "dc_dq": lambda i, c: i in dq_contacts}
+    contacts = {i: c for i, c in contacts.items() if c.get(E["M"]) and str(c[E["M"]]) > "2020-01-01"}   # the deal cohorts are of contacts that reached MQL
     for name, test in sets.items():
         m = collections.Counter(str(c["createdate"])[:7] for i, c in contacts.items() if c.get("createdate") and str(c["createdate"])[:7] >= lo and test(i, c))
         wrote[name] = write(name, ["%s-01\t%d" % (k, n) for k, n in sorted(m.items())])
