@@ -1,7 +1,7 @@
 name: Apollo lookup
 on:
   schedule:
-    - cron: '20 * * * *'   # hourly, check mode only: approved contacts are checked (and emails already in your Apollo contacts pulled) with no credits; enrich is only ever started by hand
+    - cron: '20 * * * *'   # hourly: every approved contact is checked, then its email is looked up (enrich uses Apollo credits, one per address found). Approving a contact in Atlas is the go-ahead.
   workflow_dispatch:
     inputs:
       cap:
@@ -39,7 +39,7 @@ jobs:
           APOLLO_API_KEY: ${{ secrets.APOLLO_API_KEY }}
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           APOLLO_CAP: ${{ inputs.cap || 200 }}
-          APOLLO_MODE: ${{ inputs.mode || 'check' }}
+          APOLLO_MODE: ${{ inputs.mode || 'enrich' }}   # a scheduled run has no inputs: it enriches. A manual run uses the mode chosen above
           APOLLO_ONLY: ${{ inputs.only }}
           APOLLO_WATERFALL: ${{ inputs.waterfall }}
         run: python -m src.apollo
