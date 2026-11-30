@@ -112,3 +112,43 @@ def write_all(C, p, now, labels, outdir, stage_counts=None):
         if name in HEADERS:
             write(name, ["\t".join(k + (str((stage_counts or {}).get(k[0], n)) if name == "c_stage_totals" else str(n), fmt_avg(a))) for k, (n, a) in sorted(rows.items())])
     return wrote
+
+
+PUM_EXCLUDED_LIFECYCLE = ("opportunity", "other")   # Opportunity and Past Customer companies are not counted as customers (see sync.PUM_RULE_EXCLUDED)
+
+
+def entity_files(contacts, leads, companies, deals, p, outdir, pipeline_label, model_label, lead_stage_label):
+    """The aggregate pulls that do not come from the contact timestamps alone: c_alltime (contacts that ever entered each stage), leads_count (leads per pipeline),
+    s_pum_models (companies per Commercial Model: count and patient list size, customers only) and the deal cohorts dc_* (contacts created in the window, by month,
+    that are linked to a deal / to a won deal / to a lost deal / have a disqualified lead). `contacts` carries full properties (createdate, num_associated_deals, _assoc).
+    Labels come from HubSpot's definitions: pipeline_label {id: name}, model_label {value: label}, lead_stage_label {stage id: name}. Returns {name: rows}."""
+    def write(name, lines):
+        with open(os.path.join(outdir, name + ".tsv"), "w", encoding="utf-8") as f:
+            f.write(HEADERS[name] + "\n" + "".join(l + "\n" for l in lines))
+        return len(lines)
+    wrote = {}
+    A = list(contacts.values())
+    wrote["c_alltime"] = write("c_alltime", ["\t".join(str(sum(1 for c in A if c.get(E[k]))) for k in "NEMSO")])
+    cnt = collections.Counter(l.get("hs_pipeline") for l in leads.values())
+    wrote["leads_count"] = write("leads_count", ["%s (%s)\t%d" % (pipeline_label.get(k, k), k, n) for k, n in sorted(cnt.items(), key=lambda x: str(x[0]))])
+    agg_m = {}
+    for c in companies.values():
+        m = c.get("current_subscription")
+        if m and c.get("lifecyclestage") not in PUM_EXCLUDED_LIFECYCLE:
+            a = agg_m.setdefault(m, [0, 0])
+            a[0] += 1
+            a[1] += int(float(c.get("patient_list_size") or 0))
+    wrote["s_pum_models"] = write("s_pum_models", ["%s (%s)\t%d\t%d" % (model_label.get(m, m), m, n, s) for m, (n, s) in sorted(agg_m.items())])
+    lo = p["month_from"][:7]
+    won = {i for i, d in deals.items() if d.get("hs_is_closed_won") == "true"}
+    lost = {i for i, d in deals.items() if d.get("hs_is_closed") == "true" and d.get("hs_is_closed_won") != "true"}
+    dq_stage = {s for s, n in lead_stage_label.items() if n.startswith("Disqualified")}
+    dq_contacts = {i for l in leads.values() if l.get("hs_pipeline_stage") in dq_stage for i in (l.get("_assoc") or {}).get("contacts", [])}
+    sets = {"dc_linked": lambda i, c: int(c.get("num_associated_deals") or 0) > 0 or bool((c.get("_assoc") or {}).get("deals")),
+            "dc_won": lambda i, c: bool(won & set((c.get("_assoc") or {}).get("deals", []))),
+            "dc_lost": lambda i, c: bool(lost & set((c.get("_assoc") or {}).get("deals", []))),
+            "dc_dq": lambda i, c: i in dq_contacts}
+    for name, test in sets.items():
+        m = collections.Counter(str(c["createdate"])[:7] for i, c in contacts.items() if c.get("createdate") and str(c["createdate"])[:7] >= lo and test(i, c))
+        wrote[name] = write(name, ["%s-01\t%d" % (k, n) for k, n in sorted(m.items())])
+    return wrote
