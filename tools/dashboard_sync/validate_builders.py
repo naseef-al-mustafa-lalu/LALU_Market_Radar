@@ -111,6 +111,23 @@ def discover_mql_action(snap, pub):
                     row["near"][d] += 1
         for t in texts:
             row["text"][t][str(c.get(t))[:40]] += 1
+    gaps = {}
+    cats = {}
+    for cid, label in act.items():
+        c = snap["contact"].get(cid)
+        if not c or ms(c.get(SB.MQL)) is None:
+            continue
+        for d in ("recent_conversion_date", "first_conversion_date", "hs_email_last_click_date", "hs_sales_email_last_clicked", "engagements_last_meeting_booked"):
+            v = ms(c.get(d))
+            if v is not None:
+                gaps.setdefault((label, d), []).append(round((ms(c[SB.MQL]) - v) / 86400000, 1))
+        cats.setdefault(label, collections.Counter())[(c.get("source_category"), c.get("um_source_detail_1"))] += 1
+    for (label, d), g in sorted(gaps.items()):
+        g.sort()
+        q = lambda f: g[min(len(g) - 1, int(f * len(g)))]  # noqa: E731
+        print("GAP days MQL minus", d, "|", label, "n=%d" % len(g), "min", g[0], "p10", q(0.1), "median", q(0.5), "p90", q(0.9), "max", g[-1])
+    for label, c in cats.items():
+        print("SOURCE", label, dict(c.most_common(6)))
     for label, row in sorted(out.items(), key=lambda x: -x[1]["n"]):
         print("ACTION", label, "n=%d" % row["n"], "| has:", dict(row["has"]), "| within 3 days before MQL:", dict(row["near"]))
         for t in texts:
