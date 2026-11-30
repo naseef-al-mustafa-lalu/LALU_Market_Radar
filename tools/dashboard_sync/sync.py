@@ -256,6 +256,7 @@ def val(path, key, nth=0):
         if key in x: return float(rows[nth][i])
     raise KeyError(key)
 PIPE_KEY = {'default': 'sales', '2298660077': 'conv', '3784347852': 'renew'}
+STRAT_CLOSED = ('5777377501', '5772015818', '5777377500')   # Strategic stages that are not open: Re-engage, Lost, Progressed to Sales (the last was missing: a lead there was counted open)
 def controls_from_pulls(d):
     """HubSpot's own totals, taken from the saved control pulls. Returns {control key: value} for the pulls that exist."""
     f = lambda n: os.path.join(d, n); have = os.path.exists; c = {}
@@ -287,7 +288,7 @@ def controls_from_pulls(d):
         c['lead_total'] = sum(int(r[1]) for r in rows)
     if have(f('ctl_lead_qual_month.tsv')): c['lead_qual_nov'] = cnt(f('ctl_lead_qual_month.tsv'))
     if have(f('ctl_strat_stages.tsv')):
-        rows = table(f('ctl_strat_stages.tsv'))[1]; c['strat_total'] = sum(int(r[1]) for r in rows); c['strat_open'] = sum(int(r[1]) for r in rows if code(r[0]) not in ('5777377501', '5772015818'))
+        rows = table(f('ctl_strat_stages.tsv'))[1]; c['strat_total'] = sum(int(r[1]) for r in rows); c['strat_open'] = sum(int(r[1]) for r in rows if code(r[0]) not in STRAT_CLOSED)
     if have(f('c_stage_totals.tsv')) and have(f('c_stage_deliverable.tsv')):
         nm = {'lead': 'new', '2207373534': 'eng', 'marketingqualifiedlead': 'mql', 'salesqualifiedlead': 'sql', 'opportunity': 'opp'}
         for r in table(f('c_stage_totals.tsv'))[1]:
