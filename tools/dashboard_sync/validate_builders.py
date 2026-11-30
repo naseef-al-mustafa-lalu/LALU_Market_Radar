@@ -12,18 +12,56 @@ from src.dashboard_pull import snapshot  # noqa: E402
 import snapshot_builders as SB  # noqa: E402
 
 
+VALUE_FIELDS = ("count", "n", "pum")
+
+
 def entries(x):
-    """A dataset as {key: value} so two copies compare entry by entry."""
+    """A dataset as {key: value} so two copies compare entry by entry. Rows with an id are keyed by it; other rows by every field except the counted value."""
     if isinstance(x, dict):
         return {str(k): json.dumps(v, sort_keys=True) for k, v in x.items()}
-    return {json.dumps(r, sort_keys=True) if not isinstance(r, dict) or "id" not in r else str(r["id"]): json.dumps(r, sort_keys=True) for r in x}
+    out = {}
+    for r in x:
+        if isinstance(r, dict) and "id" in r:
+            out[str(r["id"])] = json.dumps(r, sort_keys=True)
+        elif isinstance(r, dict):
+            out[json.dumps({k: v for k, v in r.items() if k not in VALUE_FIELDS}, sort_keys=True)] = json.dumps(r, sort_keys=True)
+        else:
+            out[json.dumps(r, sort_keys=True)] = json.dumps(r, sort_keys=True)
+    return out
 
 
-def compare(built, pub):
+CUTOFF_MS = 1796031900000   # 27 Nov 2026 09:45 UK: when the published datasets were last built. A record modified after this may legitimately differ.
+
+
+def modified_after(snap, kind, key):
+    rec = snap.get(kind, {}).get(key)
+    if rec is None:
+        return None
+    for f in ("lastmodifieddate", "hs_lastmodifieddate"):
+        v = rec.get(f)
+        if v:
+            try:
+                return int(v) >= CUTOFF_MS
+            except ValueError:
+                from datetime import datetime
+                return datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp() * 1000 >= CUTOFF_MS
+    return None
+
+
+KIND_OF = {"mql_src": None, "mkt_mql_lt": "contact", "lead_reason": "lead", "deal_org": "deal"}
+
+
+def compare(built, pub, snap=None, kind=None):
     b, p = entries(built), entries(pub)
-    same = sum(1 for k in b if k in p and b[k] == p[k])
-    return {"built": len(b), "published": len(p), "equal": same, "only_built": len([k for k in b if k not in p]), "only_published": len([k for k in p if k not in b]),
-            "differ": len([k for k in b if k in p and b[k] != p[k]])}
+    only_b, only_p = [k for k in b if k not in p], [k for k in p if k not in b]
+    differ = [k for k in b if k in p and b[k] != p[k]]
+    out = {"built": len(b), "published": len(p), "equal": sum(1 for k in b if k in p and b[k] == p[k]), "only_built": len(only_b), "only_published": len(only_p), "differ": len(differ)}
+    if snap and kind:   # how many of the differences are records HubSpot changed after the published build (genuine) and how many are not (a build problem)
+        for label, keys in (("only_built", only_b), ("only_published", only_p), ("differ", differ)):
+            m = [modified_after(snap, kind, k) for k in keys]
+            out[label + "_changed_since"] = sum(1 for x in m if x)
+            out[label + "_unchanged_or_unknown"] = sum(1 for x in m if not x)
+    return out
 
 
 def main():
@@ -33,7 +71,12 @@ def main():
     print("snapshot:", {k: len(v) for k, v in snap.items()})
     pub = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales"})}
     for name, fn in SB.BUILDERS.items():
-        print(name, json.dumps(compare(fn(snap), pub[name])))
+        print(name, json.dumps(compare(fn(snap), pub[name], snap, KIND_OF.get(name))))
+    import collections   # lead reasons: the raw HubSpot value against the published label (categories only)
+    raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
+    print("lead reasons in HubSpot:", dict(raw.most_common(12)))
+    print("lead reasons published:", dict(collections.Counter(r["r"] for r in pub["lead_reason"]).most_common(12)))
+    print("company org_type values:", dict(collections.Counter(c.get("org_type") for c in snap["company"].values()).most_common(8)))
 
 
 if __name__ == "__main__":
