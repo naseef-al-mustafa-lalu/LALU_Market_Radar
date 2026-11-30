@@ -72,9 +72,10 @@ def report_text(dashboard, mode, status, total, agree, changed, written, open_it
     return "\n".join(lines)
 
 
-def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=None, now=None, post=None):
+def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=None, now=None, post=None, add_run=None):
     """One sync run. pull(rest, mode, state) -> {'records': {...counts...}, 'cut': iso} (fills the snapshot); build(rest, mode) -> {'datasets': {name: payload}, 'checks': [...], 'open': [...]};
-    publish(dataset_name_to_payload, target_dashboard) writes them. Returns the finished run's summary."""
+    publish(dataset_name_to_payload, target_dashboard) writes them. add_run(datasets, run) (optional) adds this run's own row to the Latest syncs dataset: it is called after the gate passes and before
+    publishing, with the run as it will be recorded (start time, mode, what was pulled, checks, report). Returns the finished run's summary."""
     env = env if env is not None else os.environ
     now = now or datetime.now(timezone.utc)
     post = post or (lambda text: slack.post(text) if slack.configured() else print(text))
@@ -89,6 +90,11 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         ok, total, agree = gate(built["checks"])
         written = 0
         status = "ok" if ok else "checks_failed"
+        if ok and add_run:
+            datasets = built["datasets"]
+            planned = len(datasets) + (0 if "sync_runs" in datasets else 1)
+            add_run(datasets, {"started_at": now.isoformat(), "mode": mode, "status": "ok", "records": pulled.get("records"), "checks_agree": agree, "checks_total": total,
+                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, built.get("open") or [], run_id)})
         if ok:
             publish(built["datasets"], target)
             written = len(built["datasets"])

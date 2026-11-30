@@ -352,4 +352,9 @@ def sync_runs(snap, labels=None, prev=None, runs=None):
     return rows
 
 
+def add_current_run(datasets, run):
+    """The `add_run` hook of dashboard_sync.run: put this run's own row into datasets['sync_runs'] (the rows already there are kept), so the Latest syncs table shows the run that published it."""
+    datasets["sync_runs"] = sync_runs(None, prev=datasets.get("sync_runs"), runs=[run])
+
+
 BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

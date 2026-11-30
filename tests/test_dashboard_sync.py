@@ -114,3 +114,23 @@ def test_an_error_publishes_nothing_alerts_and_marks_the_run_failed(monkeypatch)
 def test_the_report_has_checks_changes_and_open_items():
     t = ds.report_text("sales_shadow", "changes", "ok", 93, 93, {"deals": 4, "contacts": 120}, 12, ["2 leads have no contact"], 7)
     assert "run #7" in t and "Checks: 93 of 93 agree" in t and "contacts 120, deals 4" in t and "Datasets written: 12" in t and "- 2 leads have no contact" in t
+
+
+def test_the_current_run_is_added_before_publishing_and_only_when_the_gate_passes():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "dashboard_sync"))
+    import snapshot_builders as SB
+
+    def build(rest, mode, ok=True):
+        return {"datasets": {"deals_won": {"x": 1}, "sync_runs": [{"id": "2026-11-18-build", "at": "2026-11-18 10:38"}]}, "checks": [{"agree": ok}] * 2, "open": []}
+    seen = {}
+    rest = FakeRest()
+    out = ds.run(rest, lambda r, m, s, i: {"records": {"contact": 5, "api_calls": 9}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
+    rows = seen["d"]["sync_runs"]
+    assert out["status"] == "ok" and [r["id"] for r in rows] == ["2026-11-18-build", "2026-12-01"]
+    assert rows[-1]["at"] == "2026-12-01 06:15" and rows[-1]["pass"] == 2 and rows[-1]["total"] == 2 and rows[-1]["calls"] == 9 and "Checks: 2 of 2 agree" in rows[-1]["note"]
+    # a failing gate publishes nothing and adds nothing
+    seen.clear()
+    out = ds.run(FakeRest(), lambda r, m, s, i: {"records": {}, "cut": "c"}, lambda r, m: build(r, m, False), lambda d, t: seen.update(d=d), env={}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
+    assert out["status"] == "checks_failed" and not seen
