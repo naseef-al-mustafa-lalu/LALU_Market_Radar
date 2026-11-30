@@ -495,8 +495,10 @@ def run(rest, key, cap=MAX_PER_RUN, post=requests.post, now=None, mode="enrich",
                         out["not_found"] += 1
                         rest.patch("apollo_queue", pq, {"state": "not_found", "checked_at": now, "note": f"Apollo's waterfall found no email ({wf_note})"})
                         continue
-                    else:
-                        note = f"{note} | {wf_note}"
+                    else:   # the waterfall ran to the end and found nothing: that is Apollo's final answer, so the person is closed as not found (only people who were never put through it wait for a manual reveal)
+                        out["not_found"] += 1
+                        rest.patch("apollo_queue", pq, {"state": "not_found", "checked_at": now, "note": f"Apollo's waterfall found no email ({wf_note})"})
+                        continue
         except Exception as e:  # noqa: BLE001  the contact stays approved and is tried again next run; stop on repeated failures (a bad key, no credits)
             out["errors"] += 1
             out["last_error"] = str(e)[:200]
