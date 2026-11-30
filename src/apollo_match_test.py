@@ -6,7 +6,7 @@ import sys
 
 import requests
 
-from .apollo import API, HEADERS, LOCKED, saved_contact
+from .apollo import API, HEADERS, LOCKED, check, saved_contact
 from .common import Rest
 
 
@@ -35,6 +35,10 @@ def main():
         print(f"Person {i}: in the queue as {c.get('state')}, saved Apollo contact: {bool(saved)}, saved contact has LinkedIn: {bool(saved and saved.get('linkedin_url'))}, saved contact has email: {bool(saved and saved.get('email'))}")
         linkedin = (saved or {}).get("linkedin_url")
         tries = [("A id only (now)", {"id": c.get("apollo_person_id")})]
+        found = check(c, pr.get("practice_name"), pr.get("website"), key)   # free people search: the person id Apollo's own search gives
+        print(f"  people search: {found.get('match')}, id differs from the saved contact's id: {bool(found.get('apollo_person_id')) and found.get('apollo_person_id') != c.get('apollo_person_id')}")
+        if found.get("apollo_person_id"):
+            tries.append(("E id from the people search", {"id": found["apollo_person_id"]}))
         if linkedin:
             tries.append(("B LinkedIn only", {"linkedin_url": linkedin}))
             tries.append(("C LinkedIn + name + practice", {"linkedin_url": linkedin, "first_name": c.get("first_name"), "last_name": c.get("last_name"), "organization_name": pr.get("practice_name")}))
