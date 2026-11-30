@@ -46,3 +46,16 @@ Checked against the dashboard code (`sales-dashboard-source/app.js`, the page th
 The efficient shape: one snapshot feeds one module of pure builders (a registry: dataset -> builder, inputs, control). Each builder is checked against the published dataset ONCE (the T2 method, offline,
 with the discovery step above for sql_src, mql_action and mkt_mql_lt). After that every dataset has an automatic guard on every run: its control is an independent HubSpot total that goes into the 93 checks, so a
 wrong build stops publishing (`checks_failed`) instead of needing someone to compare by eye.
+
+## First validation against the live snapshot (30 Nov 2026 snapshot vs the 27 Nov published datasets)
+Snapshot: HubSpot totals equal pulled equal stored for all five kinds (48,025 contacts, 299 deals, 812 leads, 10,152 companies, 581 services); a full contact pull takes 4.5 minutes.
+Builders in `snapshot_builders.py`, checked by `validate_builders.py` (counts only; separates records HubSpot changed after the published build from build problems):
+
+| Dataset | Result | Reading |
+|---|---|---|
+| mkt_mql_lt | 733 of 734 equal | 3 new MQL contacts (created 25 to 27 Nov) and 1 changed latest touch: genuine. Validated. |
+| mql_src | 65 of 67 month/source rows equal | the 2 that differ and 1 extra row are the same 3 new MQL contacts. Validated. |
+| lead_reason | 522 of 538 equal after the wording table | 13 differ because 23 leads were reclassified to "Churned Customer" in HubSpot after the build; 29 disqualified leads (28 at Disqualified) are missing from the published list and 3 published ones no longer have a reason. Wording table is exact for every pair seen. |
+| deal_org | 54 of 66 equal | the PUBLISHED list is stale: 11 of its deals are now closed, 1 is gone, and 11 open deals are missing from it (their org column shows a dash on the live dashboard). The build from the snapshot is the correct one. |
+
+Still to build and validate: sql_src (rule unrecovered), mql_action and mkt_mql_lt's neighbour needs candidate properties ingested, cohort_days, dq_segment, event_deals, svc_churn, sync_runs.
