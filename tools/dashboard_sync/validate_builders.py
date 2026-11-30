@@ -208,7 +208,17 @@ def main():
     stage_labels = {st["id"]: st["label"] for pl in hub.call("GET", "/crm/v3/pipelines/leads").get("results", []) for st in pl.get("stages", [])}
     dql = {"analytics_source": {}, "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason"), "lead_stage": stage_labels}
     from datetime import date as _d
-    seg = SB.dq_segment(snap, dql, _d(2026, 11, 23))   # as of the published build date, so only genuine changes since then differ
+    import copy
+    asof_snap = {k: dict(v) for k, v in snap.items()}
+    asof_snap["contact"] = copy.deepcopy(snap["contact"])
+    moved = 0
+    for c in asof_snap["contact"].values():   # the reset workflow moves overdue contacts back to Engaged: a contact that entered its current stage after 23 Nov and had reached SQL was at SQL on 23 Nov
+        e = SB._day(c.get("hs_v2_date_entered_current_stage"), SB.UTC)
+        if c.get("lifecyclestage") in ("2207373534", "lead") and e and e > _d(2026, 11, 23) and c.get("hs_v2_date_entered_salesqualifiedlead"):
+            c["lifecyclestage"] = "salesqualifiedlead"
+            moved += 1
+    print("DQSEG contacts treated as still at SQL on 23 Nov (entered their current stage later):", moved)
+    seg = SB.dq_segment(asof_snap, dql, _d(2026, 11, 23))   # as of the published build date, so only genuine changes since then differ
     pm2 = {m["id"]: m for m in pub["dq_segment"]["members"]}
     bm = {m["id"]: m for m in seg["members"]}
     print("DQSEG n built vs published:", seg["n"], pub["dq_segment"]["n"], "| left", seg["left"], pub["dq_segment"]["left"])
