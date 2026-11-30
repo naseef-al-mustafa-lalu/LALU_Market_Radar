@@ -205,6 +205,21 @@ def main():
     late = [c for c in snap["contact"].values() if c.get("hs_v2_date_entered_salesqualifiedlead") and SB._day(c["hs_v2_date_entered_salesqualifiedlead"], SB.UTC).isoformat() >= "2026-11-18"]
     print("COHORT contacts that reached SQL on or after 18 Nov (the published build date):", len(late), "| months they entered New:", sorted((SB._day(c.get("hs_v2_date_entered_lead"), SB.UTC) or SB._day("0", SB.UTC)).strftime("%Y-%m") for c in late))
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
+    stage_labels = {st["id"]: st["label"] for pl in hub.call("GET", "/crm/v3/pipelines/leads").get("results", []) for st in pl.get("stages", [])}
+    dql = {"analytics_source": {}, "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason"), "lead_stage": stage_labels}
+    from datetime import date as _d
+    seg = SB.dq_segment(snap, dql, _d(2026, 11, 23))   # as of the published build date, so only genuine changes since then differ
+    pm2 = {m["id"]: m for m in pub["dq_segment"]["members"]}
+    bm = {m["id"]: m for m in seg["members"]}
+    print("DQSEG n built vs published:", seg["n"], pub["dq_segment"]["n"], "| left", seg["left"], pub["dq_segment"]["left"])
+    print("DQSEG members: built %d, published %d, in both %d, only built %d, only published %d, same state among both %d" % (len(bm), len(pm2), len(set(bm) & set(pm2)), len(set(bm) - set(pm2)), len(set(pm2) - set(bm)), sum(1 for i in set(bm) & set(pm2) if bm[i]["st"] == pm2[i]["st"])))
+    for i in sorted(set(pm2) - set(bm))[:6]:   # published members the build lacks: why (no names)
+        c = snap["contact"].get(i) or {}
+        leads = [snap["lead"].get(x, {}).get("hs_pipeline_stage") for x in (c.get("_assoc") or {}).get("leads", [])]
+        print("DQSEG only-published:", {"lc": c.get("lifecyclestage"), "sql": bool(c.get("hs_v2_date_entered_salesqualifiedlead")), "lead stages": [stage_labels.get(x, x) for x in leads], "deals": [str(snap["deal"].get(x, {}).get("hs_is_closed")) for x in (c.get("_assoc") or {}).get("deals", [])], "published": {k: pm2[i].get(k) for k in ("lc", "st", "path", "lead", "deal")}, "in snapshot": bool(c)})
+    for i in sorted(set(bm) - set(pm2))[:6]:
+        m = bm[i]
+        print("DQSEG only-built:", {k: m.get(k) for k in ("lc", "st", "path", "lead", "deal", "sql", "dq")})
     labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}
     for name, fn in SB.BUILDERS.items():
         print(name, json.dumps(compare(fn(snap, labels, pub.get(name)) if name == "svc_churn" else fn(snap, labels), pub[name], snap, KIND_OF.get(name), IGNORE.get(name, ()))))

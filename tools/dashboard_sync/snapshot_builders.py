@@ -1,7 +1,7 @@
 """Datasets built straight from the snapshot ({kind: {record id: properties}}), each a pure function. validate_builders.py checks each one against the published dataset (counts only in the output)."""
 import collections
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 UTC = timezone.utc
 
@@ -203,6 +203,63 @@ def cohort_days(snap, labels=None, today=None, tz="Europe/London", start="2025-0
         out.append([k] + rows.get(k, [0] * 7))
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return {"note": COHORT_NOTE, "fields": COHORT_FIELDS, "rows": out}
+
+
+DQ_WAIT_DAYS = 56
+DQ_LIFECYCLE = {"lead": "New", "marketingqualifiedlead": "MQL", "salesqualifiedlead": "SQL", "5640141025": "Prospecting"}   # New, MQL, SQL or Prospecting (the reset segment's lifecycle stages)
+DQ_RULE = ("Matches the reset segment 4947: New, MQL, SQL or Prospecting; every lead in an allowed stage; no open deal; overdue = latest disqualified date {cut} or earlier (or SQL date {cut} or earlier with no "
+           "disqualified date and no direct Service); a Bad Timing lead is held only until its requested re-engagement date.")
+
+
+def dq_segment(snap, labels=None, today=None):
+    """{asof, wait, left, n, names, members, rule}: contacts who reached SQL and are at New, MQL, SQL or Prospecting. Those with an open lead, an open deal or a direct Service are listed as left out; the rest are members:
+    overdue (the latest disqualified date, or with no disqualified lead the SQL date, is 56 or more days back) or waiting (inside the 56 days, or a Bad Timing lead before its re-engagement date)."""
+    labels = labels or {}
+    if today is None:
+        today = datetime.now(UTC).date()
+    elif isinstance(today, datetime):
+        today = today.date()
+    cut = today - timedelta(days=DQ_WAIT_DAYS)
+    stage_label = labels.get("lead_stage") or {}
+    svc_contacts = {c for sv in snap["service"].values() for c in (sv.get("_assoc") or {}).get("contacts", [])}
+    members, left = [], {"open_lead": [], "open_deal": [], "service": []}
+    for cid, c in snap["contact"].items():
+        lc = DQ_LIFECYCLE.get(c.get("lifecyclestage"))
+        sql = _day(c.get("hs_v2_date_entered_salesqualifiedlead"), UTC)
+        if lc is None or sql is None:
+            continue
+        name = " ".join(x for x in (c.get("firstname"), c.get("lastname")) if x)
+        leads = [snap["lead"][i] for i in (c.get("_assoc") or {}).get("leads", []) if i in snap["lead"]]
+        stages = [stage_label.get(l.get("hs_pipeline_stage"), l.get("hs_pipeline_stage")) for l in leads]
+        deals = [snap["deal"][i] for i in (c.get("_assoc") or {}).get("deals", []) if i in snap["deal"]]
+        if any(st not in ("Disqualified", "Qualified") for st in stages):
+            left["open_lead"].append(name)
+            continue
+        if any(str(d.get("hs_is_closed")).lower() != "true" for d in deals):
+            left["open_deal"].append(name)
+            continue
+        if cid in svc_contacts:
+            left["service"].append(name)
+            continue
+        dqs = [l for l, st in zip(leads, stages) if st == "Disqualified"]
+        row = {"id": cid, "name": name, "co": c.get("company") or "", "lc": lc, "sql": sql.isoformat(), "dq": "", "reason": "", "days": (today - sql).days,
+               "lead": ("Disqualified" if dqs else (stages[0] if stages else "none")), "deal": ("closed" if deals else "none")}
+        if dqs:
+            last = max(dqs, key=lambda l: _day(l.get("hs_v2_date_entered_unqualified_stage_id_1675714327") or l.get("hs_v2_date_entered_current_stage"), UTC))
+            dq = _day(last.get("hs_v2_date_entered_unqualified_stage_id_1675714327") or last.get("hs_v2_date_entered_current_stage"), UTC)
+            reason = (labels.get("lead_reason") or {}).get(last.get("hs_lead_disqualification_reason"), last.get("hs_lead_disqualification_reason") or "")
+            reeng = _day(last.get("disqualified_lead_reengagement_date"), UTC) if str(reason).lower().startswith("bad timing") else None
+            row.update(dq=dq.isoformat(), reason=reason, path="dq")
+            row["st"] = "waiting" if (reeng and reeng > today) or dq > cut else "overdue"
+        else:
+            row.update(path="sql", st="overdue" if sql <= cut else "waiting")
+        members.append(row)
+    n_over_dq = sum(1 for m in members if m["st"] == "overdue" and m["path"] == "dq")
+    n_over_sql = sum(1 for m in members if m["st"] == "overdue" and m["path"] == "sql")
+    n_left = sum(len(v) for v in left.values())
+    return {"asof": today.isoformat(), "wait": DQ_WAIT_DAYS, "left": {k: len(v) for k, v in left.items()},
+            "n": {"overdue_dq": n_over_dq, "overdue_sql": n_over_sql, "waiting": sum(1 for m in members if m["st"] == "waiting"), "left": n_left, "sql_total": len(members) + n_left},
+            "names": {k: ", ".join(sorted(v)) for k, v in left.items()}, "members": sorted(members, key=lambda m: (m["st"] != "overdue", m["sql"], m["id"])), "rule": DQ_RULE.format(cut=cut.strftime("%-d %b"))}
 
 
 BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}

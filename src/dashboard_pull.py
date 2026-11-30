@@ -39,7 +39,7 @@ KINDS = {
     "deal": ("deals", "hs_lastmodifieddate", DEAL_PROPS, ["contacts", "companies"]),
     "lead": ("leads", "hs_lastmodifieddate", LEAD_PROPS, ["contacts", "companies"]),
     "company": ("companies", "hs_lastmodifieddate", COMPANY_PROPS, ["deals"]),
-    "service": (SERVICE_OBJECT, "hs_lastmodifieddate", SERVICE_PROPS, ["deals", "companies"]),
+    "service": (SERVICE_OBJECT, "hs_lastmodifieddate", SERVICE_PROPS, ["deals", "companies", "contacts"]),
 }
 # Candidate properties read only when DS_DISCOVERY=1, to work out which one(s) give a dataset's value (mql_action): not part of the normal snapshot.
 DISCOVERY_CONTACT = ["recent_conversion_event_name", "first_conversion_event_name", "recent_conversion_date", "first_conversion_date", "hs_email_last_click_date", "hs_email_first_click_date", "hs_sales_email_last_clicked",
