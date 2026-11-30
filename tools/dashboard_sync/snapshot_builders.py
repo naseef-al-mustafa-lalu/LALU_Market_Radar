@@ -25,27 +25,37 @@ def _date_utc(v):
 MQL = "hs_v2_date_entered_marketingqualifiedlead"
 
 
-def mql_src(snap, since="2025-04-01"):
-    """[{month, hs_analytics_source, count}]: contacts by month of their first MQL date and analytics source."""
-    cnt = collections.Counter()
+MQL_PIPELINE = "lead-pipeline-id"   # the MQL lead pipeline's id in HubSpot (queries.sql uses it literally)
+
+
+def label_of(labels, group, value):
+    """The label HubSpot shows for an option value (read from the property definition), else the value itself."""
+    return (labels.get(group) or {}).get(value, value)
+
+
+def mql_src(snap, labels=None, since="2025-04-01"):
+    """[{month, hs_analytics_source, count}]: contacts by month of their first MQL date and analytics source (as HubSpot labels it)."""
+    labels, cnt = labels or {}, collections.Counter()
     for c in snap["contact"].values():
         d = _date_utc(c.get(MQL))
         if d and d >= since:
-            cnt[(d[:7], c.get("hs_analytics_source") or "")] += 1
+            cnt[(d[:7], label_of(labels, "analytics_source", c.get("hs_analytics_source") or ""))] += 1
     return [{"month": m, "hs_analytics_source": s, "count": n} for (m, s), n in sorted(cnt.items())]
 
 
-def mkt_mql_lt(snap):
+def mkt_mql_lt(snap, labels=None):
     """{contact id: [latest-touch category, latest-touch detail]} for every contact that has an MQL date."""
     return {i: [c.get("um_lt_source_category") or "", c.get("um_lt_source_detail_1") or ""] for i, c in snap["contact"].items() if c.get(MQL)}
 
 
-def lead_reason(snap):
-    """[{id, r}]: the disqualification reason of each lead that has one."""
-    return [{"id": i, "r": l["hs_lead_disqualification_reason"]} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0])) if l.get("hs_lead_disqualification_reason")]
+def lead_reason(snap, labels=None):
+    """[{id, r}]: the disqualification reason (as HubSpot labels it) of each MQL-pipeline lead that has one."""
+    labels = labels or {}
+    return [{"id": i, "r": label_of(labels, "lead_reason", l["hs_lead_disqualification_reason"])} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))
+            if l.get("hs_lead_disqualification_reason") and l.get("hs_pipeline") == MQL_PIPELINE]
 
 
-def deal_org(snap):
+def deal_org(snap, labels=None):
     """[{id, t}]: open deals and 'Group' when any associated company is a group, else 'Practice'."""
     out = []
     for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0])):

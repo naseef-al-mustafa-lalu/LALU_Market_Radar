@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from src.common import Rest  # noqa: E402
 from src.dashboard_pull import snapshot  # noqa: E402
+from src.hubspot_sync import Hub  # noqa: E402
 
 import snapshot_builders as SB  # noqa: E402
 
@@ -64,16 +65,25 @@ def compare(built, pub, snap=None, kind=None):
     return out
 
 
+def option_labels(hub, obj, prop):
+    return {o["value"]: o["label"] for o in hub.call("GET", f"/crm/v3/properties/{obj}/{prop}").get("options", [])}
+
+
 def main():
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     dash = os.environ.get("DS_DASHBOARD") or "sales_shadow"
     snap = {k: snapshot(rest, dash, k) for k in ("contact", "deal", "lead", "company", "service")}
     print("snapshot:", {k: len(v) for k, v in snap.items()})
     pub = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales"})}
+    hub = Hub(os.environ["HUBSPOT_TOKEN"])
+    labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}
     for name, fn in SB.BUILDERS.items():
-        print(name, json.dumps(compare(fn(snap), pub[name], snap, KIND_OF.get(name))))
+        print(name, json.dumps(compare(fn(snap, labels), pub[name], snap, KIND_OF.get(name))))
+    mq = [i for i, c in snap["contact"].items() if c.get(SB.MQL) and i not in pub["mkt_mql_lt"]]   # contacts with an MQL date that the published list lacks: their dates and stage (no names)
+    print("MQL contacts missing from the published list:", [{"lc": snap["contact"][i].get("lifecyclestage"), "mql": SB._date_utc(snap["contact"][i].get(SB.MQL)), "modified": snap["contact"][i].get("lastmodifieddate", "")[:10], "created": snap["contact"][i].get("createdate", "")[:10]} for i in mq][:6])
     import collections   # lead reasons: the raw HubSpot value against the published label (categories only)
     raw = collections.Counter(l.get("hs_lead_disqualification_reason") for l in snap["lead"].values() if l.get("hs_lead_disqualification_reason"))
+    print("lead reasons labels:", dict(list(labels["lead_reason"].items())[:14]))
     print("lead reasons in HubSpot:", dict(raw.most_common(12)))
     print("lead reasons published:", dict(collections.Counter(r["r"] for r in pub["lead_reason"]).most_common(12)))
     print("company org_type values:", dict(collections.Counter(c.get("org_type") for c in snap["company"].values()).most_common(8)))
