@@ -79,3 +79,10 @@ Per month a contact entered New (from 2025-04 to the last complete month): conta
 that deal was created on or after the SQL date); for that deal created to closed won (only when it is won). Whole days, UK dates (UTC gives the same figures). Against the 18 Nov published copy: 15 of 19 months identical, and the
 MQL-to-SQL and deal-to-won counts match exactly (125 and 34). The 4 months that differ are explained by changes after 18 Nov: 2 April 2025 contacts reached SQL later, 1 March 2026 contact's SQL date moved 147 days on,
 and new first deals were created for the September and October 2026 cohorts.
+
+### dq_segment (built 1 Dec 2026): 40 of 41 published members reproduced, all with the same state
+Rule: contacts who reached SQL and are now at New, MQL, SQL or Prospecting. Left out and listed by name: contacts with an open lead (any stage but Disqualified or Qualified), an open deal, or a direct Service. The rest are members:
+**overdue** when the latest disqualified date (or, with no disqualified lead, the SQL date) is 56 or more days before the as-of date, **waiting** otherwise or while a Bad Timing lead's re-engagement date is still ahead.
+The published copy is as of 23 Nov, and the segment's reset workflow has since moved 37 of its 41 members back to Engaged, so the check puts contacts that entered their current stage after 23 Nov back at SQL: then 40 of the 41
+published members are found, each with the same state; the one published member missing has since had its lead moved to a Re-engage stage, and 3 extra contacts have closed deals (open deals or leads changed since). Direct Service
+links need the service-to-contact association, now part of the service snapshot (next full pull).

@@ -71,3 +71,31 @@ def test_cohort_days_counts_stage_durations_by_the_month_the_contact_entered_new
     assert out["fields"] == SB.COHORT_FIELDS and out["rows"][0] == ["2025-04", 0, 0, 0, 0, 0, 0, 0] and out["rows"][-1][0] == "2026-02" and len(out["rows"]) == 11
     jan = next(r for r in out["rows"] if r[0] == "2026-01")
     assert jan == ["2026-01", 2, 1, 10, 1, 5, 1, 10]   # 2 reached SQL; MQL to SQL 10 days (1 contact); SQL to first deal 5 days (1 contact); deal to won 10 days (1 contact)
+
+
+def test_dq_segment_lists_overdue_and_waiting_contacts_and_leaves_out_open_leads_deals_and_services():
+    from datetime import date
+    d = lambda iso: MS(iso + "T12:00:00")  # noqa: E731
+    sql = lambda iso: {"lifecyclestage": "salesqualifiedlead", "hs_v2_date_entered_salesqualifiedlead": d(iso), "firstname": "A", "lastname": iso[-2:], "company": "Co"}  # noqa: E731
+    sn = {
+        "contact": {
+            "1": {**sql("2026-05-01"), "_assoc": {"leads": ["10"]}},   # disqualified 1 Sep: overdue by the disqualification date
+            "2": {**sql("2026-10-20"), "_assoc": {"deals": ["20"]}},   # no lead, SQL inside the 56 days: waiting
+            "3": {**sql("2026-03-03"), "_assoc": {"leads": ["11"]}},   # an open lead: left out
+            "4": {**sql("2026-03-04"), "_assoc": {"deals": ["21"]}},   # an open deal: left out
+            "5": {**sql("2026-03-05")},                                # a direct Service: left out
+            "6": {**sql("2026-03-06"), "lifecyclestage": "customer"},  # not New, MQL, SQL or Prospecting: ignored
+            "7": {**sql("2026-02-02")},                                # no lead, SQL long ago: overdue by the SQL date
+        },
+        "lead": {"10": {"hs_pipeline_stage": "S_D", "hs_v2_date_entered_unqualified_stage_id_1675714327": d("2026-09-01"), "hs_lead_disqualification_reason": "NO_INTEREST"}, "11": {"hs_pipeline_stage": "S_C"}},
+        "deal": {"20": {"hs_is_closed": "true"}, "21": {"hs_is_closed": "false"}},
+        "service": {"30": {"_assoc": {"contacts": ["5"]}}},
+        "company": {},
+    }
+    out = SB.dq_segment(sn, {"lead_stage": {"S_D": "Disqualified", "S_C": "Connected"}, "lead_reason": {"NO_INTEREST": "No Interest"}}, date(2026, 11, 23))
+    assert out["asof"] == "2026-11-23" and out["wait"] == 56 and "28 Sep" in out["rule"]
+    assert out["left"] == {"open_lead": 1, "open_deal": 1, "service": 1}
+    assert out["n"] == {"overdue_dq": 1, "overdue_sql": 1, "waiting": 1, "left": 3, "sql_total": 6}
+    by = {m["id"]: m for m in out["members"]}
+    assert by["1"]["st"] == "overdue" and by["1"]["path"] == "dq" and by["1"]["reason"] == "No Interest" and by["1"]["dq"] == "2026-09-01"
+    assert by["2"]["st"] == "waiting" and by["2"]["path"] == "sql" and by["2"]["deal"] == "closed" and by["7"]["st"] == "overdue" and by["7"]["days"] == (date(2026, 11, 23) - date(2026, 2, 2)).days
