@@ -192,6 +192,14 @@ def main():
         discover_mql_action(snap, pub0)
         return
     pub = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales"})}
+    pc = pub["cohort_days"]["rows"]
+    pm = {r[0]: r for r in pc}
+    for name, tz in (("UTC", None), ("UK", "Europe/London")):
+        built = {r[0]: r for r in SB.cohort_days(snap, tz=tz)["rows"]}
+        same = [m for m in pm if m in built and built[m] == pm[m]]
+        col = [sum(1 for m in pm if m in built and built[m][i] != pm[m][i]) for i in range(1, 8)]
+        print("COHORT %s: months published %d, equal rows %d, rows differing per column (sql,nA,sumA,nB,sumB,nC,sumC): %s" % (name, len(pm), len(same), col))
+        print("COHORT %s totals built vs published (sql,nA,sumA,nB,sumB,nC,sumC): %s vs %s" % (name, [sum(built[m][i] for m in pm if m in built) for i in range(1, 8)], [sum(pm[m][i] for m in pm) for i in range(1, 8)]))
     hub = Hub(os.environ["HUBSPOT_TOKEN"])
     labels = {"analytics_source": option_labels(hub, "contacts", "hs_analytics_source"), "lead_reason": option_labels(hub, "leads", "hs_lead_disqualification_reason")}
     for name, fn in SB.BUILDERS.items():

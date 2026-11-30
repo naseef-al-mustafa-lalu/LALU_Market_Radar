@@ -153,4 +153,56 @@ def sql_src(snap, labels=None, start="2025-01", today=None):
     return out
 
 
+COHORT_FIELDS = ["month", "sql", "nA", "sumA", "nB", "sumB", "nC", "sumC"]
+COHORT_NOTE = ("Per cohort month (month the contact entered New): [month, contacts that reached SQL, then the number of contacts and total days for MQL to SQL (MQL date to SQL date), SQL to Opportunity "
+               "(SQL date to the first Sales deal created) and Opportunity to Won (that deal created to closed won)]. Contacts whose first Sales deal was created before they reached SQL are left out of SQL to Opportunity.")
+SALES_PIPELINE = "default"
+
+
+def _day(v, tz):
+    """A HubSpot timestamp as a date in the given time zone (UTC or Europe/London); None when blank."""
+    t = _ts(v)
+    if t is None:
+        return None
+    return datetime.fromtimestamp(t / 1000, tz).date()
+
+
+def cohort_days(snap, labels=None, today=None, tz=None, start="2025-04"):
+    """{note, fields, rows}: for each month contacts entered New (from `start` to the last complete month), [month, contacts that reached SQL, n and total days MQL->SQL, n and total days SQL->first Sales deal created
+    (only when that deal was created on or after the SQL date), n and total days first Sales deal created->closed won (only when that deal is won)]. Dates are whole days in `tz` (default UTC)."""
+    from zoneinfo import ZoneInfo
+    tz = tz or UTC
+    if isinstance(tz, str):
+        tz = ZoneInfo(tz)
+    now = today or datetime.now(UTC)
+    rows = {}
+    for c in snap["contact"].values():
+        sql, new = _day(c.get("hs_v2_date_entered_salesqualifiedlead"), tz), _day(c.get("hs_v2_date_entered_lead"), tz)
+        if sql is None or new is None or new.strftime("%Y-%m") < start:
+            continue
+        r = rows.setdefault(new.strftime("%Y-%m"), [0, 0, 0, 0, 0, 0, 0])
+        r[0] += 1
+        mql = _day(c.get(MQL), tz)
+        if mql is not None and sql >= mql:
+            r[1] += 1
+            r[2] += (sql - mql).days
+        deals = [snap["deal"][d] for d in (c.get("_assoc") or {}).get("deals", []) if d in snap["deal"] and snap["deal"][d].get("pipeline") == SALES_PIPELINE and snap["deal"][d].get("createdate")]
+        if deals:
+            first = min(deals, key=lambda d: _ts(d["createdate"]))
+            created = _day(first["createdate"], tz)
+            if created >= sql:
+                r[3] += 1
+                r[4] += (created - sql).days
+            won = _day(first.get("closedate"), tz) if str(first.get("hs_is_closed_won")).lower() == "true" else None
+            if won is not None:
+                r[5] += 1
+                r[6] += (won - created).days
+    out, y, m = [], int(start[:4]), int(start[5:7])
+    while (y, m) < (now.year, now.month):
+        k = "%04d-%02d" % (y, m)
+        out.append([k] + rows.get(k, [0] * 7))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return {"note": COHORT_NOTE, "fields": COHORT_FIELDS, "rows": out}
+
+
 BUILDERS = {"sql_src": sql_src, "mql_action": mql_action, "svc_churn": svc_churn, "mql_src": mql_src, "mkt_mql_lt": mkt_mql_lt, "lead_reason": lead_reason, "deal_org": deal_org}
