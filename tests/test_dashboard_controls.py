@@ -66,6 +66,7 @@ def test_write_controls_feeds_the_reader(tmp_path, monkeypatch):
     assert c["deals_won"] == 1 and c["won_value_all"] == 100.0 and c["won_pum_sales"] == 10
     assert c["deals_open"] == 1 and c["open_value_sales"] == 50.0 and c["open_pum_sales"] == 7
     assert c["deals_lost"] == 1 and c["fy_opps"] == 3 and c["fy_won"] == 1
-    assert c["lead_disq"] == 1 and c["lead_qualified"] == 1 and c["lead_total"] == 2   # the New stage (no leads here) is read without error and c["lead_qual_nov"] == 1
+    assert c["lead_disq"] == 1 and c["lead_qualified"] == 1 and c["lead_total"] == 2   # the New stage is read as lead_new (0 here), never dropped and c["lead_qual_nov"] == 1
+    assert c["lead_new"] == 0
     assert c["fnl_e_src"] == 1 and c["fnl_ni_n"] == 1
     assert c["pm_payg_n"] == 1 and c["pm_payg_pum"] == 100

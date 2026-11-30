@@ -118,6 +118,9 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     notes_pum = []
     out, controls, notes = PL.build_all(today, base, pum_models=lambda path, old: pum_models_from_snapshot(path, old, snap, SY, notes_pum))
     notes += notes_pum
+    for k, v in sorted(controls.items()):   # HubSpot counts the dashboard has no check for: say so, never leave them unmentioned
+        if (k == "lead_new" or k.startswith("lead_unknown_")) and v:
+            notes.append("MQL pipeline leads at %s: %d in HubSpot, counted in the lead total, but the dashboard has no check or figure for this stage" % ("New" if k == "lead_new" else k[len("lead_unknown_"):], v))
     lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": labels["options"].get("hs_lead_disqualification_reason", {})}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)

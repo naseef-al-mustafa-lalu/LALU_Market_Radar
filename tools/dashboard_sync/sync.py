@@ -279,11 +279,11 @@ def controls_from_pulls(d):
         p = f('ctl_fy.tsv'); n = val(p, '[count]'); w = val(p, 'then 1 else 0 [SUM|total_of_if_hs_is_closed_won___true_then_1'); l = val(p, 'hs_is_closed_won___false_then_1'); pum = val(p, 'then_contracted_patient_list_size')
         c.update({'fy_opps': int(n), 'fy_won': int(w), 'fy_rate': w / (w + l), 'fy_avg': pum / w})
     if have(f('ctl_lead_stages.tsv')):
-        key = {'attempting-stage-id': 'lead_attempting', 'connected-stage-id': 'lead_connected', '2218634480': 'lead_dcs', '4992794873': 'lead_dcc', 'qualified-stage-id': 'lead_qualified', 'unqualified-stage-id': 'lead_disq'}
+        key = {'new-stage-id': 'lead_new', 'attempting-stage-id': 'lead_attempting', 'connected-stage-id': 'lead_connected', '2218634480': 'lead_dcs', '4992794873': 'lead_dcc', 'qualified-stage-id': 'lead_qualified', 'unqualified-stage-id': 'lead_disq'}
         rows = table(f('ctl_lead_stages.tsv'))[1]
         for r in rows:
-            k = key.get(code(r[0]))   # a stage the dashboard has no figure for (New) is counted in the total only
-            if k: c[k] = int(r[1])
+            k = key.get(code(r[0]))
+            c[k or 'lead_unknown_' + code(r[0])] = int(r[1])   # a stage not listed above is kept under its own key, never dropped
         c['lead_total'] = sum(int(r[1]) for r in rows)
     if have(f('ctl_lead_qual_month.tsv')): c['lead_qual_nov'] = cnt(f('ctl_lead_qual_month.tsv'))
     if have(f('ctl_strat_stages.tsv')):
