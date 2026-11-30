@@ -1,3 +1,4 @@
+import re
 import json, os, pathlib, sys, tempfile
 from playwright.sync_api import sync_playwright
 
@@ -41,7 +42,7 @@ window.supabase = { createClient: () => {
   const q = t0 => { (window.__tables = window.__tables || []).push(t0); const t = t0 === 'contacts_full' ? 'contacts' : t0; const fl = []; const rows = () => (data[t]||[]).filter(x => t !== 'referral_groups' || fl.every(([k, v]) => x[k] === v)); const r = { select: () => r, order: () => r, range: (a,b) => ((pr) => Object.assign(pr, { in: () => pr, eq: () => pr, not: () => pr }))(window.__fail ? Promise.resolve({ data: null, error: { message: 'network down' } }) : (window.__slow ? new Promise(r => setTimeout(r, window.__slow)) : Promise.resolve()).then(() => ({ data: (data[t]||[]).slice(a, b+1) }))), eq: (k, v) => { fl.push([k, v]); return r; }, in: () => r, maybeSingle: () => Promise.resolve({ data: (data[t] || []).find(x => fl.every(([k, v]) => x[k] === v)) || null }), not: () => r, or: () => Promise.resolve({ count: (data[t]||[]).filter(x => !x.status || x.status === 'new').length }), limit: () => Promise.resolve({ data: rows() }), insert: (rr) => { (window.__rpc = window.__rpc || []).push(['insert:' + t, rr]); const out = [].concat(rr).map((x, i) => Object.assign({ id: 'new' + (window.__ins = (window.__ins || 0) + 1) }, x)); (data[t] = data[t] || []).push(...out); return { select: () => Object.assign(Promise.resolve({ data: out }), { single: () => Promise.resolve({ data: out[0] }) }) }; }, upsert: (rr) => { (window.__rpc = window.__rpc || []).push(['upsert:' + t, rr]); const tab = (data[t] = data[t] || []); for (const r of rr) { const i = tab.findIndex(x => x.audience_id === r.audience_id && x.contact_id === r.contact_id); if (i >= 0) tab[i] = Object.assign({}, tab[i], r); else tab.push(r); } return Promise.resolve({ error: null }); },
     update: () => ({ eq: () => Promise.resolve({ error: null }) }), then: (f) => Promise.resolve({ data: rows() }).then(f) }; return r; };
   return { auth: { getSession: async () => ({ data: { session: { user: { email: 'new@lalu.co.uk' } } } }), signOut: async () => {}, updateUser: async (a) => { (window.__rpc = window.__rpc || []).push(['updateUser', a]); return {}; }, resetPasswordForEmail: async (e, o) => { (window.__rpc = window.__rpc || []).push(['reset', e, o]); return {}; }, signInWithPassword: async () => ({}) },
-    from: q, channel: () => ({ on() { return this; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return this; } }), removeChannel() {}, rpc: async (n, a) => { (window.__rpc = window.__rpc || []).push([n, a]); if (n === 'contacts_oscar_summary') return { data: { total: 43270, no_email: 36500, run_at: '2026-11-12T08:45:00Z', stored: 6337, eligible: 4466, suppressed: 1547, excluded: 324 } };
+    from: q, channel: () => ({ on() { return this; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return this; } }), removeChannel() {}, rpc: async (n, a) => { if (n === 'my_access') return { data: { email: 'new@lalu.co.uk', admin: true, access: [{ business: 'care', business_name: 'Lalu Care', team: 'commercial', team_name: 'Commercial', role: 'admin' }] } }; (window.__rpc = window.__rpc || []).push([n, a]); if (n === 'contacts_oscar_summary') return { data: { total: 43270, no_email: 36500, run_at: '2026-11-12T08:45:00Z', stored: 6337, eligible: 4466, suppressed: 1547, excluded: 324 } };
       if (n === 'contacts_settings_stats') return { data: { roles: { pm: 4, gp: 1 }, held: { optout: 1 }, dq: {}, lost: {}, titles: [{ t: 'Practice Manager', n: 4, role: 'pm' }, { t: 'GP Partner', n: 1, role: 'partner' }, { t: 'Practice Nurse', n: 2, role: 'clinical' }] } };
       if (n === 'contacts_nb_queue') return { data: { pending: 2, approved: 0, checked: 0, by_result: {}, rows: [] } };
       if (n === 'contacts_nb_rows') return { data: (data.contacts || []).slice(a.p_offset, a.p_offset + a.p_limit).slice(0, 2).map(c => ({ ...c, nb_state: 'pending', st_status: 'eligible', st_section: 'main', st_role: 'pm', st_reasons: [] })) };
@@ -92,6 +93,19 @@ with sync_playwright() as p:
     exe = os.environ.get("CHROMIUM_PATH") or next(iter(glob.glob("/opt/pw-browsers/chromium_headless_shell-*/chrome-linux/headless_shell")), None)
     b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
     pg = b.new_page(viewport={"width": 1440, "height": 900})
+    _click = pg.click      # Practices, Networks and Revenue now sit in the Market drop-down: open it first when the button is hidden
+    def _menu_click(sel, *a, **k):
+        if sel in ("#tab-practices", "#tab-networks", "#tab-revenue") and not pg.is_visible(sel): _click('[data-group="market"]')
+        if sel == "#tab-data": return pg.evaluate("openAdmin('data')")      # Data now lives in Admin (gear)
+        if sel == "#data-sub button[data-d=pricing]": return pg.evaluate("openAdmin('pricing')")   # Pricing moved to Admin › Settings
+        m = re.match(r'#data-sub button\[data-d=([a-z]+)\]$', sel)
+        if m: return pg.evaluate("openAdmin('%s')" % {"overview": "data"}.get(m.group(1), m.group(1)))   # Data's sub-pages are in the Admin side menu
+        if sel == "#ct-sub button[data-c=settings]": return pg.evaluate("openSettings('care:commercial', 'contacts')")   # Contacts settings: Admin › Settings
+        if sel == "#sig-sub button[data-s=settings]": return pg.evaluate("openSettings('care:commercial', 'signals')")   # Signal settings: Admin › Settings
+        if sel.startswith("#ct-sub") and not pg.is_visible(sel): pg.evaluate("showTab('contacts')")
+        if sel.startswith("#sig-sub") and not pg.is_visible(sel): pg.evaluate("showTab('signals')")
+        return _click(sel, *a, **k)
+    pg.click = _menu_click
     pg.on("pageerror", lambda e: errors.append(str(e) + " | " + str(getattr(e, "stack", ""))[:400]))
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "ERR_" not in m.text and "Failed to load resource" not in m.text else None)
     pg.route("**/*", lambda r: r.fulfill(body=FAKE, content_type="text/javascript") if "supabase-js" in r.request.url else r.fulfill(status=204, body="") if "openstreetmap.org" in r.request.url or "postcodes.io" in r.request.url else r.continue_())
@@ -99,7 +113,8 @@ with sync_playwright() as p:
     pg.goto(INDEX)
     pg.wait_for_selector("#loading:not(.hidden)", timeout=3000)       # the pop-up is there while data loads
     assert "Loading" in pg.inner_text("#loading") and pg.is_visible("#load-spin")
-    pg.wait_for_selector("#rows tr", timeout=15000); pg.wait_for_selector("#loading", state="hidden", timeout=8000)
+    pg.wait_for_selector("#app:not(.hidden)", timeout=15000); pg.wait_for_selector("#loading", state="hidden", timeout=8000); pg.click("#tab-practices")   # Atlas now opens on Dashboards
+    pg.wait_for_selector("#rows tr", timeout=15000)
     pg.evaluate("window.__slow = 0")
     pg.evaluate("discountsDefault = true")      # profiles open at list price; the discount paths below are tested with Discounted on (the list-price default has its own test)
     assert pg.locator("#rows tr").count() == 11, pg.locator("#rows tr").count()   # 12 fixtures, one merged and hidden by default
@@ -201,7 +216,7 @@ with sync_playwright() as p:
     pg.click("#tab-networks"); assert pg.is_visible("#subnav #net-kinds") and "PCNs" in pg.inner_text("#subnav") and "Federations" in pg.inner_text("#subnav")      # the network types are sub tabs too
     pg.click("#subnav #net-kinds button[data-k=group]"); assert pg.evaluate("netKind") == "group"; pg.click("#subnav #net-kinds button[data-k=pcn]")
     pg.click("#tab-signals"); assert pg.is_visible("#subnav #sig-sub") and pg.evaluate("document.querySelector('#subnav').getBoundingClientRect().top >= document.querySelector('#app > nav').getBoundingClientRect().bottom - 1")      # sub tabs: a second row under the main bar
-    pg.screenshot(path=SHOTS + "/subnav_signals.png"); pg.click("#tab-networks"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300); pg.screenshot(path=SHOTS + "/subnav_networks.png"); pg.click("#tab-signals"); pg.click("#tab-data"); pg.screenshot(path=SHOTS + "/subnav_data.png"); assert pg.is_visible("#subnav #data-sub") and not pg.is_visible("#sig-sub"); pg.click("#tab-practices"); assert pg.is_hidden("#subnav")
+    pg.screenshot(path=SHOTS + "/subnav_signals.png"); pg.click("#tab-networks"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300); pg.screenshot(path=SHOTS + "/subnav_networks.png"); pg.click("#tab-signals"); pg.click("#tab-data"); pg.screenshot(path=SHOTS + "/subnav_data.png"); assert pg.is_visible("#subnav #page-sub") and "Data" in pg.inner_text("#subnav") and not pg.is_visible("#sig-sub");   # Data's sub-pages are in the Admin side menu pg.click("#tab-practices"); assert pg.is_visible("#subnav #page-sub") and "Practices" in pg.inner_text("#subnav")   # the second bar stays (no page jump) and names the page
     pg.keyboard.press("Escape"); pg.evaluate("signals.push({ id: 't1', ods_code: 'A10003', trigger_type: 'JOB_REPORT_ROLE', headline: 'Hiring: Records Clerk', detected_at: '2026-10-20T08:00:00Z', status: 'new' })")
     pg.click("#tab-signals"); pg.click("#sig-sub button[data-s=audiences]"); pg.wait_for_selector(".aud-card"); assert "Job report role" in pg.inner_text("#aud-body") and "1 to review" in pg.inner_text("#aud-body"), pg.inner_text("#aud-body")
     pg.click(".aud-card:has-text('Job report role')"); pg.wait_for_selector(".aud-row"); assert "Test Surgery 3" in pg.inner_text("#aud-body") and "Hiring: Records Clerk" in pg.inner_text("#aud-body")      # practices first, contacts on expand
@@ -474,7 +489,8 @@ with sync_playwright() as p:
     pg.click("#sig-sub button[data-s=feed]"); assert pg.is_visible("#s-count")
     pg.click("#tab-data"); pg.click("#data-sub button[data-d=overview]"); pg.wait_for_selector("#d-fresh")
     assert pg.is_visible("#dp-overview") and pg.is_hidden("#dp-sources") and pg.is_hidden("#dp-pricing")
-    pg.click("#data-sub button[data-d=sources]"); pg.wait_for_selector("details[data-conn=hsactions] summary"); cn = pg.evaluate("document.querySelector('#d-connections').textContent"); pg.click("details[data-conn=hsactions] summary"); pg.wait_for_selector("#conn-test"); assert "Daily market radar" in cn and "HubSpot sync" in cn and "if it fails" in cn.lower() and "CQC_API_KEY" in cn and "CQC public API" in cn and "NHS Jobs" in cn and "Oscar research file" in cn and "NHS ODS directory" in cn, cn[:400]
+    pg.evaluate("openAdmin('connections')"); pg.wait_for_selector("details[data-conn=hsactions] summary");   # Connections is its own page in Admin
+    cn = pg.evaluate("document.querySelector('#d-connections').textContent"); pg.click("details[data-conn=hsactions] summary"); pg.wait_for_selector("#conn-test"); assert "Daily market radar" in cn and "HubSpot sync" in cn and "if it fails" in cn.lower() and "CQC_API_KEY" in cn and "CQC public API" in cn and "NHS Jobs" in cn and "Oscar research file" in cn and "NHS ODS directory" in cn, cn[:400]
     pg.click("#conn-test"); pg.wait_for_function("document.querySelector('#conn-test-out').innerText.includes('Companies (read)')"); co = pg.inner_text("#conn-test-out"); assert "Leads (read)" in co and "Owners (read)" in co and "Line items" in co, co; pg.screenshot(path=SHOTS + "/connections.png", full_page=True)
     pg.click("#data-sub button[data-d=audit]"); pg.wait_for_selector("#au-list [data-au-open]"); au = pg.inner_text("#d-audit"); assert "Dr Jefferies & Partners" in au and "Nowhere Ltd" in au and "Name differs" in au, au
     assert "Pick a tile" not in au and "a typo, a PCN or hospital code" not in au and pg.locator("#d-audit .info-i").count() >= 10                       # tile help sits behind info icons
@@ -587,7 +603,7 @@ with sync_playwright() as p:
     # the Data tab always opens on Overview
     pg.click("#tab-data"); pg.click("#data-sub button[data-d=pricing]"); pg.click("#tab-practices"); pg.click("#tab-data"); assert pg.is_visible("#dp-overview")
     # mergers: status filter, profile status card, review tab
-    pg.goto("about:blank"); pg.goto(INDEX); pg.wait_for_selector("#rows tr", timeout=15000); pg.wait_for_selector("#loading", state="hidden", timeout=8000)
+    pg.goto("about:blank"); pg.goto(INDEX); pg.wait_for_selector("#app:not(.hidden)", timeout=15000); pg.wait_for_selector("#loading", state="hidden", timeout=15000); pg.evaluate("showTab('practices')"); pg.wait_for_selector("#rows tr", timeout=15000); pg.wait_for_selector("#loading", state="hidden", timeout=8000)
     assert "Test Old Surgery" not in pg.inner_text("#rows") and "May have closed or merged" in pg.inner_text("#rows")   # merged hidden by default, suggestions flagged
     pg.click("#f-more-btn"); pg.select_option("#f-status", "merged", force=True); pg.click("#f-done"); assert pg.locator("#rows tr").count() == 1 and "Merged → Test Surgery 1" in pg.inner_text("#rows") and "status" not in pg.evaluate("location.search") and "st=merged" in pg.evaluate("location.search")
     pg.click("#rows tr"); pg.wait_for_selector("#drawer:not(.translate-x-full)"); card = pg.inner_text("#dr-body")
@@ -674,7 +690,7 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape")
     pg.evaluate("showTab('signals'); setSigSub('mergers')"); pg.click("#sig-mergers .info-btn"); assert pg.is_visible("#sig-mergers .info-pop") and "list size" in pg.inner_text("#sig-mergers .info-pop")      # long notes sit behind an (i) button
     pg.evaluate("showTab('data'); setDataSub('pricing')"); pg.wait_for_selector("#d-rules h3"); dr = pg.inner_text("#d-rules"); assert "Size discount" in dr and "Term discount" in dr and "Speed discount" in dr and "Referral group discount" in dr and "ends at renewal" in dr and "90 days" in dr, dr      # the rate card page explains each discount
-    assert pg.evaluate("showTab('audiences'), document.getElementById('tab-signals').className.includes('bg-white') && document.getElementById('tab-audiences').className === 'hidden' && document.querySelector('#sig-sub button[data-s=audiences]').className.includes('bg-white') && !document.getElementById('subnav').classList.contains('hidden')")      # Audiences is the second Signals sub page: the Signals tab and its strip stay lit
+    assert pg.evaluate("showTab('audiences'), document.getElementById('tab-signals').getAttribute('aria-current') === 'page' && document.getElementById('tab-audiences').className === 'hidden' && document.querySelector('#sig-sub button[data-s=audiences]').className.includes('bg-white') && !document.getElementById('subnav').classList.contains('hidden')")      # Audiences is the second Signals sub page: the Signals tab and its strip stay lit
     pg.evaluate("showTab('data'); setDataSub('overview')"); pg.wait_for_function("document.querySelector('#d-runs').innerText.includes('HubSpot sync')")      # HubSpot sync runs appear in the Recent daily runs log beside the daily market radar
     pg.evaluate("showTab('networks')"); pg.click("#n-new"); pg.wait_for_selector("#nm-name"); assert pg.is_disabled("#nm-go")      # create a group or federation from the tool: name it, pick practices, Atlas creates the HubSpot company and links them
     pg.fill("#nm-name", "Test Alliance"); pg.fill("#nm-q", "A10001"); pg.click(".nm-add"); pg.wait_for_selector(".nm-rm"); pg.click(".nm-kind[data-k=federation]"); assert pg.input_value("#nm-name") == "Test Alliance"

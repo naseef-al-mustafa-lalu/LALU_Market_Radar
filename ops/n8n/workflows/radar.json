@@ -1,0 +1,121 @@
+{
+  "name": "Atlas \u00b7 Daily market radar",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "acc93d3e-765a-5d7e-bc9b-6bf32d22ae19",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atlas-radar",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "2d59fc7c-2e61-50ef-a24a-0f1b3a06fa03",
+      "name": "From Atlas",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "80f0478c-39bf-5bec-b2a0-ba5f1f82e0fb",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Atlas jobs key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Only known inputs, with known values, reach the command line\nconst b = ($input.first().json.body) || {};\nconst allow = { force: ['0', '1'], push_only: ['0', '1'], mode: ['check', 'enrich', 'none'], waterfall: ['0', '1'] };\nconst args = [];\nfor (const [k, vals] of Object.entries(allow)) { const v = String(b[k] ?? ''); if (vals.includes(v)) args.push(k + '=' + v); }\nconst cap = parseInt(b.cap, 10); if (cap >= 1 && cap <= 1000) args.push('cap=' + cap);\nif (typeof b.only === 'string' && b.only.trim()) args.push('only_b64=' + Buffer.from(b.only.trim().slice(0, 120), 'utf8').toString('base64url'));   // one person's name, encoded so it is safe on the command line\nargs.push($input.first().json.headers ? 'via=atlas' : 'via=schedule');   // a scheduled run checks the switch in Atlas first\nreturn [{ json: { args: args.join(' ') } }];"
+      },
+      "id": "d5243da5-cef8-52ec-8b1e-2e80f32292ac",
+      "name": "Known inputs only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "executeOnce": true,
+        "command": "=/opt/atlas/ops/n8n/run-job.sh radar {{ $json.args }}"
+      },
+      "id": "3c9858c0-76c6-5ca9-8f8f-1f3c08dadb07",
+      "name": "Run radar",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        480,
+        100
+      ],
+      "notesInFlow": true,
+      "notes": "NHS, CQC and Oscar feeds, new postcodes on the map, signals to Slack"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Known inputs only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Atlas": {
+      "main": [
+        [
+          {
+            "node": "Known inputs only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known inputs only": {
+      "main": [
+        [
+          {
+            "node": "Run radar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "tags": []
+}

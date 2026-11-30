@@ -93,6 +93,7 @@ $("load-retry").onclick = () => startApp();
 /* One loading pop-up: it stays until every page has what it needs (the practice list, networks, signals, suggestions, the first Contacts page and the Data page). */
 async function startApp() {
   $("login").classList.add("hidden"); $("app").classList.remove("hidden"); applyDownloadRight();
+  if (typeof loadAccess === "function") await loadAccess();   // businesses and teams this person can open (nav.js)
   loading(true, "Checking your sign-in and loading the price list…");
   try {
     loadStep("Loading practices, networks and the price list…");
@@ -125,7 +126,8 @@ let restoringUrl = false;
 function stateToUrl(push) {
   if (restoringUrl || !$("view-practices")) return;
   const u = new URLSearchParams();
-  if (currentTab !== "practices") u.set("tab", currentTab);
+  if (currentTab !== "dashboards") u.set("tab", currentTab);
+  if (typeof WS !== "undefined" && accBiz().length + accTeams(WS.biz).length > 2) { u.set("b", WS.biz); u.set("t", WS.team); }
   for (const [k, id] of Object.entries(STATE_FIELDS)) if ($(id).value) u.set(k, $(id).value);
   if ($("f-sig").checked) u.set("sig", "1"); if ($("f-grp").checked) u.set("grp", "1"); if ($("f-closed").checked) u.set("cl", "1");
   if (sort.key !== "patients" || sort.dir !== -1) u.set("sort", sort.key + ":" + sort.dir);
@@ -134,6 +136,7 @@ function stateToUrl(push) {
   if (currentTab === "data" && dataSub !== "overview") u.set("ds", dataSub);
   if (currentTab === "signals" && sigSub !== "feed") u.set("ss", sigSub);
   if (currentTab === "contacts" && typeof ctSub !== "undefined" && ctSub !== "contacts") u.set("cs", ctSub);
+  if (currentTab === "dashboards") { u.set("db", dbCurrent); if (Object.keys(dbParams).length) u.set("dp", JSON.stringify(dbParams)); }
   if (drawerCode) u.set("open", drawerCode);
   const qs = u.toString(), url = location.pathname + (qs ? "?" + qs : "") + location.hash;
   if (url !== location.pathname + location.search + location.hash) history[push ? "pushState" : "replaceState"](null, "", url);
@@ -146,7 +149,8 @@ function stateFromUrl() {
     const [k, d] = (u.get("sort") || "patients:-1").split(":"); sort = { key: SORTERS[k] ? k : "patients", dir: Number(d) === 1 ? 1 : -1 };
     const nf = (u.get("net") || "").split("|"); netFilter = nf.length === 3 && nf[0] ? { kind: nf[0], key: nf[1], label: nf[2] } : null;
     netKind = ["pcn", "group", "federation", "icb"].includes(u.get("nk")) ? u.get("nk") : "pcn";
-    currentTab = TABS.includes(u.get("tab")) ? u.get("tab") : "practices";
+    currentTab = TABS.includes(u.get("tab")) ? u.get("tab") : "dashboards";
+    { const dd = dbDef(u.get("db")); if (dd) dbCurrent = dd.id; } try { dbParams = JSON.parse(u.get("dp") || "{}") || {}; } catch (e) { dbParams = {}; }
     setDataSub(["overview", "sources", "audit", "branches", "pricing"].includes(u.get("ds")) ? u.get("ds") : "overview");
     ctSub = ["contacts", "review", "segments", "neverbounce", "settings"].includes(u.get("cs")) ? u.get("cs") : "contacts";
     setSigSub(["feed", "mergers", "jobs", "settings"].includes(u.get("ss")) ? u.get("ss") : "feed");
@@ -156,18 +160,30 @@ function stateFromUrl() {
 window.addEventListener("popstate", () => { if (!$("app").classList.contains("hidden")) { const open = stateFromUrl(); applyFilters(); renderNetworks(); showTab(currentTab, true); if (open && byOds.get(open)) openDrawer(byOds.get(open)); else closeDrawer(); } });
 
 /* ---------- tabs ---------- */
-const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "data"]; let currentTab = "practices";
-const SUBNAV = { networks: "net-kinds", revenue: "rev-sub", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", data: "data-sub" };   // tab -> its sub-tab strip in the second row (#subnav)
+const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "dashboards", "cspractices", "csconversion", "tasks", "data", "admin", "settings"]; let currentTab = "dashboards";
+const SUBNAV = { networks: "net-kinds", revenue: "rev-sub", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
 window.addEventListener("resize", () => { if (!$("subnav").classList.contains("hidden")) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px"; });
+let lastPage = "dashboards";   // the page to go back to when leaving Admin
 function showTab(which, fromUrl) {
+  if (typeof tabAllowed === "function" && !tabAllowed(which)) which = "dashboards";   // each team sees its own pages (nav.js)
   if (which === "data" && currentTab !== "data") setDataSub("overview");
   const changed = currentTab !== which; currentTab = which;
-  for (const t of TABS) { $("view-" + t).classList.toggle("hidden", t !== which); $("tab-" + t).className = t === "audiences" ? "hidden" : "px-2.5 lg:px-3 py-1 rounded-md whitespace-nowrap " + (t === which || (t === "signals" && which === "audiences") ? "bg-white text-lalu-navy shadow-sm" : "text-slate-300 hover:text-white hover:bg-white/10"); }
-  const strip = SUBNAV[which]; $("subnav").classList.toggle("hidden", !strip);      // each tab with sub tabs shows its own strip in the second row
-  for (const id of Object.values(SUBNAV)) $(id).classList.toggle("hidden", id !== strip);
+  if (!["data", "admin", "settings"].includes(which)) lastPage = which;
+  for (const t of TABS) $("view-" + t).classList.toggle("hidden", t !== which);
+  if (typeof dbAliasOn === "function" && dbAliasOn(which)) { $("view-dashboards").classList.remove("hidden"); $("view-" + which).classList.add("hidden"); }   // CS pages that live in the dashboard frame
+  navActive(which);     // nav.js: highlights the menu item and its group
+  const strip = SUBNAV[which] || "page-sub"; $("subnav").classList.remove("hidden");      // the second row is always there (no page jump); pages without sub tabs show their name
+  for (const id of Object.values(SUBNAV).concat("page-sub", "cs-sub")) $(id).classList.toggle("hidden", id !== strip);
+  if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices" }[which] || "";
   if (strip) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px";
   if (which === "revenue") { renderRevenue(); if (revSub === "pum") renderPum(); }
   if (which === "audiences") loadAudiences();
+  if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (typeof csGo === "function") csGo("Main"); }
+  if (typeof dbAliasOn === "function" && dbAliasOn(which)) openCsPage(which);
+  if (which === "csconversion") { convStrip(); if (convSub === "pipeline" && typeof loadPipeline === "function") loadPipeline(); }
+  if (which === "tasks" && typeof loadTasks === "function") loadTasks();
+  if (which === "data" && typeof applyDataScope === "function") applyDataScope();
+  if (which !== "settings" && typeof settingsGiveBack === "function") settingsGiveBack();   // return borrowed settings panels to their pages
   if (typeof sigStripSync === "function") sigStripSync();
   if (which === "contacts") loadContacts();
   if (which === "data" && Date.now() - dataAt > 30000) renderData();   // already drawn while loading; refreshed if it is older than 30 seconds
