@@ -48,10 +48,22 @@ def mkt_mql_lt(snap, labels=None):
     return {i: [c.get("um_lt_source_category") or "", c.get("um_lt_source_detail_1") or ""] for i, c in snap["contact"].items() if c.get(MQL)}
 
 
+REASON_LABELS = {   # HubSpot's value -> the wording the dashboard shows (read off the published dataset: every pair seen there agrees)
+    "Stale Contact": "Stale contact", "BAD_TIMING": "Bad timing", "NOT_A_GOOD_FIT": "Not a good fit", "Other": "Other", "NO_INTEREST": "No interest", "COMPETITOR_PREFERENCE": "Competitor preference",
+    "BUDGET_CONSTRAINTS": "Budget constraints", "No Response / Ghosted": "No response", "NO_DECISION_MAKING_POWER": "No decision-maker", "Engaged With Another Contact at Practice": "Engaged via another contact",
+    "Unsubscribed": "Unsubscribed", "PRIOR_NEGATIVE_EXPERIENCE": "Prior bad experience", "No Email": "No email", "TECHNICAL_LIMITATIONS": "Technical limitations", "Churned Customer": "Churned customer",
+    "Practice Closed/Merged": "Practice closed or merged"}
+
+
+def reason_label(v):
+    """The dashboard's wording for a disqualification reason; a value not in the table is shown as HubSpot gives it (sentence case), so a new option still appears."""
+    return REASON_LABELS.get(v) or (v[:1].upper() + v[1:].lower().replace("_", " ") if v.isupper() else v)
+
+
 def lead_reason(snap, labels=None):
     """[{id, r}]: the disqualification reason (as HubSpot labels it) of each MQL-pipeline lead that has one."""
     labels = labels or {}
-    return [{"id": i, "r": label_of(labels, "lead_reason", l["hs_lead_disqualification_reason"])} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))
+    return [{"id": i, "r": reason_label(l["hs_lead_disqualification_reason"])} for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))
             if l.get("hs_lead_disqualification_reason") and l.get("hs_pipeline") == MQL_PIPELINE]
 
 
