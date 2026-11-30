@@ -161,8 +161,6 @@ SELECT DATE_TRUNC(createdate, 'MONTH'), COUNT(hs_object_id) FROM CONTACT WHERE h
 SELECT DATE_TRUNC(hs_v2_date_entered_customer, 'MONTH'), hs_analytics_source, COUNT(*) FROM CONTACT WHERE hs_v2_date_entered_customer >= '{{month_from}}' GROUP BY DATE_TRUNC(hs_v2_date_entered_customer, 'MONTH'), hs_analytics_source ORDER BY DATE_TRUNC(hs_v2_date_entered_customer, 'MONTH') ASC
 -- name: s_mql_src | kind: tsv | order: 10 | out: s_mql_src.tsv | note: only when MQL-ever changed
 SELECT DATE_TRUNC(hs_v2_date_entered_marketingqualifiedlead, 'MONTH'), hs_analytics_source, COUNT(*) FROM CONTACT WHERE hs_v2_date_entered_marketingqualifiedlead >= '2025-04-01' GROUP BY DATE_TRUNC(hs_v2_date_entered_marketingqualifiedlead, 'MONTH'), hs_analytics_source ORDER BY DATE_TRUNC(hs_v2_date_entered_marketingqualifiedlead, 'MONTH') ASC
--- name: s_churn | kind: tsv | order: 10 | out: s_churn.tsv
-SELECT DATE_TRUNC(date_churned, 'MONTH'), current_subscription, COUNT(*), SUM(contracted_patient_list_size) FROM SERVICE WHERE date_churned >= '2025-02-01' GROUP BY DATE_TRUNC(date_churned, 'MONTH'), current_subscription ORDER BY DATE_TRUNC(date_churned, 'MONTH') ASC
 -- name: s_event_contacts | kind: tsv | order: 10 | out: s_event_contacts.tsv
 SELECT um_source_detail_1, COUNT(*) FROM CONTACT WHERE source_category = 'Event' GROUP BY um_source_detail_1 ORDER BY COUNT(*) DESC
 -- name: s_event_deals | kind: tsv | order: 10 | out: s_event_deals.tsv

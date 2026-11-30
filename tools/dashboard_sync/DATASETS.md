@@ -30,7 +30,7 @@ Checked against the dashboard code (`sales-dashboard-source/app.js`, the page th
 
 | Dataset | Needed? | Where the page uses it | How it joins the sync (no manual comparison) |
 |---|---|---|---|
-| churn | **No** | Nothing reads it: only `svc_churn` is read. | Stop publishing it and drop the `s_churn` pull. |
+| churn | **No** | Nothing reads it: only `svc_churn` is read. | REMOVED 1 Dec 2026: the row is deleted from the live data (backup in `private.dashboard_datasets_backup`) and the `s_churn` pull is gone from queries.sql. |
 | svc_churn | Yes, core | 23+ tiles (PuM, ACV, win rate) | Services objects in the snapshot, with deal and company links; control: HubSpot's service totals by stage |
 | deal_org | Yes | org type column in the deals tables | Open deals + their companies' `org_type` from the snapshot ("any Group company = Group"); control: open-deal count |
 | lead_reason | Yes | disqualification reasons chart and MQL table | `hs_lead_disqualification_reason` per disqualified lead from the lead snapshot; control: HubSpot's disqualified-lead total |
