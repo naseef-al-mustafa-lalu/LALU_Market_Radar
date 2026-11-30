@@ -1,0 +1,39 @@
+name: Archive and clear workflow logs
+# The repository is public, so run logs are readable by anyone. Every night each finished run's logs are copied to the private Supabase bucket `workflow-logs`
+# (index: public.workflow_log_archive) and then deleted from GitHub. The copy is made first; a run whose copy fails keeps its GitHub logs and is retried.
+on:
+  schedule:
+    - cron: '40 2 * * *'   # 02:40 UTC (only runs from the default branch)
+  push:   # a push that changes this file runs it from any branch (a branch-only workflow cannot be started by the dispatch API until it is on main)
+    paths: ['.github/archive-logs.env']
+  workflow_dispatch:
+    inputs:
+      max:
+        description: 'Most runs to archive in this go (default 3000)'
+        required: false
+        default: ''
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency: archive-workflow-logs
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Copy the logs to the private bucket, then delete them from GitHub (counts only in the log)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ARCHIVE_MAX: ${{ inputs.max }}
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then set -a; . .github/archive-logs.env; set +a; fi
+          python tools/archive_workflow_logs.py
