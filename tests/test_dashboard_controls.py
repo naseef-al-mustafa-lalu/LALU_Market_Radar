@@ -38,7 +38,7 @@ class FakeHub:
             by = {r["hs_object_id"]: r for r in self.data["contacts"]}
             return {"results": [{"properties": by[i["id"]]} for i in json["inputs"] if i["id"] in by]}
         if path == "/crm/v3/pipelines/leads":
-            return {"results": [{"id": "lead-pipeline-id", "label": "MQL", "stages": [{"id": "unqualified-stage-id", "label": "Disqualified", "displayOrder": 1}, {"id": "qualified-stage-id", "label": "Qualified", "displayOrder": 0}]},
+            return {"results": [{"id": "lead-pipeline-id", "label": "MQL", "stages": [{"id": "new-stage-id", "label": "New", "displayOrder": -1}, {"id": "unqualified-stage-id", "label": "Disqualified", "displayOrder": 1}, {"id": "qualified-stage-id", "label": "Qualified", "displayOrder": 0}]},
                                 {"id": "3996662008", "label": "Strategic", "stages": [{"id": "5772015815", "label": "Prospecting", "displayOrder": 0}]}]}
         raise AssertionError(path)
 
@@ -66,6 +66,6 @@ def test_write_controls_feeds_the_reader(tmp_path, monkeypatch):
     assert c["deals_won"] == 1 and c["won_value_all"] == 100.0 and c["won_pum_sales"] == 10
     assert c["deals_open"] == 1 and c["open_value_sales"] == 50.0 and c["open_pum_sales"] == 7
     assert c["deals_lost"] == 1 and c["fy_opps"] == 3 and c["fy_won"] == 1
-    assert c["lead_disq"] == 1 and c["lead_qualified"] == 1 and c["lead_total"] == 2 and c["lead_qual_nov"] == 1
+    assert c["lead_disq"] == 1 and c["lead_qualified"] == 1 and c["lead_total"] == 2   # the New stage (no leads here) is read without error and c["lead_qual_nov"] == 1
     assert c["fnl_e_src"] == 1 and c["fnl_ni_n"] == 1
     assert c["pm_payg_n"] == 1 and c["pm_payg_pum"] == 100

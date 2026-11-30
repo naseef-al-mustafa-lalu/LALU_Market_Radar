@@ -281,7 +281,9 @@ def controls_from_pulls(d):
     if have(f('ctl_lead_stages.tsv')):
         key = {'attempting-stage-id': 'lead_attempting', 'connected-stage-id': 'lead_connected', '2218634480': 'lead_dcs', '4992794873': 'lead_dcc', 'qualified-stage-id': 'lead_qualified', 'unqualified-stage-id': 'lead_disq'}
         rows = table(f('ctl_lead_stages.tsv'))[1]
-        for r in rows: c[key[code(r[0])]] = int(r[1])
+        for r in rows:
+            k = key.get(code(r[0]))   # a stage the dashboard has no figure for (New) is counted in the total only
+            if k: c[k] = int(r[1])
         c['lead_total'] = sum(int(r[1]) for r in rows)
     if have(f('ctl_lead_qual_month.tsv')): c['lead_qual_nov'] = cnt(f('ctl_lead_qual_month.tsv'))
     if have(f('ctl_strat_stages.tsv')):
