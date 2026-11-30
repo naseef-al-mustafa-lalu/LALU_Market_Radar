@@ -99,3 +99,16 @@ Against the 27 Nov copy: 177 of 177 touch contacts have the same event (170 also
 `snapshot_builders.sync_runs(snap, labels, prev, runs)`: the 39 chat-written rows stay exactly as they are, then one row per finished automatic run (status ok or checks_failed; failed runs only alert Slack) read from
 `dashboard_sync_runs`: id = the UK date (with `-run2`, `-run3` when several in a day), `at` = start time in UK time, mode (Changes only or Full rebuild), `calls` = HubSpot requests (the Hub client now counts them), `read` = records
 pulled, `changed` = what was pulled by kind, `pass` and `total` = checks, `note` = the run report. A run already listed (same start minute) is never added twice. The current run's own row is added by the pipeline just before publishing.
+
+## Pipeline from the snapshot: progress (1 Dec 2026)
+`pull_writers.py` turns snapshot records into the pull files the validated build reads, in the layout of HubSpot's SQL tool (raw value, `_iso` twin, `_formatted` label), so no build rule is rewritten. Checked against the saved
+27 Nov pulls, property by property on records present in both:
+* **deals_full / deal_lastc**: on the 231 deals unchanged since, every property agrees once names are trimmed and `&` is escaped as the tool does; date-only fields become midnight UTC; blanks are empty strings.
+* **leads_changed**: on the 28 unchanged leads every property agrees (millisecond-less ISO times fixed).
+* **c_mql_p1/p2 and c_sqo** (MQL contacts, SQL and Opportunity contacts): across all 736 and 302 contacts every ingested property agrees, except values that change by themselves (last modified, time in stage) and the
+  1 to 2 contacts whose lifecycle genuinely moved; the builders read only a has-email flag, never the address.
+Label maps (pipeline, stage, owner, option labels) come from HubSpot's pipeline, owner and property definitions at run time.
+
+Still to write for the one-pass pipeline: strat_pull.tsv and dq_full.tsv (Strategic leads with their contact; the SQL-no-deal drop-off rows), the aggregate TSVs (daily, monthly, cohort, breakdown, funnel and stage files,
+with header templates kept in the repo and windows taken from the run date instead of the chat's fixed dates), the independent control totals from the API (the `ctl_*` files), the headless check that reads "n of 93", and the
+run wrapper that adds the current run to `sync_runs`. The 93 checks are the acceptance test of the whole chain: if they all agree against HubSpot's independent totals, the datasets are right.
