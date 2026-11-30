@@ -86,3 +86,11 @@ Rule: contacts who reached SQL and are now at New, MQL, SQL or Prospecting. Left
 The published copy is as of 23 Nov, and the segment's reset workflow has since moved 37 of its 41 members back to Engaged, so the check puts contacts that entered their current stage after 23 Nov back at SQL: then 40 of the 41
 published members are found, each with the same state; the one published member missing has since had its lead moved to a Re-engage stage, and 3 extra contacts have closed deals (open deals or leads changed since). Direct Service
 links need the service-to-contact association, now part of the service snapshot (next full pull).
+
+### event_deals (built 1 Dec 2026): all 177 published event contacts found with the same event; 29 of 31 published deals found
+Rule (recovered by comparing candidates with the published copy): a contact belongs to an event when the event is **named in its form, source or campaign text** (first and recent conversion event name, first-touch and latest-touch
+source detail, first and last converting campaign: Best Practice, LMC, Management In Practice, Digital Transformation), else its latest-touch category is Event (the detail names the event, else "Other"), else its first-touch category.
+touch = the event and the date of the conversion that named it (first conversion date, or recent conversion date when that named it; created date as the last resort). Deals: Sales and Conversion pipeline deals linked through an
+associated contact that belongs to an event, or whose own first or latest source category is Event; the row is [event, id, status, created, close date, amount, PuM (contracted, else patient list), the contact's MQL date, touch date].
+Against the 27 Nov copy: 177 of 177 touch contacts have the same event (170 also the same date); 2 more contacts since; deals 29 of 31 found with 24 identical rows (the other 5 differ in one amount, one MQL date, four touch dates);
+2 published deals no longer have an event contact (their contacts' sources changed), 1 new deal since.

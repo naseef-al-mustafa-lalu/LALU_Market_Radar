@@ -99,3 +99,22 @@ def test_dq_segment_lists_overdue_and_waiting_contacts_and_leaves_out_open_leads
     by = {m["id"]: m for m in out["members"]}
     assert by["1"]["st"] == "overdue" and by["1"]["path"] == "dq" and by["1"]["reason"] == "No Interest" and by["1"]["dq"] == "2026-09-01"
     assert by["2"]["st"] == "waiting" and by["2"]["path"] == "sql" and by["2"]["deal"] == "closed" and by["7"]["st"] == "overdue" and by["7"]["days"] == (date(2026, 11, 23) - date(2026, 2, 2)).days
+
+
+def test_event_deals_links_contacts_to_events_by_text_then_category_and_deals_through_them():
+    d = lambda iso: MS(iso + "T12:00:00")  # noqa: E731
+    sn = {
+        "contact": {
+            "1": {"first_conversion_event_name": "Best Practice Show 2026 registration", "first_conversion_date": d("2026-03-01"), SB.MQL: d("2026-03-03")},
+            "2": {"um_lt_source_category": "Event", "um_lt_source_detail_1": "Other", "createdate": d("2026-04-01")},
+            "3": {"source_category": "Import"},
+        },
+        "deal": {
+            "10": {"pipeline": "default", "createdate": d("2026-03-10"), "closedate": d("2026-04-10"), "hs_is_closed": "true", "hs_is_closed_won": "true", "amount": "1000.50", "contracted_patient_list_size": "5000", "_assoc": {"contacts": ["3", "1"]}},
+            "11": {"pipeline": "other", "createdate": d("2026-03-11"), "_assoc": {"contacts": ["1"]}},
+            "12": {"pipeline": "default", "createdate": d("2026-05-01"), "hs_is_closed": "false", "ft_source_category": "Event", "lt_source_detail_1": "LMC Conference 2026", "patient_list_size": "800", "amount": "200"},
+        },
+    }
+    out = SB.event_deals(sn)
+    assert out["contacts"] == {"Best Practice": 1, "Other": 1} and out["touch"] == {"1": {"Best Practice": "2026-03-01"}, "2": {"Other": "2026-04-01"}}
+    assert out["deals"] == [["Best Practice", "10", "won", "2026-03-10", "2026-04-10", 1000.5, 5000, "2026-03-03", "2026-03-01"], ["LMC Conference", "12", "open", "2026-05-01", "", 200, 800, "", ""]]
