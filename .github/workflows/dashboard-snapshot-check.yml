@@ -1,5 +1,7 @@
 name: Dashboard snapshot check
 on:
+  push:   # a push that changes .github/dashboard-check.env runs it, from any branch (a branch-only workflow cannot be started by the dispatch API until it is on main)
+    paths: ['.github/dashboard-check.env']
   workflow_dispatch:
     inputs:
       pull:
@@ -25,4 +27,6 @@ jobs:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           DS_PULL: ${{ inputs.pull }}
           DS_KINDS: ${{ inputs.kinds }}
-        run: python -m src.dashboard_pull
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then set -a; . .github/dashboard-check.env; set +a; fi
+          python -m src.dashboard_pull
