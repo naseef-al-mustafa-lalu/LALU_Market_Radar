@@ -5,10 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       pull:
-        description: 'count = only HubSpot''s totals (no writes); snapshot = a full pull into the shadow snapshot, then compare the counts; validate = compare the snapshot builders with the published datasets'
+        description: 'count = only HubSpot''s totals (no writes); snapshot = a full pull into the shadow snapshot, then compare the counts; validate = compare the snapshot builders with the published datasets; run = a whole sync run into the SHADOW dashboard (pull, build, headless gate, publish to sales_shadow)'
         default: 'count'
       kinds:
         description: 'Kinds to include, comma separated (contact,deal,lead,company,service); empty = all'
+        required: false
+        default: ''
+      mode:
+        description: 'run only: full or changes (empty = the database decides)'
         required: false
         default: ''
 jobs:
@@ -20,6 +24,9 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements.txt
+      - name: Browser for the publish gate (run only)
+        if: ${{ inputs.pull == 'run' || (github.event_name == 'push') }}
+        run: pip install playwright && playwright install --with-deps chromium
       - name: Count, and optionally pull the snapshot (counts only in the log)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -27,6 +34,10 @@ jobs:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           DS_PULL: ${{ inputs.pull }}
           DS_KINDS: ${{ inputs.kinds }}
+          DASHBOARD_SYNC_MODE: ${{ inputs.mode }}
+          DASHBOARD_SYNC_PUBLISH: '0'   # this workflow never writes to the live dashboard
         run: |
           if [ "${{ github.event_name }}" = push ]; then set -a; . .github/dashboard-check.env; set +a; fi
-          if [ "${DS_PULL:-count}" = validate ]; then python tools/dashboard_sync/validate_builders.py; else python -m src.dashboard_pull; fi
+          if [ "${DS_PULL:-count}" = validate ]; then python tools/dashboard_sync/validate_builders.py
+          elif [ "${DS_PULL:-count}" = run ]; then python -m src.dashboard_sync
+          else python -m src.dashboard_pull; fi

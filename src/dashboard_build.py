@@ -1,0 +1,183 @@
+"""The `build` and `publish` of dashboard_sync.run: the snapshot -> the pull files the validated build reads -> the datasets -> the publish gate.
+1. the datasets as last published (base) and the dashboard's own page code are read from Supabase into a run folder;
+2. snapshot records are written as pull files in the layout of HubSpot's SQL tool (pull_writers), the aggregate and control files from the snapshot and from HubSpot's own API totals;
+3. tools/dashboard_sync (the validated build rules) and the snapshot builders make every dataset; this run's row is added to Latest syncs by dashboard_sync.run;
+4. the headless gate (tools/dashboard_sync/gate.py) opens the dashboard on them and reads its reconciliation panel: the checks come from there.
+Nothing business-specific is written to the repo; the run folder is temporary. Counts only in logs."""
+import json
+import os
+import sys
+import tempfile
+from datetime import date, datetime, timezone
+
+from .common import Rest
+from .dashboard_controls import fetch_labels, stage_counts, write_controls
+from .dashboard_pull import KINDS, snapshot
+from .hubspot_sync import Hub
+
+TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync")
+BASE_DASHBOARD = "sales"   # the published datasets a build starts from (the live dashboard), whichever dashboard is being written
+STAGES_SQL = ("salesqualifiedlead", "opportunity")
+
+
+def _tools(workdir):
+    """The toolkit modules, imported once the run folder is set (their settings read DS_WORKDIR when first imported)."""
+    os.environ["DS_WORKDIR"] = workdir
+    if TOOLS not in sys.path:
+        sys.path.insert(0, TOOLS)
+    import aggregate_pulls as AG
+    import gate
+    import pipeline as PL
+    import pull_writers as PW
+    import snapshot_builders as SB
+    import sync as SY
+    return AG, gate, PL, PW, SB, SY
+
+
+def load_base(rest, workdir, dashboard=BASE_DASHBOARD):
+    """The published datasets (and the dashboard's page code) into <workdir>/published/<name>.json; returns the names."""
+    folder = os.path.join(workdir, "published")
+    os.makedirs(folder, exist_ok=True)
+    names = []
+    for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}"}, page=20):
+        with open(os.path.join(folder, r["name"] + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(r["payload"], fh, ensure_ascii=False, separators=(",", ":"))
+        names.append(r["name"])
+    return names
+
+
+def contact_for_tool(c):
+    """A snapshot contact as the tool returned it: the stored has-email flag becomes a non-empty `email` (the builds read only whether there is one)."""
+    out = {k: v for k, v in c.items() if k != "em"}
+    if c.get("em"):
+        out["email"] = "on file"
+    return out
+
+
+def label_maps(labels):
+    """{property: {value: label}} for the `_formatted` twins the builds read."""
+    o = labels["options"]
+    return {"pipeline": labels["pipelines"], "dealstage": labels["stages"], "hubspot_owner_id": labels["owners"], "hs_pipeline": labels["pipelines"], "hs_pipeline_stage": labels["stages"],
+            "lifecyclestage": o.get("lifecyclestage", {}), "source_category": o.get("source_category", {}), "hs_lead_label": o.get("hs_lead_label", {}), "dealtype": o.get("dealtype", {})}
+
+
+def write_pulls(snap, labels, d, PW, SB):
+    """Every pull file of the build, from the snapshot, into folder d. Returns {file: rows}."""
+    lm = label_maps(labels)
+    C = {i: contact_for_tool(c) for i, c in snap["contact"].items()}
+    wrote = {}
+    wrote["deals_full"] = PW.write_rows(os.path.join(d, "deals_full.json"), "0-3", snap["deal"], lm)
+    wrote["deal_lastc"] = PW.write_rows(os.path.join(d, "deal_lastc.json"), "0-3", snap["deal"], lm, keep=lambda p: p.get("notes_last_contacted"))
+    wrote["leads_changed"] = PW.write_rows(os.path.join(d, "leads_changed.json"), "0-136", snap["lead"], lm)
+    mql = {i: c for i, c in C.items() if c.get("hs_v2_date_entered_marketingqualifiedlead")}
+    ids = sorted(mql, key=int)
+    half = {k: mql[k] for k in ids[:500]}, {k: mql[k] for k in ids[500:]}
+    for n, part in (("c_mql_p1", half[0]), ("c_mql_p2", half[1])):
+        wrote[n] = PW.write_rows(os.path.join(d, n + ".json"), "0-1", part, lm)
+    wrote["c_sqo"] = PW.write_rows(os.path.join(d, "c_sqo.json"), "0-1", C, lm, keep=lambda p: p.get("hs_v2_date_entered_salesqualifiedlead") or p.get("hs_v2_date_entered_opportunity"))
+    leads = {i: dict(l, _id=i) for i, l in snap["lead"].items()}
+    stage_l, reason_l = labels["stages"], lambda v: SB.reason_label(v) if v else ""   # noqa: E731
+    lines = PW.dq_rows(C, leads, stage_l, reason_l)
+    with open(os.path.join(d, "dq_full.tsv"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    wrote["dq_full"] = len(lines)
+    with open(os.path.join(d, "strat_pull.tsv"), "w", encoding="utf-8") as fh:
+        fh.write(PW.strat_rows(leads, C, stage_l, labels["owners"], labels["options"].get("hs_lead_label", {})))
+    return wrote
+
+
+def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
+    """-> {'datasets': {name: payload}, 'checks': [...], 'open': [...]} for dashboard_sync.run."""
+    from .dashboard_sync import publish_enabled, target_dashboard
+    target = target or target_dashboard(publish_enabled(os.environ))
+    workdir = workdir or tempfile.mkdtemp(prefix="dashsync_")
+    today = today or datetime.now(timezone.utc).date()
+    AG, gate, PL, PW, SB, SY = _tools(workdir)
+    hub = hub or Hub(os.environ["HUBSPOT_TOKEN"])
+    names = load_base(rest, workdir)
+    snap = {k: snapshot(rest, target, k) for k in KINDS}
+    labels = fetch_labels(hub)
+    d = SY.pdir(today)
+    write_pulls(snap, labels, d, PW, SB)
+    p = SY.params(today, SY.last_sync_date())
+    contacts_full = snap["contact"]
+    ms_contacts = {i: PW.tool_props(c, i) for i, c in contacts_full.items()}   # the aggregate rules read times in milliseconds
+    AG.write_all(ms_contacts, p, datetime.now(timezone.utc), aggregate_labels(labels), d, stage_counts(hub, labels["options"].get("lifecyclestage", {})))
+    leads = snap["lead"]
+    AG.entity_files(contacts_full, {i: dict(l) for i, l in leads.items()}, snap["company"], snap["deal"], p, d, labels["pipelines"], labels["options"].get("current_subscription", {}), labels["stages"])
+    write_controls(hub, p, d, labels)
+    base = SY.load_base()
+    enrich = lead_enrich(snap, base, labels)
+    json.dump(enrich, open(os.path.join(d, "lead_enrich.json"), "w"))
+    json.dump(sorted(set(base["lead_labels"]) - set(leads)), open(os.path.join(d, "lead_deleted.json"), "w"))
+    out, controls, notes = PL.build_all(today, base)
+    lab = {"analytics_source": labels["options"].get("hs_analytics_source", {})}
+    for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
+        out[name] = getattr(SB, name)(snap, lab)
+    out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
+    out["cohort_days"] = SB.cohort_days(snap, lab, today=today)
+    out["dq_segment"] = SB.dq_segment(snap, lab, today=today)
+    datasets = overlay(workdir, out, names)
+    folder = os.path.join(workdir, "gate")
+    os.makedirs(folder, exist_ok=True)
+    for n, v in datasets.items():
+        with open(os.path.join(folder, n + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(v, fh, ensure_ascii=False, separators=(",", ":"))
+    result = gate.gate(folder, os.path.join(workdir, "published", "_page.json"))
+    return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
+
+
+def load_published(workdir, name):
+    with open(os.path.join(workdir, "published", name + ".json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def overlay(workdir, built, names):
+    """Every published dataset with the rebuilt ones laid over it (the dashboard page needs all of them), without the page code."""
+    out = {}
+    for n in names:
+        if n != "_page":
+            out[n] = json.load(open(os.path.join(workdir, "published", n + ".json"), encoding="utf-8"))
+    out.update(built)
+    return out
+
+
+def aggregate_labels(labels):
+    """The two label rules of the aggregate files: the source category as the dashboard words it, and HubSpot's analytics source as 'Label (CODE)'."""
+    import agg
+    m = {v: "%s (%s)" % (lab, v) for v, lab in labels["options"].get("hs_analytics_source", {}).items()}
+    return {"src": agg.src, "has": lambda c: m.get(c.get("hs_analytics_source") or "", c.get("hs_analytics_source") or "")}
+
+
+def lead_enrich(snap, base, labels):
+    """{lead id: {camp, lc, ld, fc, fd, jr, cid}} for MQL-pipeline leads the stored datasets do not know yet: their contact's source fields."""
+    jr = labels["options"].get("job_role_standardised", {})
+    out = {}
+    for i, l in snap["lead"].items():
+        if i in base["lead_labels"] or l.get("hs_pipeline") != "lead-pipeline-id":
+            continue
+        cid = l.get("hs_primary_contact_id") or next(iter((l.get("_assoc") or {}).get("contacts", [])), "")
+        c = snap["contact"].get(str(cid), {})
+        out[i] = {"camp": "No campaign recorded", "lc": c.get("um_lt_source_category") or "Unassigned", "ld": c.get("um_lt_source_detail_1") or "Unassigned", "fc": c.get("source_category") or "Unassigned",
+                  "fd": c.get("um_source_detail_1") or "Unassigned", "jr": jr.get(c.get("job_role_standardised"), c.get("job_role_standardised") or "Unassigned"), "cid": str(cid)}
+    return out
+
+
+def publish_datasets(datasets, target, rest=None):
+    """Write the datasets that changed (compared with what is stored) to dashboard_datasets for `target`, bumping each one's version. A dashboard being filled for the first time (the shadow) also gets the page code."""
+    rest = rest or Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    stored = {r["name"]: r for r in rest.select_all("dashboard_datasets", "name,version,payload", order="name", params={"dashboard": f"eq.{target}"}, page=20)}
+    todo = dict(datasets)
+    if target != BASE_DASHBOARD and "_page" not in stored:
+        page = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{BASE_DASHBOARD}", "name": "eq._page"})
+        if page:
+            todo["_page"] = page[0]["payload"]
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [{"dashboard": target, "name": n, "version": (stored[n]["version"] + 1) if n in stored else 1, "payload": v, "updated_at": now}
+            for n, v in sorted(todo.items()) if n not in stored or stored[n]["payload"] != v]
+    if rows:
+        rest.upsert("dashboard_datasets", rows, "dashboard,name", batch=5)
+    return len(rows)
+
+
+__all__ = ["build_datasets", "publish_datasets", "date"]

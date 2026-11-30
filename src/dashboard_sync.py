@@ -117,13 +117,12 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
 
 def main():
     need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "HUBSPOT_TOKEN")
-    try:
-        from .dashboard_pull import build_datasets, publish_datasets, pull_snapshot
-    except ImportError:
-        print("The HubSpot pull and the dataset build are not in this version yet (phase 2, increments 2 and 3): nothing was run.", file=sys.stderr)
-        sys.exit(2)
+    from .dashboard_build import build_datasets, publish_datasets
+    from .dashboard_pull import pull_snapshot
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync"))
+    from snapshot_builders import add_current_run
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    out = run(rest, pull_snapshot, build_datasets, publish_datasets)
+    out = run(rest, pull_snapshot, build_datasets, publish_datasets, add_run=add_current_run)
     print(json.dumps({k: v for k, v in out.items() if k != "error"}), "error" in out and "(see Slack)" or "")
     sys.exit(0 if out["status"] in ("ok", "checks_failed") else 1)
 
