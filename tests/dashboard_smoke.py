@@ -732,7 +732,7 @@ with sync_playwright() as p:
     # while re-engagement is paused (app flag reengage_paused) the page says so and cannot start a campaign
     pg.evaluate("window.__paused = true; ctLoadPage()"); pg.wait_for_function("document.querySelector('#ct-body').innerText.includes('Re-engagement campaigns are paused')")
     assert pg.is_disabled("#ct-make-aud") and "Create audience from" not in pg.inner_text("#ct-body"), "the audience button is off while paused"
-    assert "Standard campaigns are not affected" in pg.inner_text("#ct-body")
+    assert "Standard campaigns are not paused" in pg.inner_text("#ct-body") and "held back in them too" in pg.inner_text("#ct-body")
     pg.evaluate("window.__paused = false; ctLoadPage()"); pg.wait_for_function("!document.querySelector('#ct-body').innerText.includes('Re-engagement campaigns are paused')")
     pg.evaluate("ctMode = 'standard'; ctLoadPage()"); pg.wait_for_function("!document.querySelector('#ct-body').innerText.toLowerCase().includes('deal lost')")      # Standard view has no disqualification columns
     ad = pg.evaluate("""(() => { showTab('practices'); const p = practices.find(x => x.ods_code === 'A10001'); openDrawer(p); pricingTouched = false; discountsOn = false; speedOn = false; termYrs = 1;
