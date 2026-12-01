@@ -170,3 +170,20 @@ def test_a_slack_failure_never_changes_how_the_run_is_recorded():
     rest = FakeRest()
     out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=bad_post)
     assert out["status"] == "ok" and seen["d"] == {"a": 1} and rest.runs[1]["status"] == "ok"
+
+
+def test_months_and_the_financial_year_follow_the_date():
+    import sys
+    from datetime import date
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "dashboard_sync"))
+    import pipeline as PL
+    import sync as SY
+    assert PL.relabel("Contacts that entered New in Nov 2026 so far", "coh_new_nov", date(2026, 12, 1)) == "Contacts that entered New in Dec 2026 so far"
+    assert PL.relabel("…of the Oct cohort, reached MQL", "coh_mql_oct", date(2026, 12, 1)) == "…of the Nov cohort, reached MQL"
+    assert PL.relabel("Sep 2026 cohort, MQL linked to a Sales deal", "coh_opp_sep", date(2027, 1, 15)) == "Nov 2026 cohort, MQL linked to a Sales deal"
+    assert PL.relabel("MQL pipeline leads created in Nov 2026", "leads_new_m", date(2027, 1, 3)) == "MQL pipeline leads created in Jan 2027"
+    assert PL.relabel("Closed-won deals (from 1 Jan 2025)", "deals_won", date(2026, 12, 1)) == "Closed-won deals (from 1 Jan 2025)"   # a fixed definition is left alone
+    assert SY.last_fy(date(2026, 12, 1)) == {"fy_from": "2025-10-01", "fy_to": "2026-10-01"}
+    assert SY.last_fy(date(2026, 9, 30)) == {"fy_from": "2024-10-01", "fy_to": "2025-10-01"}
+    assert SY.last_fy(date(2027, 10, 1)) == {"fy_from": "2026-10-01", "fy_to": "2027-10-01"}

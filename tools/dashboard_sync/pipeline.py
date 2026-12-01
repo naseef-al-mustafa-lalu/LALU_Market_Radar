@@ -4,6 +4,7 @@ each rewrote it, which is how a day once got added twice). build_all(today) retu
 Covered here, all validated against the published datasets (tests/test_dashboard_sync_regression.py): the 38 datasets of sync.run_build, the older funnel months and the stage totals in the
 daily file (was post_build), mkt_stage_x, pum_models, and recon (the HubSpot totals from the control pulls). The remaining datasets are listed in DATASETS.md with what each still needs."""
 import json
+import re
 import os
 import sys
 
@@ -33,12 +34,32 @@ def daily_with_now(daily, P):
     return daily
 
 
+MONTH_OF_CHECK = {"leads_new_m": 0, "leads_new_r": 0, "leads_new_s": 0, "lead_qual_nov": 0, "coh_new_nov": 0, "opp_target_oct": -1, "deal_target_oct": -1}   # months back from the data's date; the other coh_* checks by their suffix
+SUFFIX_MONTH = {"_nov": 0, "_oct": -1, "_sep": -2}
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def month_back(today, k):
+    t = today.year * 12 + today.month - 1 + k
+    return t // 12, t % 12
+
+
+def relabel(label, key, today):
+    """The month named in a check's label follows the data's date (the dashboard page works the months out the same way): this month, last month or the month before, by the check."""
+    k = MONTH_OF_CHECK.get(key, next((v for suf, v in SUFFIX_MONTH.items() if key.endswith(suf)), None))
+    if k is None:
+        return label
+    y, m = month_back(today, k)
+    return re.sub(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*( 20\d\d)?", lambda mm: MONTHS[m] + (" %d" % y if mm.group(2) else ""), label, count=1)
+
+
 def recon_from_controls(template, controls, today):
-    """The HubSpot totals for every check that has a control pull; checks that are fixed settings or come from elsewhere keep their value."""
+    """The HubSpot totals for every check that has a control pull; checks that are fixed settings or come from elsewhere keep their value. Month names in the labels follow the data's date."""
     r = json.loads(json.dumps(template))
     for c in r['checks']:
         if c[0] in controls:
             c[3] = controls[c[0]]
+        c[1] = relabel(c[1], c[0], today)
     r['asof'] = today.isoformat()
     return r
 

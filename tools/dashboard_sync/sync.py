@@ -30,11 +30,16 @@ def months_back(d, n):
     y, m = d.year, d.month - n
     while m < 1: m += 12; y -= 1
     return date(y, m, 1)
+FY_START_MONTH = 10   # the financial year runs October to September
+def last_fy(today):
+    """{'fy_from', 'fy_to'}: the financial year before the current one (fy_to is the day the current one starts), worked out from the date."""
+    y = today.year if today.month >= FY_START_MONTH else today.year - 1
+    return {'fy_from': '%04d-%02d-01' % (y - 1, FY_START_MONTH), 'fy_to': '%04d-%02d-01' % (y, FY_START_MONTH)}
 def params(today, last_sync=None):
     last = last_sync or today - timedelta(days=1)
     return {'today': today.isoformat(), 'watermark': (last - timedelta(days=1)).isoformat(), 'window': (today - timedelta(days=24)).isoformat(),
             'day_from': (today - timedelta(days=4)).isoformat(), 'month_from': months_back(today, 2).isoformat(), 'eng_from': months_back(today, 9).isoformat(),
-            'month_start': today.replace(day=1).isoformat(), 'fy_from': '2025-10-01', 'fy_to': '2026-10-01'}
+            'month_start': today.replace(day=1).isoformat(), **last_fy(today)}
 def fill(sql, p): return re.sub(r'\{\{(\w+)\}\}', lambda m: p.get(m.group(1), m.group(0)), sql)
 def pdir(today): d = os.path.join(ST.PULLS, today.isoformat()); os.makedirs(d, exist_ok=True); return d
 def last_sync_date():
@@ -335,7 +340,7 @@ def cmd_docs(a):
         doc = json.load(open(src)) if not isnew else {'description': n, 'fixed': True, 'title': n, 'source': {'format': 'json', 'kind': 'file', 'name': n + '.json', 'url': ''}}
         doc = doc.get('data', doc); ver = versions.get(n)
         doc['source']['url'] = '/_blob/' + b; doc['edit'] = {'via': 'claude', 'at': now}; doc['updated'] = {'at': now, 'by': 'Claude (sync)'}
-        if doc.get('description'): doc['description'] = re.sub(r'\b\d{1,2} Nov 2026', today[8:].lstrip('0') + ' Nov 2026', doc['description'])
+        if doc.get('description'): doc['description'] = re.sub(r'\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 20\d\d', '%d %s %s' % (int(today[8:10]), ('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec').split()[int(today[5:7]) - 1], today[:4]), doc['description'])   # the date in a description follows the run date
         json.dump(doc, open(dbdir + 'ds_' + n + '.json', 'w'), ensure_ascii=False, separators=(',', ':'))
         e = {'collection': 'datasets', 'doc_id': n, 'file_path': dbdir + 'ds_' + n + '.json', 'op': 'set'}
         if ver: e['if_version'] = ver
