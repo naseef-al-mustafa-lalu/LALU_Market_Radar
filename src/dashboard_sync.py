@@ -131,14 +131,20 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
         finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
-        post(text)
+        try:
+            post(text)
+        except Exception as e:  # noqa: BLE001  a Slack problem must never change what the run did or how it is recorded
+            print("The report was not posted to Slack:", type(e).__name__)
         return {"run": run_id, "status": status, "mode": mode, "checks": [agree, total], "written": written, "dashboard": target}
     except (Exception, SystemExit) as e:  # noqa: BLE001  nothing is published on any error; the toolkit stops with SystemExit, which must still close the run (it was left 'running')
         msg = str(e)[:300]
         try:
             finish_run(rest, run_id, "failed", now, error=msg)
         finally:
-            slack.alert(f"Dashboard sync failed ({target}, run #{run_id})", msg)
+            try:
+                slack.alert(f"Dashboard sync failed ({target}, run #{run_id})", msg)
+            except Exception as e2:  # noqa: BLE001
+                print("The failure was not posted to Slack:", type(e2).__name__)
         return {"run": run_id, "status": "failed", "mode": mode, "error": msg, "dashboard": target}
 
 

@@ -158,3 +158,15 @@ def test_the_named_unverified_event_checks_do_not_block_but_everything_else_does
     assert ds.gate(ok_checks[:-3] + [{"name": "Closed-won deals", "agree": False}] + ev)[0] is False
     assert ds.gate([])[0] is False
     assert ds.disagreements(ev, tag=True)[0].startswith("Not verified (no independent HubSpot figure), did not block: Contacts whose")
+
+
+def test_a_slack_failure_never_changes_how_the_run_is_recorded():
+    def build(rest, mode):
+        return {"datasets": {"a": 1}, "checks": [{"agree": True}], "open": []}
+
+    def bad_post(text):
+        raise RuntimeError("Slack rejected the message: invalid_auth")
+    seen = {}
+    rest = FakeRest()
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=bad_post)
+    assert out["status"] == "ok" and seen["d"] == {"a": 1} and rest.runs[1]["status"] == "ok"

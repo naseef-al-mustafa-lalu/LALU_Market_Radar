@@ -83,7 +83,8 @@ def test_live_controls_ask_hubspot_for_the_cohorts_and_segments():
                 {"hs_object_id": "c3", "createdate": "2026-09-09T00:00:00Z", "hs_v2_date_entered_lead": "2026-09-09T00:00:00Z", "lifecyclestage": "lead", "email": "z"}]
     leads = [{"hs_object_id": "l1", "hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id", "hs_createdate": "2026-11-02T00:00:00Z"}, {"hs_object_id": "l2", "hs_pipeline": "3996662008", "hs_pipeline_stage": "x", "hs_createdate": "2026-11-03T00:00:00Z"}]
     hub = FakeHub({"contacts": contacts, "leads": leads, "lead_contacts": {"l1": ["c2"]}, "contact_deals": {"c1": ["d1"]}, "deal_by_id": {"d1": {"pipeline": "default", "dealstage": "closedwon"}}})
-    c = DC.live_controls(hub, {"month_start": "2026-11-01"}, None, {"options": {"lifecyclestage": {"lead": "New", "2207373534": "Engaged"}}})
+    c = DC.live_controls(hub, {"month_start": "2026-12-01"}, None,   # a December run still counts the November the checks are written for
+                         {"options": {"lifecyclestage": {"lead": "New", "2207373534": "Engaged"}}})
     assert (c["leads_new_m"], c["leads_new_s"], c["leads_new_r"]) == (1, 1, 0)
     assert (c["coh_new_oct"], c["coh_mql_oct"], c["coh_new_sep"], c["coh_mql_sep"]) == (2, 2, 1, 0)
     assert (c["coh_opp_oct"], c["coh_won_oct"], c["coh_lost_oct"], c["coh_disq_oct"]) == (1, 1, 0, 1)   # c2 has the disqualified lead
