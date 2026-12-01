@@ -32,7 +32,7 @@ const CT_SECTION = { main: ["Main", "bg-teal-100 text-teal-800"], other: ["Other
 // ---- Loading ----
 // Every view asks the database for just what it shows: the list one page of 100 at a time, and each other tab its own small summary. No tab downloads the whole contact list.
 const CT_COUNTRIES = ["England", "Scotland", "Wales", "Northern Ireland", "Isle of Man"];
-let ctSrvRows = [], ctSrvTotal = 0, ctSrvEligible = 0, ctSrvCounts = null, ctSrvBusy = false, ctSrvReady = false, ctSrvSeq = 0, ctSrvRe = { total: 0, eligible: 0, suppressed: 0, due: 0 }, ctSrvDq = [];
+let ctSrvRows = [], ctSrvTotal = 0, ctSrvEligible = 0, ctSrvCounts = null, ctSrvBusy = false, ctSrvReady = false, ctSrvSeq = 0, ctSrvRe = { total: 0, eligible: 0, suppressed: 0, due: 0, paused: false }, ctSrvDq = [];
 let ctSegOthers = [], ctSegOthersTotal = 0, ctSegOthersOpen = false, ctOscar = null, ctFlagsReady = false, ctStats = null, ctNbQ = null, ctRev = { counts: {}, rows: [], titles: [] }, ctSegStatsMap = {}, ctSegCounts = new Map();
 const ctWrap = c => ({ c, p: byOds.get(c.ods_code), ev: { role: CT_ROLE[c.st_role] || CT_ROLE.other, quality: c.email_quality, name: [c.first_name, c.last_name].filter(Boolean).join(" ") || c.full_name || "", section: c.st_section, excluded: c.st_excluded || "", reasons: c.st_reasons || [], status: c.st_status } });
 
@@ -46,7 +46,7 @@ async function ctLoadPage() {
     if (page.error) throw page.error;
     if (counts) { if (counts.error) throw counts.error; ctSrvCounts = counts.data; }
     if (osc && !osc.error) ctOscar = osc.data;
-    const d = page.data || {}; ctSrvRows = (d.rows || []).map(ctWrap); ctSrvTotal = d.total || 0; ctSrvEligible = d.eligible || 0; ctSrvRe = { total: d.total || 0, eligible: d.eligible || 0, suppressed: d.suppressed || 0, due: d.due || 0 }; if (ctMode === "reengage") ctSrvDq = d.reasons || [];
+    const d = page.data || {}; ctSrvRows = (d.rows || []).map(ctWrap); ctSrvTotal = d.total || 0; ctSrvEligible = d.eligible || 0; ctSrvRe = { total: d.total || 0, eligible: d.eligible || 0, suppressed: d.suppressed || 0, due: d.due || 0, paused: !!d.paused }; if (ctMode === "reengage") ctSrvDq = d.reasons || [];
     ctSrvReady = true; ctSrvBusy = false; const q = $("ct-q"), pos = q && document.activeElement === q ? q.selectionStart : null; renderContacts(); if (pos != null) { const n = $("ct-q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
   } catch (e) { ctSrvBusy = false; $("ct-body").innerHTML = `<p class="p-6 text-sm text-rose-700">Could not load contacts: ${esc(e.message || e)}</p>`; }
 }
@@ -139,6 +139,8 @@ function setCtSub(which) {
 }
 $("ct-sub").querySelectorAll("button").forEach(b => b.onclick = () => setCtSub(b.dataset.c));
 
+// Re-engagement is paused (app flag reengage_paused) until the new Re-engage rules go live: nothing here can be made into an audience or exported.
+const CT_PAUSE_NOTE = () => ctSrvRe.paused ? '<div class="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><b>Re-engagement campaigns are paused.</b> Atlas is moving to HubSpot’s new Re-engage rules, which go live 21 to 23 December 2026. Until then nothing on this page can be made into an audience or exported, so no lead is contacted before its Re-engage Date. A contact whose lead is in a Re-engage stage is held back in every campaign type. Standard campaigns are not affected.</div>' : "";
 const ctDue = c => !!c.hs_reengage_date && String(c.hs_reengage_date).slice(0, 10) <= new Date().toISOString().slice(0, 10);
 const ctChip = ([l, cls], tip = "") => chip(l, cls, tip);
 const ctOptions = (items, cur, all) => `<option value="">${all}</option>` + items.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
@@ -146,7 +148,7 @@ const ctOptions = (items, cur, all) => `<option value="">${all}</option>` + item
 function ctTiles() {
   if (ctMode === "reengage") {
     const t = (k, v, sub, cls = "") => `<div class="rounded-xl border border-slate-200 bg-white p-3"><div class="text-xs uppercase tracking-wider text-slate-500">${k}</div><div class="text-2xl font-bold ${cls}">${v.toLocaleString()}</div><div class="text-xs text-slate-500">${sub}</div></div>`;
-    return `<div class="grid grid-cols-2 gap-3 md:grid-cols-4">${t("Re-engagement candidates", ctSrvRe.total, "disqualified leads and lost deals")}${t("Due now", ctSrvRe.due, "asked to hear again, date reached", "text-sky-700")}${t("Eligible", ctSrvRe.eligible, "can be contacted now", "text-emerald-700")}${t("Held back", ctSrvRe.suppressed, "a suppression rule applies", "text-amber-700")}</div>`;
+    return `${CT_PAUSE_NOTE()}<div class="grid grid-cols-2 gap-3 md:grid-cols-4">${t("Re-engagement candidates", ctSrvRe.total, "disqualified leads and lost deals")}${t("Due now", ctSrvRe.due, "asked to hear again, date reached", "text-sky-700")}${t("Eligible", ctSrvRe.eligible, "can be contacted now", "text-emerald-700")}${t("Held back", ctSrvRe.suppressed, "a suppression rule applies", "text-amber-700")}</div>`;
   }
   const C = ctSrvCounts || { total: 0, eligible: 0, main: 0, other: 0, suppressed: 0, excluded: 0 }, O = ctOscar, f = n => Number(n || 0).toLocaleString();
   // One card: the usable count, then Atlas and Oscar as bars split into usable / suppressed / unusable (Oscar's dashed end is what Atlas does not hold), then the gaps worth checking.
@@ -190,7 +192,7 @@ function ctDqPicker() {
 function ctList() {
   const rows = ctSrvRows, shown = rows, total = ctSrvTotal, elig = ctSrvEligible, nF = ["section", "status", "reason", "role", "source", "lifecycle", "country", "dq"].filter(k => ctF[k]).length + (Array.isArray(ctF.dqSel) ? 1 : 0), dqOpts = ctSrvDq.slice().sort().map(v => [v, ctDqLabel(v)]);
   const roleOpts = CT_ROLES.map(r => [r[0], r[1]]), reasonOpts = CT_RULES.map(r => [r[0], r[1]]);
-  return `${ctTiles()}<div class="mt-3 flex flex-wrap items-center justify-between gap-2">${ctModeBar()}${ctMode === "reengage" ? `<button type="button" id="ct-make-aud" class="rounded-lg bg-lalu-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-lalu-navy-700">Create audience from ${elig.toLocaleString()} eligible contacts</button>` : ""}</div>
+  return `${ctTiles()}<div class="mt-3 flex flex-wrap items-center justify-between gap-2">${ctModeBar()}${ctMode === "reengage" ? `<button type="button" id="ct-make-aud" class="rounded-lg bg-lalu-navy px-3 py-1.5 text-xs font-semibold text-white hover:bg-lalu-navy-700"${ctSrvRe.paused ? ' disabled title="Re-engagement campaigns are paused until the new rules go live"' : ""}>${ctSrvRe.paused ? "Re-engagement is paused" : `Create audience from ${elig.toLocaleString()} eligible contacts`}</button>` : ""}</div>
     <div class="relative mt-3 flex flex-wrap items-center gap-2">
       <div class="relative min-w-[220px] max-w-lg flex-1"><svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4"/></svg>
         <input id="ct-q" type="search" value="${esc(ctF.q)}" placeholder="Search name, email, job title, practice, ODS code…" class="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm" aria-label="Search contacts"></div>
@@ -303,7 +305,7 @@ document.addEventListener("click", e => {
 
   if (t.closest("#ct-dq-all")) { ctDqOpen = true; ctF.dq = ""; ctF.dqSel = null; ctRefilter(); return; }
   if (t.closest("#ct-dq-none")) { ctDqOpen = true; ctF.dq = ""; ctF.dqSel = []; ctRefilter(); return; }
-  if (t.closest("#ct-make-aud")) { ctMakeAudience(); return; }
+  if (t.closest("#ct-make-aud")) { if (ctMode === "reengage" && ctSrvRe.paused) return; ctMakeAudience(); return; }
   const ts = t.closest(".ct-title-set"); if (ts) { ctRules.titleModes = { ...(ctRules.titleModes || {}), [ts.dataset.t.toLowerCase()]: ts.dataset.m }; ctRulesChanged(); return; }
   if (t.closest("#ct-title-more")) { ctTitleShown += 200; renderContacts(); return; }
   const md = t.closest(".ct-mode"); if (md) { ctMode = md.dataset.m; ctShown = 100; ctLoadPage(); return; }
@@ -315,7 +317,7 @@ document.addEventListener("click", e => {
   if (t.closest("#ct-nb-push")) { ctNbPush(t.closest("#ct-nb-push")); return; }
   if (t.closest("#ct-reset")) { if (confirm("Reset job roles and suppression rules to the defaults?")) { ctSetRules(null); ctRulesChanged(); } return; }
   if (t.closest(".ct-more")) { ctLoadMore(); return; }
-  if (t.closest("#ct-csv")) { ctExport(ctQueryFilters(), ctPick && ctPick.size ? ctPick : null, "atlas-eligible-contacts.csv", ctPick ? null : ctOff); return; }
+  if (t.closest("#ct-csv")) { if (ctMode === "reengage" && ctSrvRe.paused) return; ctExport(ctQueryFilters(), ctPick && ctPick.size ? ctPick : null, "atlas-eligible-contacts.csv", ctPick ? null : ctOff); return; }
   if (t.closest("#ct-pick-clear")) { ctPick = new Set(); ctOff = new Set(); ctEditing = null; ctKeepScroll(); return; }
   if (t.closest("#ct-seg-save")) { const name = (prompt("Name this segment") || "").trim(); if (name) { ctSegments.push({ id: "s" + Date.now().toString(36), name, filters: { ...ctF }, ...(!ctPick && ctOff.size ? { exclude: [...ctOff] } : {}), ...(ctPick && ctPick.size ? { members: [...ctPick] } : {}) }); ctSaveSegments(); setCtSub("segments"); } return; }
   if (t.closest("#ct-seg-update")) { const s = ctSegments.find(x => x.id === ctEditing); if (s) { s.filters = { ...ctF }; if (ctPick && ctPick.size) s.members = [...ctPick]; else delete s.members; if (!ctPick && ctOff.size) s.exclude = [...ctOff]; else delete s.exclude; ctSaveSegments(); ctEditing = null; ctPick = new Set(); ctOff = new Set(); setCtSub("segments"); } return; }

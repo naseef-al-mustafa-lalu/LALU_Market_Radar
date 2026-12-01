@@ -33,6 +33,7 @@ const CT_RULES = [
   ["in_audience", "Already approved in another Atlas audience", "Held for the audience that has them first.", true],
   ["lifecycle", "Lifecycle stage is not New, Engaged or Prospecting", "Only New, Engaged and Prospecting contacts get campaigns (customers, past customers, MQL, SQL and the rest are held back). Switch the view to Re-engagement to lift this.", true],
   ["disqualified", "Disqualified lead", "HubSpot has a lead for this contact that was disqualified. Switch the view to Re-engagement to work these.", true],
+  ["reengage", "Lead paused in Re-engage", "A lead of this contact is in a Re-engage stage in HubSpot, paused until its Re-engage Date. Held back in every campaign type until the new Re-engage rules go live. Read daily from HubSpot.", true],
   ["closed_lost", "Deal closed lost", "The contact's latest deal was closed lost and none is still open. Switch the view to Re-engagement to work these.", true],
   ["customer", "At a customer practice", "The practice is a customer, so its contacts are not prospected.", true],
   ["closed", "At a closed or merged practice", "The practice no longer exists as a buyer.", true],
