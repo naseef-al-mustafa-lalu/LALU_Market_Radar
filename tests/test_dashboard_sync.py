@@ -201,3 +201,22 @@ def test_a_new_month_gets_its_rows_before_anything_has_happened_in_it(tmp_path):
     out = SY.build_deal_cohort(base, {"_dir": str(tmp_path), "month_from": "2026-10-01", "today": "2026-12-01"})["deal_cohort"]
     assert [r[0] for r in out["months"]] == ["2026-09", "2026-10", "2026-11", "2026-12"]
     assert out["months"][0] == ["2026-09", 1, 1, 1, 1] and out["months"][1] == ["2026-10", 0, 0, 0, 0] and out["months"][2] == ["2026-11", 3, 3, 3, 3] and out["months"][3] == ["2026-12", 0, 0, 0, 0]
+
+
+def test_a_deal_deleted_in_hubspot_drops_out_of_its_shard_and_a_new_one_goes_on_the_end():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "dashboard_sync"))
+    import sync as SY
+    stored = {"a": [{"id": "1"}, {"id": "2"}], "b": [{"id": "3"}], "e": [{"id": "4"}]}
+    new = {"1": {"id": "1", "v": 1}, "3": {"id": "3", "v": 3}, "4": {"id": "4", "v": 4}, "9": {"id": "9", "v": 9}}   # 2 was deleted, 9 is new
+    out = SY.keep_in_shards(stored, new)
+    assert [r["id"] for r in out["a"]] == ["1"] and [r["id"] for r in out["b"]] == ["3"] and [r["id"] for r in out["e"]] == ["4", "9"]
+
+
+def test_a_failed_run_records_where_it_stopped_without_any_data():
+    def build(rest, mode):
+        raise KeyError("123")
+    rest = FakeRest()
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    assert out["status"] == "failed" and out["error"].startswith("KeyError: '123' (at test_dashboard_sync.py:")
