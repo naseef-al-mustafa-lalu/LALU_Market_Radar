@@ -40,16 +40,27 @@ def choose_mode(rest, dashboard, override=None):
     return mode
 
 
+# Checks with no independent HubSpot figure to compare against (the event rule reads the form and source wording): they are listed in every report as not verified and do not block a publish.
+# Every other check must agree. Matched on the check's label.
+UNVERIFIED = ("Contacts whose first or latest touch was an Event", "Deals linked to an event")
+
+
+def is_unverified(check):
+    return any(str(check.get("name") or "").startswith(p) for p in UNVERIFIED)
+
+
 def gate(checks):
-    """(ok, total, agree). Every check must agree; a run with no checks never publishes."""
+    """(ok, total, agree). Every check must agree except the named unverified ones (they may differ, and are reported); a run with no checks never publishes."""
     total = len(checks)
     agree = sum(1 for c in checks if c.get("agree"))
-    return total > 0 and agree == total, total, agree
+    blocking = [c for c in checks if not c.get("agree") and not is_unverified(c)]
+    return total > 0 and not blocking, total, agree
 
 
-def disagreements(checks, limit=25):
-    """The differing checks as short lines: name, HubSpot value, dashboard value (numbers only)."""
-    return [f"{c.get('name')}: HubSpot {c.get('hubspot')} vs dashboard {c.get('dashboard')}" for c in checks if not c.get("agree")][:limit]
+def disagreements(checks, limit=25, tag=False):
+    """The differing checks as short lines: name, HubSpot value, dashboard value (numbers only). tag=True marks them as the unverified ones that did not block the publish."""
+    pre = "Not verified (no independent HubSpot figure), did not block: " if tag else ""
+    return [f"{pre}{c.get('name')}: HubSpot {c.get('hubspot')} vs dashboard {c.get('dashboard')}" for c in checks if not c.get("agree")][:limit]
 
 
 def start_run(rest, dashboard, mode, cut_from=None):
@@ -117,7 +128,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
             if ok:   # a failed build kept for inspection never moves the cut
                 rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
-        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + ([] if ok else disagreements(built["checks"])), run_id, timings)
+        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
         finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         post(text)

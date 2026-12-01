@@ -1,7 +1,7 @@
 name: Dashboard sync
 on:
-  # schedule:
-  #   - cron: '15 6 * * *'   # 06:15 UTC daily, switched on when the HubSpot pull and the dataset build are in (phase 2, increments 2 and 3); until then it only runs by hand
+  schedule:
+    - cron: '15 6 * * *'   # 06:15 UTC daily
   workflow_dispatch:
     inputs:
       mode:
@@ -36,6 +36,8 @@ jobs:
       - uses: actions/setup-python@v6
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements.txt
+      - name: Browser for the publish gate
+        run: pip install playwright && playwright install --with-deps chromium
       - name: Pull from HubSpot, build, check, publish (shadow copy unless DASHBOARD_SYNC_PUBLISH=1)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -45,5 +47,5 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
           DASHBOARD_SYNC_MODE: ${{ inputs.mode }}
-          DASHBOARD_SYNC_PUBLISH: ${{ vars.DASHBOARD_SYNC_PUBLISH || '0' }}
+          DASHBOARD_SYNC_PUBLISH: ${{ vars.DASHBOARD_SYNC_PUBLISH || '1' }}   # live; set the repository variable DASHBOARD_SYNC_PUBLISH to 0 to write only the shadow copy
         run: python -m src.dashboard_sync
