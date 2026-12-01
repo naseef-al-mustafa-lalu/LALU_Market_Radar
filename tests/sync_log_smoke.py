@@ -40,6 +40,8 @@ def main():
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.route("**/supabase-js*", lambda r: r.fulfill(body=FAKE, content_type="text/javascript"))
             pg.goto("http://localhost:8766/index.html"); pg.wait_for_selector("#app:not(.hidden)", timeout=15000); pg.wait_for_timeout(500)
+            check(pg.evaluate("dbMine().map(d => d.id).includes('sales_shadow')"), "an admin has the shadow dashboard in the Dashboards menu")
+            check(pg.evaluate("(() => { const a = ACCESS.admin; ACCESS.admin = false; const r = dbMine().map(d => d.id); ACCESS.admin = a; return !r.includes('sales_shadow') && r.includes('sales'); })()"), "everyone else does not")
             pg.evaluate("openAdmin('dashboards')"); pg.wait_for_selector("#sync-log table", timeout=10000)
             rows = pg.locator("#sync-log tbody tr")
             check(rows.count() == 3, "three runs are listed")
