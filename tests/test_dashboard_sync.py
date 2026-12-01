@@ -187,3 +187,17 @@ def test_months_and_the_financial_year_follow_the_date():
     assert SY.last_fy(date(2026, 12, 1)) == {"fy_from": "2025-10-01", "fy_to": "2026-10-01"}
     assert SY.last_fy(date(2026, 9, 30)) == {"fy_from": "2024-10-01", "fy_to": "2025-10-01"}
     assert SY.last_fy(date(2027, 10, 1)) == {"fy_from": "2026-10-01", "fy_to": "2027-10-01"}
+
+
+def test_a_new_month_gets_its_rows_before_anything_has_happened_in_it(tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "dashboard_sync"))
+    import sync as SY
+    assert SY.months_between("2026-10", "2027-01") == ["2026-10", "2026-11", "2026-12", "2027-01"]
+    for n in ("dc_linked", "dc_won", "dc_lost", "dc_dq"):
+        (tmp_path / (n + ".tsv")).write_text("Create Date [createdate]\t(Count) Contacts [count]\n2026-11-01\t3\n")
+    base = {"deal_cohort": {"months": [["2026-09", 1, 1, 1, 1], ["2026-10", 2, 2, 2, 2], ["2026-11", 9, 9, 9, 9]]}}
+    out = SY.build_deal_cohort(base, {"_dir": str(tmp_path), "month_from": "2026-10-01", "today": "2026-12-01"})["deal_cohort"]
+    assert [r[0] for r in out["months"]] == ["2026-09", "2026-10", "2026-11", "2026-12"]
+    assert out["months"][0] == ["2026-09", 1, 1, 1, 1] and out["months"][1] == ["2026-10", 0, 0, 0, 0] and out["months"][2] == ["2026-11", 3, 3, 3, 3] and out["months"][3] == ["2026-12", 0, 0, 0, 0]

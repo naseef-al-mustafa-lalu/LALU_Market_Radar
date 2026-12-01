@@ -18,6 +18,8 @@ class FakeHub:
             if p.get("after") == "2":
                 return {"results": recs[2:]}
             return {"results": recs[:2], "paging": {"next": {"after": "2"}}}
+        if path.endswith("/search") and not kw["json"]["filterGroups"]:   # HubSpot's own total
+            return {"results": [], "total": self.total if hasattr(self, "total") else len(self.records)}
         if path.endswith("/search"):
             f = {x["operator"]: x["value"] for x in kw["json"]["filterGroups"][0]["filters"]}
             self.windows = getattr(self, "windows", []) + [int(f["GTE"])]
@@ -28,8 +30,14 @@ class FakeHub:
 
 
 class FakeRest:
-    def __init__(self):
-        self.rows = []
+    def __init__(self, stored=()):
+        self.rows, self.stored, self.deleted = [], list(stored), []
+
+    def select_all(self, table, columns="*", order="id", params=None, page=1000):
+        return [{"id": i} for i in self.stored]
+
+    def delete_in(self, table, column, values, chunk=200, extra=None):
+        self.deleted += list(values)
 
     def upsert(self, table, rows, on_conflict, batch=500):
         assert table == "dashboard_sync_snapshot" and on_conflict == "dashboard,kind,id"
@@ -63,3 +71,21 @@ def test_a_daily_run_searches_from_the_last_cut_minus_an_hour_and_reads_associat
     assert hub.windows == [int((NOW - timedelta(hours=21)).timestamp() * 1000)]   # last cut (20 h ago) minus the one-hour overlap
     assert any("/associations/contacts/deals/batch/read" in p for m, p in hub.calls) and any("/associations/contacts/leads/batch/read" in p for m, p in hub.calls)
     assert rest.rows[0]["props"]["_assoc"]["deals"] == ["77"]
+
+
+def test_a_full_run_removes_what_hubspot_no_longer_has():
+    hub, rest = FakeHub([rec(1), rec(2), rec(3)]), FakeRest(stored=["1", "2", "3", "4", "5"])
+    out = dp.pull_snapshot(rest, "full", {"dashboard": "sales"}, 7, hub=hub, now=NOW, kinds=["deal"])
+    assert rest.deleted == ["4", "5"] and any("2 deal records no longer in HubSpot removed" in n for n in out["notes"])
+
+
+def test_a_daily_run_reads_a_kind_again_when_its_count_differs_from_hubspots():
+    hub, rest = FakeHub([rec(4, lastmodifieddate="1")]), FakeRest(stored=["1", "2", "3"])
+    hub.total = 1                                                  # HubSpot has 1 record; the snapshot holds 3
+    cut = (NOW - timedelta(hours=20)).isoformat()
+    out = dp.pull_snapshot(rest, "changes", {"dashboard": "sales", "last_cut": cut}, 8, hub=hub, now=NOW, kinds=["contact"])
+    assert rest.deleted == ["1", "2", "3"] and any("snapshot's count differed" in n for n in out["notes"])
+    hub2, rest2 = FakeHub([rec(4, lastmodifieddate="1")]), FakeRest(stored=["4"])
+    hub2.total = 1                                                 # same number: nothing is read again or removed
+    out2 = dp.pull_snapshot(rest2, "changes", {"dashboard": "sales", "last_cut": cut}, 9, hub=hub2, now=NOW, kinds=["contact"])
+    assert rest2.deleted == [] and out2["notes"] == []

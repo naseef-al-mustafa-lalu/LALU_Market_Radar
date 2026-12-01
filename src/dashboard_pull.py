@@ -140,33 +140,54 @@ def store(rest, dashboard, kind, records, run_id, now):
     return len(rows)
 
 
+def stored_ids(rest, dashboard, kind):
+    return [r["id"] for r in rest.select_all("dashboard_sync_snapshot", "id", order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)]
+
+
+def relist(rest, hub, dashboard, kind, run_id, now):
+    """Every record of the kind from HubSpot, stored with this run; what the snapshot holds that HubSpot no longer lists (deleted or merged there) is removed at once, so the build never sees it.
+    Returns (records stored, records removed)."""
+    seen, n, buf = set(), 0, []
+    for rec in list_all(hub, kind):
+        buf.append(rec)
+        seen.add(str(rec["id"]))
+        if len(buf) >= 1000:
+            n += store(rest, dashboard, kind, buf, run_id, now)
+            buf = []
+    n += store(rest, dashboard, kind, buf, run_id, now)
+    stale = [i for i in stored_ids(rest, dashboard, kind) if i not in seen]
+    if stale:
+        rest.delete_in("dashboard_sync_snapshot", "id", stale, extra={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"})
+    return n, len(stale)
+
+
 def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
-    """The `pull` of dashboard_sync.run: fill the snapshot. Returns {'records': {kind: count}, 'cut': when this pull began} so the next daily run starts from here (minus an hour)."""
+    """The `pull` of dashboard_sync.run: fill the snapshot. Returns {'records': {kind: count}, 'cut': when this pull began, 'notes': what was removed} so the next daily run starts from here (minus an hour).
+    A full run lists everything. A daily run reads what changed; then, because a search cannot show a deletion, each kind's stored count is compared with HubSpot's own total and a kind that differs is listed in full."""
     now = now or datetime.now(timezone.utc)
     dashboard = state.get("dashboard") or "sales_shadow"
     if hub is None:
         import os
         hub = Hub(os.environ["HUBSPOT_TOKEN"])
-    counts = {}
+    counts, notes = {}, []
     since = state.get("last_cut")
     lo = _ms(datetime.fromisoformat(since.replace("Z", "+00:00")) - timedelta(hours=1)) if (mode == "changes" and since) else None
     for kind in kinds or KINDS:
+        removed = 0
         if mode == "full" or lo is None:
-            n = 0
-            buf = []
-            for rec in list_all(hub, kind):
-                buf.append(rec)
-                if len(buf) >= 1000:
-                    n += store(rest, dashboard, kind, buf, run_id, now)
-                    buf = []
-            n += store(rest, dashboard, kind, buf, run_id, now)
+            n, removed = relist(rest, hub, dashboard, kind, run_id, now)
         else:
             recs = add_associations(hub, kind, search_window(hub, kind, lo, _ms(now) + 1))
             n = store(rest, dashboard, kind, recs, run_id, now)
+            if total(hub, kind) != len(stored_ids(rest, dashboard, kind)):   # HubSpot has a different number of records than the snapshot: something was deleted or merged there
+                n, removed = relist(rest, hub, dashboard, kind, run_id, now)
+                notes.append("%s: the snapshot's count differed from HubSpot's, so every %s was read again" % (kind, kind))
+        if removed:
+            notes.append("%d %s record%s no longer in HubSpot removed from the snapshot" % (removed, kind, "" if removed == 1 else "s"))
         counts[kind] = n
     if isinstance(getattr(hub, "calls", None), int):
         counts["api_calls"] = hub.calls   # HubSpot requests this pull made (shown in Latest syncs)
-    return {"records": counts, "cut": now.isoformat()}
+    return {"records": counts, "cut": now.isoformat(), "notes": notes}
 
 
 def snapshot(rest, dashboard, kind):

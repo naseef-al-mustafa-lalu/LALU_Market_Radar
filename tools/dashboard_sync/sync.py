@@ -186,11 +186,18 @@ def swap_periods(rows, new, lo, n=7):
     """rows = [[period, key, count]]; replace every period >= lo (compared on its first n characters) by `new` {period: {key: count}}"""
     keep = [x for x in rows if x[0][:n] < lo[:n]]
     return keep + [[p, k, c] for p, d in sorted(new.items()) if p[:n] >= lo[:n] for k, c in d.items()]
+def months_between(lo, hi):
+    """'YYYY-MM' from lo to hi inclusive."""
+    y, m = int(lo[:4]), int(lo[5:7]); out = []
+    while '%04d-%02d' % (y, m) <= hi:
+        out.append('%04d-%02d' % (y, m)); m += 1
+        if m > 12: y, m = y + 1, 1
+    return out
 def build_cohort(base, p):
     d = p['_dir']; f = lambda n: os.path.join(d, n); need = ['k_N', 'k_E', 'k_M', 'k_EM', 'k_Nd', 'k_Ed', 'k_Md', 'k_EMd']
     if not all(os.path.exists(f(n + '.tsv')) for n in need): return {}
     S = {n[2:]: monthly(f(n + '.tsv')) for n in need}; keys = ['N', 'E', 'M', 'EM', 'Nd', 'Ed', 'Md', 'EMd']
-    coh = json.loads(json.dumps(base['mkt_cohort'])); months = sorted(set(S['N']) | {m[0] for m in coh['months']})
+    coh = json.loads(json.dumps(base['mkt_cohort'])); months = sorted(set(S['N']) | {m[0] for m in coh['months']} | {p['today'][:7]})   # the current month always has a row, even before anyone has entered New in it
     coh['months'] = [[m] + [S[k].get(m, 0) for k in keys] for m in months]
     if os.path.exists(f('c_daily_new.tsv')) and os.path.exists(f('k_Nd_daily.tsv')):
         n, nd = series(f('c_daily_new.tsv')), series(f('k_Nd_daily.tsv')); old = {r[0]: r for r in coh['days']}
@@ -202,7 +209,9 @@ def build_deal_cohort(base, p):
     d = p['_dir']; f = lambda n: os.path.join(d, n)
     if not all(os.path.exists(f(n + '.tsv')) for n in ('dc_linked', 'dc_won', 'dc_lost', 'dc_dq')): return {}
     S = [monthly(f(n + '.tsv')) for n in ('dc_linked', 'dc_won', 'dc_lost', 'dc_dq')]; dc = json.loads(json.dumps(base['deal_cohort']))
-    lo = p['month_from'][:7]; dc['months'] = [[r[0]] + [S[i].get(r[0], 0) for i in range(4)] if r[0] >= lo else r for r in dc['months']]; dc['asof'] = p['today']; return {'deal_cohort': dc}
+    lo = p['month_from'][:7]; rows = {r[0]: r for r in dc['months']}
+    for m in months_between(lo, p['today'][:7]): rows[m] = [m] + [S[i].get(m, 0) for i in range(4)]   # every month from the window start to this one has a row
+    dc['months'] = [rows[k] for k in sorted(rows)]; dc['asof'] = p['today']; return {'deal_cohort': dc}
 def build_breakdowns(base, p):
     d = p['_dir']; f = lambda n: os.path.join(d, n); out = {}; have = os.path.exists
     for ds, new_src, eng_src, new_d, eng_d, km in (('mkt_chan', 'b_new_src', 'b_eng_src', 'b_new_src_d', 'b_eng_src_d', src_label), ('mkt_role', 'b_new_role', 'b_eng_role', 'b_new_role_d', 'b_eng_role_d', role_label)):
@@ -367,7 +376,7 @@ def run_build(today, base=None, d=None, only=None):
         strat = AL.parse_header_tsv(f('strat_pull.tsv')) if have(f('strat_pull.tsv')) else None
         enrich = json.load(open(f('lead_enrich.json'))) if have(f('lead_enrich.json')) else None
         dele = json.load(open(f('lead_deleted.json'))) if have(f('lead_deleted.json')) else None
-        res, rep = AL.apply_changed(L.load(f('leads_changed.json')), base, strat, enrich, deleted=dele); out.update(res); notes.append('leads: ' + json.dumps({k: (len(v) if isinstance(v, (list, dict, set, tuple)) else v) for k, v in rep.items() if v}, ensure_ascii=False))   # counts only: names and ids stay out of the log
+        res, rep = AL.apply_changed(L.load(f('leads_changed.json')), base, strat, enrich, months_opp=sorted({x['month'] for x in base['opp_src']} | {p['today'][:7]}), deleted=dele); out.update(res); notes.append('leads: ' + json.dumps({k: (len(v) if isinstance(v, (list, dict, set, tuple)) else v) for k, v in rep.items() if v}, ensure_ascii=False))   # counts only: names and ids stay out of the log
     else: notes.append('leads_changed.json not saved: leads not rebuilt')
     if have(f('c_mql_p1.json')) and have(f('c_mql_p2.json')):
         res = build_mql_contacts(L.load(f('c_mql_p1.json')) + L.load(f('c_mql_p2.json')), base); notes.append('MQL contacts: merged away %d, new %d' % (len(res.pop('_merged_away')), len(res.pop('_new_mql')))); out.update(res)

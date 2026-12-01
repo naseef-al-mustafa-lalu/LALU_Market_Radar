@@ -117,7 +117,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             datasets = built["datasets"]
             planned = len(datasets) + (0 if "sync_runs" in datasets else 1)
             add_run(datasets, {"started_at": now.isoformat(), "mode": mode, "status": "ok", "records": pulled.get("records"), "checks_agree": agree, "checks_total": total,
-                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, built.get("open") or [], run_id, timings)})
+                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, (pulled.get("notes") or []) + (built.get("open") or []), run_id, timings)})
         keep = (not ok) and (not on) and env.get("DASHBOARD_SYNC_KEEP_FAILED") == "1" and target != "sales"   # investigation only: a failed build is still written to the SHADOW dashboard so it can be inspected
         if ok or keep:
             t3 = time.monotonic()
@@ -128,7 +128,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
             if ok:   # a failed build kept for inspection never moves the cut
                 rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
-        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
+        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (pulled.get("notes") or []) + (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
         finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         try:
