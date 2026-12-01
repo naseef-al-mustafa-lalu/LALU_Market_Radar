@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import slack
 from .common import Rest, need_env
@@ -107,6 +107,8 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
     publishing, with the run as it will be recorded (start time, mode, what was pulled, checks, report). Returns the finished run's summary."""
     env = env if env is not None else os.environ
     now = now or datetime.now(timezone.utc)
+    began = time.monotonic()
+    ended = lambda: now + timedelta(seconds=time.monotonic() - began)   # the finish time is the clock when the run ends, never the time it started (the log showed every run as taking 0)
     # The full report goes to Slack and to dashboard_sync_runs (read in Atlas, behind sign-in). The repository is public, so its Actions log gets the title and the check count only.
     post = post or (lambda text: slack.post(text) if slack.configured() else print("\n".join(text.splitlines()[:2])))
     on = publish_enabled(env)
@@ -153,7 +155,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             if ok:   # a failed build kept for inspection never moves the cut
                 rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
         text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (pulled.get("notes") or []) + (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
-        finish_run(rest, run_id, status, now, records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
+        finish_run(rest, run_id, status, ended(), records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         try:
             post(text)
@@ -165,7 +167,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         fr = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
         msg = (f"{type(e).__name__}: {e}" + (f" (at {os.path.basename(fr.filename)}:{fr.lineno} in {fr.name})" if fr else ""))[:300]   # where it stopped: file, line, function; no data
         try:
-            finish_run(rest, run_id, "failed", now, error=msg)
+            finish_run(rest, run_id, "failed", ended(), error=msg)
         finally:
             try:
                 slack.alert(f"Dashboard sync failed ({target}, run #{run_id})", msg)
