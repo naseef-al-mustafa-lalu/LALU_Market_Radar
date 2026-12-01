@@ -19,7 +19,7 @@ window.supabase = { createClient: () => {
       if (k === 'single' || k === 'maybeSingle') return () => Promise.resolve({ data: null, error: null });
       return () => c; } }); return c; };
   return { auth: { getSession: async () => ({ data: { session: { user: { email: 'admin@example.com', last_sign_in_at: new Date().toISOString() } } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => { window.__signedOut = true; }, updateUser: async () => ({}) },
-    from: (t) => { (window.__tables = window.__tables || []).push(t); return chain(t); }, rpc: async (n, a) => ({ data: n === 'dashboard_sync_recent' ? (a.p_dashboard === 'sales' ? [] : RUNS) : n === 'my_access' ? ACCESS : [] }), functions: { invoke: async () => ({ data: {} }) },
+    from: (t) => { (window.__tables = window.__tables || []).push(t); return chain(t); }, rpc: async (n, a) => ({ data: n === 'dashboard_sync_recent' ? (a.p_dashboard === 'sales' ? RUNS : []) : n === 'my_access' ? ACCESS : [] }), functions: { invoke: async () => ({ data: {} }) },
     channel: () => ({ on() { return this; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return this; } }), removeChannel() {} };
 } };
 """ % (json.dumps(RUNS), json.dumps(ACCESS))
@@ -40,8 +40,7 @@ def main():
             pg.on("pageerror", lambda e: errs.append(str(e)))
             pg.route("**/supabase-js*", lambda r: r.fulfill(body=FAKE, content_type="text/javascript"))
             pg.goto("http://localhost:8766/index.html"); pg.wait_for_selector("#app:not(.hidden)", timeout=15000); pg.wait_for_timeout(500)
-            check(pg.evaluate("dbMine().map(d => d.id).includes('sales_shadow')"), "an admin has the shadow dashboard in the Dashboards menu")
-            check(pg.evaluate("(() => { const a = ACCESS.admin; ACCESS.admin = false; const r = dbMine().map(d => d.id); ACCESS.admin = a; return !r.includes('sales_shadow') && r.includes('sales'); })()"), "everyone else does not")
+            check(not pg.evaluate("dbMine().map(d => d.id).includes('sales_shadow')"), "there is no shadow dashboard in the Dashboards menu")
             pg.evaluate("openAdmin('dashboards')"); pg.wait_for_selector("#sync-log table", timeout=10000)
             rows = pg.locator("#sync-log tbody tr")
             check(rows.count() == 3, "three runs are listed")
@@ -49,7 +48,7 @@ def main():
             check("Published" in txt and "Checks failed, not published" in txt and "Failed" in txt, "each result is named")
             check("5m 47s" in txt and "93 of 93" in txt and "91 of 93" in txt, "time and checks are shown")
             check("48,324" in txt, "records read adds the pulled counts and leaves out the API calls")
-            check("Shadow" in txt and "Live" not in txt, "runs are labelled Live or Shadow")
+            check("Shadow" not in txt and "Live" not in txt, "no Live or Shadow labels: one dashboard, one log")
             pg.locator("#sync-log summary").nth(1).click()
             check("HubSpot 177 vs dashboard 170" in pg.inner_text("#sync-log") and pg.locator("#sync-log b").count() == 0, "the report opens and is shown as text, never as markup")
             check(not pg.evaluate("document.documentElement.scrollWidth > innerWidth"), "no sideways scroll on the page")

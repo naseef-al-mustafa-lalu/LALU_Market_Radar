@@ -9,6 +9,7 @@ SALES = "default"
 LEAD_PIPE = "lead-pipeline-id"
 STRAT_PIPE = "3996662008"
 LEAD_STAGE_QUAL = "hs_v2_date_entered_qualified_stage_id_233247981"
+CHECK_MONTH = "2026-11"   # the month the dashboard's "this month" checks are written for (the page reads 2026-11); the controls must count the same month whatever day the sync runs
 UNQUAL = "unqualified-stage-id"
 
 
@@ -175,7 +176,7 @@ def write_controls(hub, p, outdir, labels):
         for sid, label in stage_ids(hub, pipe):
             rows.append("%s\t%d" % (named(stages, sid), search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_pipeline_stage", "EQ", sid)]])))
         put(name, H[hdr], rows)
-    count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("hs_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", p["month_start"] + "T00:00:00Z")]]))
+    count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("hs_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", CHECK_MONTH + "-01T00:00:00Z"), f(LEAD_STAGE_QUAL, "LT", month_range(CHECK_MONTH)[1])]]))
     # companies by Commercial Model and lifecycle stage (the PuM rule is applied in sync.py)
     comp = search_rows(hub, "companies", [[f("current_subscription", "HAS_PROPERTY")]], ["current_subscription", "lifecyclestage", "patient_list_size"])
     cm = {}
@@ -241,9 +242,9 @@ def live_controls(hub, p, today, labels):
     """Controls for the checks the pull files do not cover, each asked of HubSpot directly: leads created this month by pipeline, the contact cohort funnel (September to November), the drop-off segment and the
     five-stage totals. Months are the ones the checks are written for (Sep, Oct, Nov 2026); a month boundary is UTC midnight."""
     c = {}
-    lo, hi = month_range(p["month_start"][:7])
+    lo, hi = month_range(CHECK_MONTH)
     for key, pipe in (("leads_new_m", LEAD_PIPE), ("leads_new_r", "1654501563"), ("leads_new_s", STRAT_PIPE)):
-        c[key] = search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_createdate", "GTE", lo)]])
+        c[key] = search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_createdate", "GTE", lo), f("hs_createdate", "LT", hi)]])
     mql = f("hs_v2_date_entered_marketingqualifiedlead", "HAS_PROPERTY")
     for name, ym in (("sep", "2026-09"), ("oct", "2026-10"), ("nov", "2026-11")):
         a, b = month_range(ym)

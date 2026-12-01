@@ -113,13 +113,9 @@ const SOURCES = {
     ["Practice links (ODS)", "Services matched to practices by ODS code", null],
   ],
 };
-/* Sync log: the automatic dashboard sync's recent runs (what it pulled, how long it took, the checks, the report). Live runs and shadow runs are both listed. */
+/* Sync log: the automatic dashboard sync's recent runs (what it pulled, how long it took, the checks, the report). */
 async function syncRuns() {
-  const out = [];
-  for (const d of ["sales", "sales_shadow"]) {
-    try { const { data } = await db.rpc("dashboard_sync_recent", { p_dashboard: d, p_limit: 30 }); (Array.isArray(data) ? data : []).forEach((r) => out.push({ ...r, dashboard: d })); } catch (e) { /* no history yet */ }
-  }
-  return out.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at))).slice(0, 40);
+  try { const { data } = await db.rpc("dashboard_sync_recent", { p_dashboard: "sales", p_limit: 40 }); return Array.isArray(data) ? data : []; } catch (e) { return []; }   // no history yet
 }
 const SYNC_STATUS = { ok: ["Published", "bg-green-100 text-green-800"], checks_failed: ["Checks failed, not published", "bg-amber-100 text-amber-800"], failed: ["Failed", "bg-red-100 text-red-800"], running: ["Running", "bg-blue-100 text-blue-800"] };
 function syncLogHtml(rows) {
@@ -127,9 +123,9 @@ function syncLogHtml(rows) {
   const when = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const took = (r) => { if (!r.finished_at) return "–"; const s = Math.max(0, Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000)); return Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
   const read = (r) => { const v = Object.entries(r.records || {}).filter(([k, n]) => k !== "api_calls" && typeof n === "number").reduce((a, [, n]) => a + n, 0); return v ? v.toLocaleString("en-GB") : "–"; };
-  return '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Started (UK)</th><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Run</th><th class="text-left px-4 py-2">Result</th><th class="text-right px-4 py-2">Time</th><th class="text-right px-4 py-2">Records read</th><th class="text-right px-4 py-2">Checks agree</th><th class="text-left px-4 py-2">Report</th></tr></thead><tbody>'
+  return '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Started (UK)</th><th class="text-left px-4 py-2">Run</th><th class="text-left px-4 py-2">Result</th><th class="text-right px-4 py-2">Time</th><th class="text-right px-4 py-2">Records read</th><th class="text-right px-4 py-2">Checks agree</th><th class="text-left px-4 py-2">Report</th></tr></thead><tbody>'
     + rows.map((r) => { const st = SYNC_STATUS[r.status] || [r.status, "bg-slate-100 text-slate-700"], detail = r.error ? "Error: " + r.error : (r.report || "");
-      return '<tr class="border-t border-slate-100 align-top"><td class="px-4 py-2.5 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="px-4 py-2.5">' + (r.dashboard === "sales" ? "Live" : "Shadow") + '</td><td class="px-4 py-2.5">' + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="px-4 py-2.5"><span class="rounded-full px-2 py-0.5 text-xs font-semibold ' + st[1] + '">' + aesc(st[0]) + '</span></td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + took(r) + '</td><td class="px-4 py-2.5 text-right">' + read(r) + '</td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + (r.checks_total ? r.checks_agree + " of " + r.checks_total : "–") + '</td><td class="px-4 py-2.5">' + (detail ? '<details><summary class="cursor-pointer text-slate-600 underline">Show</summary><pre class="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-600">' + aesc(detail) + "</pre></details>" : "–") + "</td></tr>"; }).join("") + "</tbody></table>";
+      return '<tr class="border-t border-slate-100 align-top"><td class="px-4 py-2.5 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="px-4 py-2.5">' + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="px-4 py-2.5"><span class="rounded-full px-2 py-0.5 text-xs font-semibold ' + st[1] + '">' + aesc(st[0]) + '</span></td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + took(r) + '</td><td class="px-4 py-2.5 text-right">' + read(r) + '</td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + (r.checks_total ? r.checks_agree + " of " + r.checks_total : "–") + '</td><td class="px-4 py-2.5">' + (detail ? '<details><summary class="cursor-pointer text-slate-600 underline">Show</summary><pre class="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-600">' + aesc(detail) + "</pre></details>" : "–") + "</td></tr>"; }).join("") + "</tbody></table>";
 }
 async function dashStatus() { try { const { data } = await db.rpc("dashboard_status"); return Array.isArray(data) ? data : []; } catch (e) { return []; } }
 async function renderOtherScope(cur) {
