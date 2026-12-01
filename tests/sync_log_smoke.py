@@ -9,7 +9,7 @@ RUNS = [
     {"id": 2, "mode": "changes", "status": "checks_failed", "started_at": "2026-11-30T20:35:12Z", "finished_at": "2026-11-30T20:41:00Z", "records": {"contact": 12}, "checks_total": 93, "checks_agree": 91, "report": "Checks: 91 of 93 agree\n- <b>x</b> HubSpot 177 vs dashboard 170", "error": None},
     {"id": 1, "mode": "full", "status": "failed", "started_at": "2026-11-30T19:31:42Z", "finished_at": "2026-11-30T19:36:41Z", "records": None, "checks_total": None, "checks_agree": None, "report": None, "error": "the build stopped"},
 ]
-ACCESS = {"email": "naseef.al-mustafa@lalu.co.uk", "role": "super_admin", "admin": True, "super": True, "access": [{"business": "care", "business_name": "Lalu Care", "team": "commercial", "team_name": "Commercial", "role": "admin"}, {"business": "care", "business_name": "Lalu Care", "team": "cs", "team_name": "Customer Success", "role": "admin"}]}
+ACCESS = {"email": "admin@example.com", "role": "super_admin", "admin": True, "super": True, "access": [{"business": "care", "business_name": "Lalu Care", "team": "commercial", "team_name": "Commercial", "role": "admin"}, {"business": "care", "business_name": "Lalu Care", "team": "cs", "team_name": "Customer Success", "role": "admin"}]}
 FAKE = """
 window.supabase = { createClient: () => {
   const DS = {}, tables = {}, RUNS = %s, ACCESS = %s;
@@ -18,7 +18,7 @@ window.supabase = { createClient: () => {
       if (k === 'eq' && t === 'dashboard_datasets') return () => { rows = Object.entries(DS).map(([name, payload]) => ({ name, payload, updated_at: '2026-11-27T09:45:00Z' })); return c; };
       if (k === 'single' || k === 'maybeSingle') return () => Promise.resolve({ data: null, error: null });
       return () => c; } }); return c; };
-  return { auth: { getSession: async () => ({ data: { session: { user: { email: 'naseef.al-mustafa@lalu.co.uk', last_sign_in_at: new Date().toISOString() } } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => { window.__signedOut = true; }, updateUser: async () => ({}) },
+  return { auth: { getSession: async () => ({ data: { session: { user: { email: 'admin@example.com', last_sign_in_at: new Date().toISOString() } } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => { window.__signedOut = true; }, updateUser: async () => ({}) },
     from: (t) => { (window.__tables = window.__tables || []).push(t); return chain(t); }, rpc: async (n, a) => ({ data: n === 'dashboard_sync_recent' ? (a.p_dashboard === 'sales' ? [] : RUNS) : n === 'my_access' ? ACCESS : [] }), functions: { invoke: async () => ({ data: {} }) },
     channel: () => ({ on() { return this; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return this; } }), removeChannel() {} };
 } };

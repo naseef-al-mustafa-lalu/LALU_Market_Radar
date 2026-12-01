@@ -42,7 +42,7 @@ def test_svc_churn_takes_services_with_a_deal_keeps_old_names_and_derives_new_on
     out = SB.svc_churn(snap())
     assert out == [{"id": "30", "name": "Alpha Surgery", "created": "2026-05-01", "churned": "2026-10-31", "deal": "20", "company": "100"}]
     assert SB.svc_churn(snap(), None, [{"id": "30", "name": "Alpha (curated)"}])[0]["name"] == "Alpha (curated)"
-    assert SB.service_name("Shay Lane Medical Centre - Dr Patel-\neMR-\nGP eMR - Subscripton", "x") == "Shay Lane Medical Centre - Dr Patel"
+    assert SB.service_name("Example Lane Medical Centre - Dr Sample-\neMR-\nGP eMR - Subscripton", "x") == "Example Lane Medical Centre - Dr Sample"
 
 
 def test_sql_src_counts_mql_leads_by_the_month_they_reached_discovery_call_scheduled():
