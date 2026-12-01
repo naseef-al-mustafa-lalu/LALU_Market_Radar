@@ -1,7 +1,7 @@
 name: Dashboard sync
 on:
   schedule:
-    - cron: '15 6 * * *'   # 06:15 UTC daily
+    - cron: '15 * * * *'   # hourly check; the days and hours to run are set in Atlas › Admin › Dashboards and syncs
   workflow_dispatch:
     inputs:
       mode:
@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       runner: ${{ steps.r.outputs.runner }}
+      due: ${{ steps.d.outputs.due }}
     steps:
       - id: r
         env:
@@ -26,9 +27,17 @@ jobs:
           r=$(curl -fsS -m 15 -X POST "$SUPABASE_URL/rest/v1/rpc/job_runner" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' | tr -d '"' || true)
           [ "$r" = n8n ] || r=github   # unreadable means GitHub, so a job never runs twice
           echo "runner=$r" >> "$GITHUB_OUTPUT"; echo "Scheduled jobs run on: $r"
+      - id: d   # the schedule chosen in Atlas (days and hours, UK time); a manual run ignores it
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          d=$(curl -fsS -m 15 -X POST "$SUPABASE_URL/rest/v1/rpc/dashboard_sync_due" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' | tr -d '"' || true)
+          [ "$d" = true ] || d=false   # unreadable means not due; the next hour tries again
+          echo "due=$d" >> "$GITHUB_OUTPUT"; echo "Sync due now: $d"
   sync:
     needs: where
-    if: ${{ github.event_name != 'schedule' || needs.where.outputs.runner != 'n8n' }}   # Run workflow by hand always works
+    if: ${{ github.event_name != 'schedule' || (needs.where.outputs.runner != 'n8n' && needs.where.outputs.due == 'true') }}   # Run workflow by hand always works
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

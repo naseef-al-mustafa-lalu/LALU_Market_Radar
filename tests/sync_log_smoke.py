@@ -19,7 +19,7 @@ window.supabase = { createClient: () => {
       if (k === 'single' || k === 'maybeSingle') return () => Promise.resolve({ data: null, error: null });
       return () => c; } }); return c; };
   return { auth: { getSession: async () => ({ data: { session: { user: { email: 'admin@example.com', last_sign_in_at: new Date().toISOString() } } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => { window.__signedOut = true; }, updateUser: async () => ({}) },
-    from: (t) => { (window.__tables = window.__tables || []).push(t); return chain(t); }, rpc: async (n, a) => ({ data: n === 'dashboard_sync_recent' ? (a.p_dashboard === 'sales' ? RUNS : []) : n === 'my_access' ? ACCESS : [] }), functions: { invoke: async () => ({ data: {} }) },
+    from: (t) => { (window.__tables = window.__tables || []).push(t); return chain(t); }, rpc: async (n, a) => { const r = { data: n === 'dashboard_sync_recent' ? (a.p_dashboard === 'sales' ? RUNS : []) : n === 'my_access' ? ACCESS : n === 'dashboard_sync_schedule' ? { enabled: true, days: [1, 3, 5], hours: [7, 13], can_change: true } : [] }; if (n === 'set_dashboard_sync_schedule') window.__saved = a; return r; }, functions: { invoke: async () => ({ data: {} }) },
     channel: () => ({ on() { return this; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return this; } }), removeChannel() {} };
 } };
 """ % (json.dumps(RUNS), json.dumps(ACCESS))
@@ -51,6 +51,11 @@ def main():
             check("Shadow" not in txt and "Live" not in txt, "no Live or Shadow labels: one dashboard, one log")
             pg.locator("#sync-log summary").nth(1).click()
             check("HubSpot 177 vs dashboard 170" in pg.inner_text("#sync-log") and pg.locator("#sync-log b").count() == 0, "the report opens and is shown as text, never as markup")
+            check(pg.locator(".ss-day:checked").count() == 3 and pg.locator(".ss-hour:checked").count() == 2 and pg.locator("#ss-on").is_checked(), "the schedule shows the saved days and times")
+            check("Next run:" in pg.inner_text("#ss-msg"), "the next run time is shown")
+            pg.locator(".ss-day[value='2']").check(); pg.locator(".ss-hour[value='7']").uncheck(); pg.click("#ss-save"); pg.wait_for_timeout(500)
+            sv = pg.evaluate("window.__saved")
+            check(sv == {"p_enabled": True, "p_days": [1, 2, 3, 5], "p_hours": [13]}, "saving sends the chosen days and times: %s" % sv)
             check(not pg.evaluate("document.documentElement.scrollWidth > innerWidth"), "no sideways scroll on the page")
             check(not errs, "no page errors" + ("" if not errs else ": " + " | ".join(errs[:3])))
             b.close()

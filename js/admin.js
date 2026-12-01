@@ -127,6 +127,38 @@ function syncLogHtml(rows) {
     + rows.map((r) => { const st = SYNC_STATUS[r.status] || [r.status, "bg-slate-100 text-slate-700"], detail = r.error ? "Error: " + r.error : (r.report || "");
       return '<tr class="border-t border-slate-100 align-top"><td class="px-4 py-2.5 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="px-4 py-2.5">' + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="px-4 py-2.5"><span class="rounded-full px-2 py-0.5 text-xs font-semibold ' + st[1] + '">' + aesc(st[0]) + '</span></td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + took(r) + '</td><td class="px-4 py-2.5 text-right">' + read(r) + '</td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + (r.checks_total ? r.checks_agree + " of " + r.checks_total : "–") + '</td><td class="px-4 py-2.5">' + (detail ? '<details><summary class="cursor-pointer text-slate-600 underline">Show</summary><pre class="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-600">' + aesc(detail) + "</pre></details>" : "–") + "</td></tr>"; }).join("") + "</tbody></table>";
 }
+/* Sync schedule: the days and hours (UK time) the automatic sync runs; GitHub checks hourly and asks the database whether it is due. */
+const SYNC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+async function syncSchedule() { try { const { data } = await db.rpc("dashboard_sync_schedule"); return data && typeof data === "object" ? data : null; } catch (e) { return null; } }
+function syncNext(sc) {   // the next hour (UK time) the schedule will run, looking a week ahead
+  if (!sc || !sc.enabled) return "";
+  const ukParts = (d) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value])); return { day: SYNC_DAYS.indexOf(p.weekday) + 1, hour: Number(p.hour) }; };
+  const t0 = new Date(); t0.setMinutes(15, 0, 0);
+  for (let i = 0; i <= 24 * 8; i++) { const t = new Date(t0.getTime() + i * 3600000); if (t <= new Date()) continue; const u = ukParts(t); if ((sc.days || []).includes(u.day) && (sc.hours || []).includes(u.hour)) return t.toLocaleString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+  return "";
+}
+function syncScheduleHtml(sc) {
+  if (!sc) return '<p class="p-4 text-sm text-slate-500">The schedule could not be read.</p>';
+  const can = !!sc.can_change, dis = can ? "" : " disabled", box = (cls, v, label, on) => '<label class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm"><input type="checkbox" class="' + cls + '" value="' + v + '"' + (on ? " checked" : "") + dis + ">" + label + "</label>";
+  const hrs = []; for (let h = 0; h < 24; h++) hrs.push(box("ss-hour", h, String(h).padStart(2, "0") + ":00", (sc.hours || []).includes(h)));
+  return '<div class="p-4 space-y-4"><label class="inline-flex items-center gap-2 text-sm font-semibold"><input type="checkbox" id="ss-on"' + (sc.enabled ? " checked" : "") + dis + '> Run the sync automatically</label>'
+    + '<div><p class="text-sm font-semibold mb-1.5">Days</p><div class="flex flex-wrap gap-2">' + SYNC_DAYS.map((d, i) => box("ss-day", i + 1, d, (sc.days || []).includes(i + 1))).join("") + "</div></div>"
+    + '<div><p class="text-sm font-semibold mb-1.5">Times (UK time, on the hour)</p><div class="flex flex-wrap gap-2">' + hrs.join("") + "</div></div>"
+    + '<div class="flex flex-wrap items-center gap-3">' + (can ? '<button id="ss-save" type="button" class="rounded-lg bg-lalu-navy px-3.5 py-2 text-sm font-semibold text-white">Save schedule</button>' : '<span class="text-sm text-slate-500">Only an admin can change the schedule.</span>') + '<span id="ss-msg" class="text-sm text-slate-600">' + (syncNext(sc) ? "Next run: " + aesc(syncNext(sc)) : (sc.enabled ? "" : "Automatic runs are off.")) + "</span></div>"
+    + '<p class="text-xs text-slate-500">The sync starts within about 15 minutes after the chosen hour. A run never repeats within the same hour, and “Run workflow” in GitHub still starts one by hand at any time.</p></div>';
+}
+function syncScheduleWire(sc) {
+  const b = document.getElementById("ss-save"); if (!b) return;
+  b.onclick = async () => {
+    const m = document.getElementById("ss-msg"), on = document.getElementById("ss-on").checked, pick = (c) => [...document.querySelectorAll("." + c + ":checked")].map((x) => Number(x.value));
+    const days = pick("ss-day"), hours = pick("ss-hour");
+    if (on && (!days.length || !hours.length)) { m.textContent = "Choose at least one day and one time"; m.className = "text-sm text-red-700"; return; }
+    m.textContent = "Saving…"; m.className = "text-sm text-slate-600";
+    const r = await db.rpc("set_dashboard_sync_schedule", { p_enabled: on, p_days: days, p_hours: hours });
+    if (r && r.error) { m.textContent = "Not saved: " + (r.error.message || r.error); m.className = "text-sm text-red-700"; return; }
+    const n = await syncSchedule(); m.className = "text-sm text-emerald-700"; m.textContent = "Saved. " + (syncNext(n) ? "Next run: " + syncNext(n) : "Automatic runs are off.");
+  };
+}
 async function dashStatus() { try { const { data } = await db.rpc("dashboard_status"); return Array.isArray(data) ? data : []; } catch (e) { return []; } }
 async function renderOtherScope(cur) {
   const box = document.getElementById("data-other"), rows = SOURCES[scopeKey(cur)];
@@ -192,7 +224,9 @@ async function renderAdmin() {
   } else if (adminSec === "dashboards") {
     const st = await dashStatus(), mine = DASHBOARDS.filter((d) => ACCESS.admin || ACCESS.access.some((a) => a.role === "lead" && a.business === d.biz && a.team === d.team));
     body.innerHTML = card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + "</td></tr>"; }).join("") + "</tbody></table>")
+      + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync schedule</h2><p class="text-sm text-slate-500">When the automatic dashboard sync runs.</p>', '<div id="sync-schedule"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>"
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync log</h2><p class="text-sm text-slate-500">The automatic dashboard sync: what each run pulled from HubSpot, how long it took, how many of the checks against HubSpot’s own totals agreed, and its report. A run is published only when every check agrees.</p>', '<div id="sync-log" class="overflow-x-auto"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>";
+    syncSchedule().then((sc) => { const el = document.getElementById("sync-schedule"); if (el) { el.innerHTML = syncScheduleHtml(sc); syncScheduleWire(sc); } });
     syncRuns().then((rows) => { const el = document.getElementById("sync-log"); if (el) el.innerHTML = syncLogHtml(rows); });
   } else {
     body.innerHTML = card('<h2 class="text-lg font-bold">Audit log</h2>', '<div class="p-8 text-center"><p class="font-semibold">Changes will be listed here</p><p class="mt-1 text-sm text-slate-500">Who changed users, data uploads and settings, and when.</p></div>');
