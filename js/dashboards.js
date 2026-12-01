@@ -3,6 +3,7 @@
    To add a dashboard: build its page into dashboards/<id>/, publish its datasets with dashboard = '<id>', then add it to DASHBOARDS. */
 const DASHBOARDS = [
   { id: "sales", biz: "care", team: "commercial", title: "Sales performance", blurb: "Origination, marketing, pipeline, targets and forecast from HubSpot", src: "dashboards/sales/index.html" },
+  { id: "sales_shadow", biz: "care", team: "commercial", admin: true, title: "Sales performance (shadow)", blurb: "What the automatic sync builds, checked against HubSpot before it goes live (admins only)", src: "dashboards/sales/index.html?d=sales_shadow" },
   { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and practice profiles from the ops HubSpot portal", src: "dashboards/cs/index.html" },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
@@ -51,7 +52,7 @@ function csStrip() {   // a practice profile on All practices: Atlas's second ro
     s.onchange = () => post({ type: "sample-set", value: s.value }); w.appendChild(s); strip.appendChild(w);
   }
 }
-const dbMine = () => DASHBOARDS.filter(d => typeof WS === "undefined" || (d.biz === WS.biz && d.team === WS.team));
+const dbMine = () => DASHBOARDS.filter(d => (!d.admin || (typeof ACCESS !== "undefined" && ACCESS && ACCESS.admin)) && (typeof WS === "undefined" || (d.biz === WS.biz && d.team === WS.team)));   // admin: true entries (the shadow dashboard) are for admins only
 let dbCurrent = "sales", dbParams = {}, dbUpdated = {}, dbViews = {};
 const dbFrames = {};
 function dbDef(id) { const m = dbMine(); return m.find(d => d.id === id) || m[0] || null; }

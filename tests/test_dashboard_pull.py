@@ -1,0 +1,65 @@
+"""Offline tests of the HubSpot -> snapshot ingestion (fake HubSpot, fake Supabase)."""
+from datetime import datetime, timedelta, timezone
+
+from src import dashboard_pull as dp
+
+NOW = datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc)
+
+
+class FakeHub:
+    def __init__(self, records, per_window=None):
+        self.records, self.calls, self.per_window = records, [], per_window or {}
+
+    def call(self, method, path, **kw):
+        self.calls.append((method, path))
+        if method == "GET":   # list API: two pages
+            p = kw["params"]
+            recs = self.records
+            if p.get("after") == "2":
+                return {"results": recs[2:]}
+            return {"results": recs[:2], "paging": {"next": {"after": "2"}}}
+        if path.endswith("/search"):
+            f = {x["operator"]: x["value"] for x in kw["json"]["filterGroups"][0]["filters"]}
+            self.windows = getattr(self, "windows", []) + [int(f["GTE"])]
+            return {"results": self.records, "total": len(self.records)}
+        if "/associations/" in path:
+            return {"results": [{"from": {"id": r["id"]}, "to": [{"toObjectId": 77}]} for r in self.records]}
+        raise AssertionError(path)
+
+
+class FakeRest:
+    def __init__(self):
+        self.rows = []
+
+    def upsert(self, table, rows, on_conflict, batch=500):
+        assert table == "dashboard_sync_snapshot" and on_conflict == "dashboard,kind,id"
+        self.rows += rows
+
+
+def rec(i, **props):
+    return {"id": str(i), "properties": {"hs_object_id": str(i), **props}, "associations": {"deals": {"results": [{"id": "9"}]}}}
+
+
+def test_a_stored_record_keeps_values_drops_blanks_and_reduces_the_email_to_a_flag():
+    rid, props = dp.keep("contact", rec(5, email="a@b.nhs.net", firstname="", lifecyclestage="lead"))
+    assert rid == "5" and props == {"lifecyclestage": "lead", "em": 1, "_assoc": {"deals": ["9"]}}
+    assert dp.keep("contact", rec(6, lifecyclestage="lead"))[1]["em"] == 0
+    assert "hs_object_id" not in props and not any("@" in str(v) for v in props.values())
+
+
+def test_a_full_run_lists_every_page_and_stores_each_record_with_the_run():
+    hub, rest = FakeHub([rec(1), rec(2), rec(3)]), FakeRest()
+    out = dp.pull_snapshot(rest, "full", {"dashboard": "sales_shadow"}, 7, hub=hub, now=NOW, kinds=["deal"])
+    assert out["records"] == {"deal": 3} and out["cut"] == NOW.isoformat()
+    assert [r["id"] for r in rest.rows] == ["1", "2", "3"] and {r["seen_run"] for r in rest.rows} == {7} and {r["dashboard"] for r in rest.rows} == {"sales_shadow"}
+    assert sum(1 for m, p in hub.calls if m == "GET") == 2
+
+
+def test_a_daily_run_searches_from_the_last_cut_minus_an_hour_and_reads_associations():
+    hub, rest = FakeHub([rec(4, lastmodifieddate="1")]), FakeRest()
+    cut = (NOW - timedelta(hours=20)).isoformat()
+    out = dp.pull_snapshot(rest, "changes", {"dashboard": "sales", "last_cut": cut}, 8, hub=hub, now=NOW, kinds=["contact"])
+    assert out["records"] == {"contact": 1}
+    assert hub.windows == [int((NOW - timedelta(hours=21)).timestamp() * 1000)]   # last cut (20 h ago) minus the one-hour overlap
+    assert any("/associations/contacts/deals/batch/read" in p for m, p in hub.calls) and any("/associations/contacts/leads/batch/read" in p for m, p in hub.calls)
+    assert rest.rows[0]["props"]["_assoc"]["deals"] == ["77"]

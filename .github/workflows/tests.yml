@@ -42,4 +42,5 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install playwright && playwright install --with-deps chromium
       - run: python tests/dashboard_smoke.py
+      - run: python tests/sync_log_smoke.py
         env: { SHOT_DIR: '${{ runner.temp }}' }

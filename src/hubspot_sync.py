@@ -31,9 +31,11 @@ class Hub:
         self.s = requests.Session()
         self.s.headers.update({"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
         self.sleep = sleep
+        self.calls = 0   # HubSpot requests made (retries included): the dashboard sync reports it
 
     def call(self, method, path, **kw):
         for attempt in range(6):
+            self.calls += 1
             r = self.s.request(method, BASE + path, timeout=60, **kw)
             if r.status_code in (429, 500, 502, 503, 504) and attempt < 5:
                 self.sleep(float(r.headers.get("Retry-After") or 2 * (attempt + 1)))
