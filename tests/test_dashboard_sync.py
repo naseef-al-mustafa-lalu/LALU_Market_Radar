@@ -88,7 +88,7 @@ def test_a_good_run_publishes_moves_the_cut_and_records_the_report():
     assert out["status"] == "ok" and out["written"] == 2 and written == [(["deals_won", "leads"], "sales_shadow")]
     assert rest.states[0]["last_cut"] == "2026-12-01T06:15:00+00:00"
     run = rest.runs[1]
-    assert run["status"] == "ok" and run["checks_total"] == 93 and run["report"] == posted[0] and run["finished_at"] == NOW.isoformat() and run["records"] == {"contacts": 12}
+    assert run["status"] == "ok" and run["checks_total"] == 93 and run["report"] == posted[0] and datetime.fromisoformat(run["finished_at"]) >= NOW and run["records"] == {"contacts": 12}   # finished at or after the start
     assert ("dashboard_sync_prune", {"p_dashboard": "sales_shadow", "p_run": 1}) not in rest.rpcs   # only a full run prunes
 
 
@@ -246,3 +246,22 @@ def test_a_failed_gate_is_settled_by_reading_what_changed_and_building_again():
     seen.clear()
     out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build_bad, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
     assert out["status"] == "checks_failed" and calls2["build"] == 3 and not seen and "still did not agree" in rest.runs[1]["report"]
+
+
+def test_a_run_records_how_long_it_took(monkeypatch):
+    import src.dashboard_sync as m
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock["t"])
+
+    def pull(rest, mode, state, run_id):
+        clock["t"] += 240          # the pull took four minutes
+        return {"records": {}, "cut": "c"}
+
+    def build(rest, mode):
+        clock["t"] += 80
+        return {"datasets": {"a": 1}, "checks": [{"agree": True}], "open": []}
+    rest = FakeRest()
+    start = datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc)
+    ds.run(rest, pull, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, now=start, post=lambda t: None)
+    r = rest.runs[1]
+    assert (datetime.fromisoformat(r["finished_at"]) - start).total_seconds() == 320
