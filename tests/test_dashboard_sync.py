@@ -220,3 +220,29 @@ def test_a_failed_run_records_where_it_stopped_without_any_data():
     rest = FakeRest()
     out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
     assert out["status"] == "failed" and out["error"].startswith("KeyError: '123' (at test_dashboard_sync.py:")
+
+
+def test_a_failed_gate_is_settled_by_reading_what_changed_and_building_again():
+    calls = {"pull": [], "build": 0}
+
+    def pull(rest, mode, state, run_id):
+        calls["pull"].append((mode, state.get("last_cut")))
+        return {"records": {"contact": 5, "api_calls": 3}, "cut": "cut%d" % len(calls["pull"])}
+
+    def build(rest, mode):
+        calls["build"] += 1
+        return {"datasets": {"a": 1}, "checks": [{"agree": calls["build"] >= 2, "name": "Deliverable contacts"}], "open": []}
+    seen = {}
+    out = ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    assert out["status"] == "ok" and seen["d"] == {"a": 1}
+    assert len(calls["pull"]) == 2 and calls["pull"][1] == ("changes", "cut1")   # the second read is a changes read that starts from the first pull's cut
+    # a check that never agrees is retried twice and then still blocks the publish
+    calls2 = {"build": 0}
+
+    def build_bad(rest, mode):
+        calls2["build"] += 1
+        return {"datasets": {"a": 1}, "checks": [{"agree": False, "name": "Closed-won deals"}], "open": []}
+    rest = FakeRest()
+    seen.clear()
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build_bad, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    assert out["status"] == "checks_failed" and calls2["build"] == 3 and not seen and "still did not agree" in rest.runs[1]["report"]

@@ -28,6 +28,17 @@ def publish_enabled(env=None):
     return str((env if env is not None else os.environ).get("DASHBOARD_SYNC_PUBLISH") or "0").strip() == "1"
 
 
+SETTLE_RETRIES = 2
+
+
+def _add_counts(a, b):
+    """Record counts of two reads added together (api_calls included)."""
+    out = dict(a or {})
+    for k, v in (b or {}).items():
+        out[k] = out.get(k, 0) + v if isinstance(v, int) and isinstance(out.get(k, 0), int) else v
+    return out
+
+
 def choose_mode(rest, dashboard, override=None):
     """The mode override (tests, a forced full run) or the database's own decision (Monday UK, overdue, or no snapshot yet = full)."""
     if override:
@@ -111,6 +122,19 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         t2 = time.monotonic()
         timings = {"pull": t1 - t0, "build and gate": t2 - t1}
         ok, total, agree = gate(built["checks"])
+        # HubSpot keeps changing while a long pull and build run, so two independent counts taken minutes apart can differ by a record or two. A failed gate is therefore settled: read what changed since
+        # the pull began (a small, quick read), build and check again, up to SETTLE_RETRIES times. A real error does not go away and still fails; a timing difference converges to an exact match.
+        settled = 0
+        while not ok and settled < SETTLE_RETRIES:
+            settled += 1
+            t3 = time.monotonic()
+            again = pull(rest, "changes", dict(state, last_cut=pulled["cut"]), run_id)
+            pulled = {"records": _add_counts(pulled.get("records"), again.get("records")), "cut": again["cut"], "notes": (pulled.get("notes") or []) + (again.get("notes") or [])}
+            built = build(rest, "changes")
+            timings["settling"] = timings.get("settling", 0) + time.monotonic() - t3
+            ok, total, agree = gate(built["checks"])
+        if settled:
+            pulled["notes"] = (pulled.get("notes") or []) + [f"The checks were settled with {settled} more read{'' if settled == 1 else 's'} of what changed in HubSpot while the run was working" + (" and then agreed" if ok else " and still did not agree")]
         written = 0
         status = "ok" if ok else "checks_failed"
         if ok and add_run:
