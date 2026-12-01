@@ -74,13 +74,20 @@ def role_label(s): return 'No job role' if s in ('Unassigned', '', None) else s
 LIFE = {'lead': 'New', '2207373534': 'Engaged', 'marketingqualifiedlead': 'Marketing Qualified Lead', '5640141025': 'Prospecting', 'salesqualifiedlead': 'Sales Qualified Lead', 'opportunity': 'Opportunity', 'customer': 'Customer', '4726262995': 'Past Customer', 'other': 'Other', '4025181418': 'Client Services', 'evangelist': 'Evangelist'}
 
 # ---------------------------------------------------------------- builders (each returns {dataset: content})
+def keep_in_shards(stored, new):
+    """Every deal stays in its stored shard and position; a deal HubSpot no longer has drops out; a deal not stored yet goes on the end of the last shard. stored: {shard letter: [stored rows]}; new: {deal id: row}.
+    Returns {shard letter: rows}."""
+    res, seen = {}, set()
+    for c, old in stored.items():
+        res[c] = [new[x['id']] for x in old if x['id'] in new]; seen |= {x['id'] for x in old}
+    last = list(stored)[-1]
+    res[last] = res[last] + [new[k] for k in new if k not in seen]
+    return res
 def build_deals(deals_rows):
     out = BD.assemble(deals_rows); res = {'deals_won': out['deals_won'], 'deals_open': out['deals_open'], 'deals_lost': out['deals_lost'], 'deal_rates': out['deal_rates']}
-    new = {x['id']: x for x in out['stages']}; seen = set()
-    for c in 'abcde':     # every deal stays in its stored shard and position
-        old = json.load(open(ASSETS + 'deal_stages_%s.json' % c)); res['deal_stages_' + c] = [new[x['id']] for x in old]; seen |= {x['id'] for x in old}
-    extra = [k for k in new if k not in seen]
-    if extra: res['deal_stages_e'] += [new[k] for k in extra]       # a new Sales deal goes on the end of the last shard
+    new = {x['id']: x for x in out['stages']}
+    stored = {c: json.load(open(ASSETS + 'deal_stages_%s.json' % c)) for c in 'abcde'}
+    for c, rows in keep_in_shards(stored, new).items(): res['deal_stages_' + c] = rows
     return res
 def build_deal_lastc(lastc_rows, deals_rows):
     pull = {r['hs_object_id']: r for r in deals_rows}

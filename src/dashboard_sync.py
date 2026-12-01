@@ -137,7 +137,9 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             print("The report was not posted to Slack:", type(e).__name__)
         return {"run": run_id, "status": status, "mode": mode, "checks": [agree, total], "written": written, "dashboard": target}
     except (Exception, SystemExit) as e:  # noqa: BLE001  nothing is published on any error; the toolkit stops with SystemExit, which must still close the run (it was left 'running')
-        msg = str(e)[:300]
+        import traceback
+        fr = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+        msg = (f"{type(e).__name__}: {e}" + (f" (at {os.path.basename(fr.filename)}:{fr.lineno} in {fr.name})" if fr else ""))[:300]   # where it stopped: file, line, function; no data
         try:
             finish_run(rest, run_id, "failed", now, error=msg)
         finally:
