@@ -1297,8 +1297,9 @@ def test_disqualified_leads_give_each_contact_its_latest_reason():
                 return {"results": [{"id": "10", "properties": {"hs_lastmodifieddate": "2026-10-01T00:00:00Z", "hs_pipeline_stage": "unqualified-stage-id"}}, {"id": "12", "properties": {"hs_pipeline_stage": "2248591603"}}]}
             return super().call(method, path, **kw)
     unq = hsy.disqualified_leads(Hub2(), ["1", "2"])
-    assert unq == {"1": {"unq": True}, "2": {"unq": True}}      # an Unqualified lead stage holds a contact back, as in HubSpot list 3428, even with no disqualification reason
+    assert unq == {"1": {"reason": "No reason recorded", "at": "2026-10-01T00:00:00Z", "unq": True}, "2": {"reason": "No reason recorded", "at": None, "unq": True}}   # an Unqualified lead stage holds a contact back, as in HubSpot list 3428; with no disqualification reason it is recorded as "No reason recorded" so the contact is suppressed and listed for re-engagement
     assert hsy.contact_state({"hs_email_bounce": "3"}, 7, "now", unq["1"])["hs_bounce_count"] == 3 and hsy.contact_state({}, 8, "now", unq["1"])["hs_lead_unqualified"] is True
+    assert hsy.contact_state({}, 8, "now", unq["1"])["hs_dq_reason"] == "No reason recorded"
     st = hsy.contact_state({"lifecyclestage": "lead"}, 5, "now", dq["1"])
     assert st["hs_dq_reason"] == "No budget" and st["hs_dq_note"] == "Next year" and hsy.contact_state({}, 6, "now")["hs_dq_reason"] is None
 
