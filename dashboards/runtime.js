@@ -14,10 +14,7 @@
   'use strict';
   const DATA = {}, CALCS = {}, DRAWS = {}, ONDATA = [], MOUNTS = new WeakMap();
   let P = {}, ready = false, queued = false;
-  const BASE = document.documentElement.dataset.dashboard || 'sales';
-  // ?d=<id> opens a sibling set of datasets for the same page (the sync's shadow copy, sales_shadow); the database's access rules still decide who can read it
-  const ASKED = new URLSearchParams(location.search).get('d');
-  const DASHBOARD = ASKED && /^[a-z_]+$/.test(ASKED) && ASKED.indexOf(BASE) === 0 ? ASKED : BASE;
+  const DASHBOARD = document.documentElement.dataset.dashboard || 'sales';
 
   // a dataset stored as { rows|data|results: [objects] } is exposed as just those rows (as the original host did)
   const flat = (v) => {
