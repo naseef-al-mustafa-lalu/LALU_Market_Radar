@@ -933,6 +933,7 @@ def contact_state(props, urn, now, dq=None, lost=None):
 
 
 LEAD_DQ_PROPS = ["hs_lead_disqualification_reason", "hs_lead_disqualification_note", "disqualified_lead_reengagement_date", "hs_lastmodifieddate", "hs_pipeline_stage"]
+NO_REASON = "No reason recorded"
 UNQUALIFIED_LEAD_STAGES = {"2248591603", "unqualified-stage-id"}   # the lead stages HubSpot list 3428 (Campaign Exclusion) treats as disqualified
 
 
@@ -952,8 +953,9 @@ def disqualified_leads(hub, contact_ids):
             at, lead = best[0]
             out[cid] = {"reason": lead.get("hs_lead_disqualification_reason"), "note": (lead.get("hs_lead_disqualification_note") or "")[:300] or None, "at": at or None,
                         "reengage": _date(lead.get("disqualified_lead_reengagement_date")), "unq": unq}
-        elif unq:
-            out[cid] = {"unq": True}
+        elif unq:   # disqualified, but the lead has no reason: say so (the same words as a lost deal with no reason) so the contact is suppressed like any disqualified contact and can be found on the Re-engagement page
+            at = max((leads[i].get("hs_lastmodifieddate") or "" for i in lids if i in leads and leads[i].get("hs_pipeline_stage") in UNQUALIFIED_LEAD_STAGES), default="")
+            out[cid] = {"reason": NO_REASON, "at": at or None, "unq": True}
     return out
 
 
@@ -977,7 +979,7 @@ def lost_deals(hub, contact_ids):
         lost = sorted((d for d in ds if d.get("hs_is_closed_lost") == "true"), key=lambda d: _date(d.get("closedate")) or "", reverse=True)
         if lost:
             d = lost[0]
-            out[cid] = {"reason": d.get("um_closed_lost_reasons") or d.get("closed_lost_reason") or "No reason recorded", "at": _date(d.get("closedate")), "deal": (d.get("dealname") or "")[:200] or None, "kind": LOST_KIND.get(d.get("pipeline"), "lead")}
+            out[cid] = {"reason": d.get("um_closed_lost_reasons") or d.get("closed_lost_reason") or NO_REASON, "at": _date(d.get("closedate")), "deal": (d.get("dealname") or "")[:200] or None, "kind": LOST_KIND.get(d.get("pipeline"), "lead")}
     return out
 
 
