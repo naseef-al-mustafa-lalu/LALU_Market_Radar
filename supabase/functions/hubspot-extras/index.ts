@@ -53,7 +53,8 @@ async function noteOn(obj: string, id: string, body: string, warnings: string[])
 }
 
 const leadPipelines = async () => ((await cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)))?.results ?? []);
-const OPEN = new Set(["NEW", "IN_PROGRESS"]);   // lead stage states a new lead may start in
+const CLOSED = new Set(["QUALIFIED", "UNQUALIFIED", "DISQUALIFIED", "CONVERTED", "CLOSED", "LOST"]);   // lead stage states that end a lead
+const isOpen = (st: any) => !CLOSED.has(String(st?.metadata?.state ?? "").toUpperCase());   // any other stage (NEW, IN_PROGRESS, OPEN, a pipeline's own wording) is one a new lead may start in
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -71,7 +72,7 @@ Deno.serve(async (req) => {
 
     if (b.action === "lead_pipelines") {
       const pipelines = (await leadPipelines()).map((p: any) => ({ id: String(p.id), label: p.label, stages: (p.stages ?? []).sort((x: any, y: any) => x.displayOrder - y.displayOrder)
-        .map((s: any) => ({ id: String(s.id), label: s.label, open: OPEN.has(String(s.metadata?.state)) })) }));
+        .map((s: any) => ({ id: String(s.id), label: s.label, open: isOpen(s) })) }));
       return reply({ pipelines });
     }
 
@@ -86,7 +87,7 @@ Deno.serve(async (req) => {
       if (!lpipe) throw new Fail("Choose a lead pipeline");
       const lstages = (lpipe.stages ?? []).sort((x: any, y: any) => x.displayOrder - y.displayOrder);
       const lstage = b.stage ? lstages.find((s: any) => String(s.id) === String(b.stage)) : (lstages.find((s: any) => String(s.metadata?.state) === "NEW") ?? lstages[0]);
-      if (!lstage || !OPEN.has(String(lstage.metadata?.state))) throw new Fail("Choose an open stage of that pipeline");
+      if (!lstage || !isOpen(lstage)) throw new Fail("Choose an open stage of that pipeline");
       const co = await hs(`/crm/v3/objects/companies/${companyId}?properties=name`);
       const a = await hs(`/crm/v4/objects/contacts/${contactId}/associations/leads?limit=100`);
       const lids = (a?.results ?? []).map((x: any) => String(x.toObjectId));
