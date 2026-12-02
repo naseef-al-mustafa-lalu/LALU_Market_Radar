@@ -3,7 +3,7 @@
    To add a dashboard: build its page into dashboards/<id>/, publish its datasets with dashboard = '<id>', then add it to DASHBOARDS. */
 const DASHBOARDS = [
   { id: "sales", biz: "care", team: "commercial", title: "Sales performance", blurb: "Origination, marketing, pipeline, targets and forecast from HubSpot", src: "dashboards/sales/index.html" },
-  { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and practice profiles from the ops HubSpot portal", src: "dashboards/cs/index.html" },
+  { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and every practice's profile, synced from HubSpot after the Sales dashboard", src: "dashboards/cs/index.html" },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
 const DB_ALIAS = { cspractices: "Practices", csconversion: "Conversion" };

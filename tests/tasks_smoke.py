@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 T = lambda i, **k: dict({"id": str(i), "title": f"Practice {i} - Check-in", "practice": f"Practice {i}", "postcode": "", "product": "eMR+ · Subscription", "step": "Month 7 Check-in",
                          "flow": "In-contract success flow", "type": "To Do", "priority": "Medium", "status": "Not Started", "stage": "", "owner": "Test Owner", "due": "2030-01-0%dT08:00:00" % i,
                          "created": "2026-11-20T09:00:00", "modified": "2026-11-20T09:00:00", "open": True, "contact": "Sam", "email": "sam@example.org", "action": "Review usage.", "notes": "Review usage.", "source": "Workflow"}, **k)
-TASKS = {"exported": "2026-11-27", "tasks": [T(1), T(2, priority="High", type="Email"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer")]}
+TASKS = {"exported": "2026-11-27", "synced": "2026-11-27T15:30:00+00:00", "tasks": [T(1), T(2, priority="High", type="Email"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer")]}
 FAKE = """window.supabase = { createClient: () => { const TK = %s;
   const chain = (t) => { let rows = []; const c = new Proxy({}, { get: (_, k) => {
       if (k === 'then') return (f, r) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(f, r);
@@ -31,6 +31,7 @@ def main():
             pg.click("#tab-tasks"); pg.wait_for_selector(".tk-board", timeout=8000)
             lanes = pg.evaluate("[...document.querySelectorAll('.tk-lane')].map(l => l.querySelector('header span').textContent + ':' + l.querySelectorAll('.tk-kcard').length)")
             check(lanes[:2] == ["Not Started:3", "In Progress:1"], "board groups by status: " + str(lanes))
+            check(pg.inner_text("#tk-fresh") == "Synced from HubSpot 27 Nov, 15:30", "the page says when the sync last read HubSpot: " + pg.inner_text("#tk-fresh"))
             pg.click("[data-pop=view]"); pg.select_option(".tk-pop select[data-g]", "priority"); pg.wait_for_timeout(200)
             check(pg.evaluate("document.querySelector('.tk-lane header span').textContent") == "High", "group by priority puts High first")
             pg.mouse.click(5, 700); pg.select_option("select[data-f=owner]", "@me"); pg.wait_for_timeout(200)

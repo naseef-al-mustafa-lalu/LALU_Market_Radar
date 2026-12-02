@@ -107,7 +107,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#scope-btn, #
 
 const SOURCES = {
   "care:cs": [
-    ["HubSpot (ops portal)", "Report deals, services and finance exports", "dash:cs"],
+    ["HubSpot (ops and sales portals)", "Report deals from the ops portal, services and their finance fields from the sales portal: synced straight after each Sales sync", "dash:cs"],
     ["Report deals", "Lalu Hub report deals are excluded", null],
     ["Invoices and credit notes", "Credit notes are offset against revenue", null],
     ["Practice links (ODS)", "Services matched to practices by ODS code", null],
@@ -115,8 +115,11 @@ const SOURCES = {
 };
 /* Sync log: the automatic dashboard sync's recent runs (what it pulled, how long it took, the checks, the report). */
 async function syncRuns() {
-  try { const { data } = await db.rpc("dashboard_sync_recent", { p_dashboard: "sales", p_limit: 40 }); return Array.isArray(data) ? data : []; } catch (e) { return []; }   // no history yet
+  const one = async (d) => { try { const { data } = await db.rpc("dashboard_sync_recent", { p_dashboard: d, p_limit: 40 }); return Array.isArray(data) ? data.map((r) => Object.assign({ dashboard: d }, r)) : []; } catch (e) { return []; } };   // no history yet
+  const all = (await Promise.all(["sales", "cs", "cs_shadow"].map(one))).flat();   // the Customer Success sync runs straight after the Sales one
+  return all.sort((a, b) => new Date(b.started_at) - new Date(a.started_at)).slice(0, 60);
 }
+const SYNC_NAME = { sales: "Sales", cs: "Customer Success", cs_shadow: "Customer Success (shadow)" };
 const SYNC_STATUS = { ok: ["Published", "bg-green-100 text-green-800"], checks_failed: ["Checks failed, not published", "bg-amber-100 text-amber-800"], failed: ["Failed", "bg-red-100 text-red-800"], running: ["Running", "bg-blue-100 text-blue-800"] };
 function syncLogHtml(rows) {
   if (!rows.length) return '<div class="p-8 text-center"><p class="font-semibold">No sync runs yet</p><p class="mt-1 text-sm text-slate-500">Each run of the dashboard sync is listed here once it has started.</p></div>';
@@ -125,7 +128,7 @@ function syncLogHtml(rows) {
   const read = (r) => { const v = Object.entries(r.records || {}).filter(([k, n]) => k !== "api_calls" && typeof n === "number").reduce((a, [, n]) => a + n, 0); return v ? v.toLocaleString("en-GB") : "–"; };
   return '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Started (UK)</th><th class="text-left px-4 py-2">Run</th><th class="text-left px-4 py-2">Result</th><th class="text-right px-4 py-2">Time</th><th class="text-right px-4 py-2">Records read</th><th class="text-right px-4 py-2">Checks agree</th><th class="text-left px-4 py-2">Report</th></tr></thead><tbody>'
     + rows.map((r) => { const st = SYNC_STATUS[r.status] || [r.status, "bg-slate-100 text-slate-700"], detail = r.error ? "Error: " + r.error : (r.report || "");
-      return '<tr class="border-t border-slate-100 align-top"><td class="px-4 py-2.5 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="px-4 py-2.5">' + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="px-4 py-2.5"><span class="rounded-full px-2 py-0.5 text-xs font-semibold ' + st[1] + '">' + aesc(st[0]) + '</span></td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + took(r) + '</td><td class="px-4 py-2.5 text-right">' + read(r) + '</td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + (r.checks_total ? r.checks_agree + " of " + r.checks_total : "–") + '</td><td class="px-4 py-2.5">' + (detail ? '<details><summary class="cursor-pointer text-slate-600 underline">Show</summary><pre class="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-600">' + aesc(detail) + "</pre></details>" : "–") + "</td></tr>"; }).join("") + "</tbody></table>";
+      return '<tr class="border-t border-slate-100 align-top"><td class="px-4 py-2.5 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="px-4 py-2.5">' + aesc(SYNC_NAME[r.dashboard] || r.dashboard || "Sales") + " · " + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="px-4 py-2.5"><span class="rounded-full px-2 py-0.5 text-xs font-semibold ' + st[1] + '">' + aesc(st[0]) + '</span></td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + took(r) + '</td><td class="px-4 py-2.5 text-right">' + read(r) + '</td><td class="px-4 py-2.5 text-right whitespace-nowrap">' + (r.checks_total ? r.checks_agree + " of " + r.checks_total : "–") + '</td><td class="px-4 py-2.5">' + (detail ? '<details><summary class="cursor-pointer text-slate-600 underline">Show</summary><pre class="mt-2 max-w-xl whitespace-pre-wrap text-xs text-slate-600">' + aesc(detail) + "</pre></details>" : "–") + "</td></tr>"; }).join("") + "</tbody></table>";
 }
 /* Sync schedule: the days and hours (UK time) the automatic sync runs; GitHub checks hourly and asks the database whether it is due. */
 const SYNC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

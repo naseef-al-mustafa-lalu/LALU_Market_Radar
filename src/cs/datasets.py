@@ -1,0 +1,431 @@
+"""Customer Success datasets: everything the CS pages show, worked out from the deals and services tables (load.py) with the team's settings.
+
+    build(d, s, companies, today, settings, portals) -> {dataset name: payload}
+
+meta        dates and labels of the period (the last complete month before the last report date) and when the data was taken
+overview    the Overview page and its five sections (Summary, Reports, Customers & health, Retention, Data quality)
+practices   the All practices list, one row per practice code, with its needs-attention reasons and conversion tier
+conversion  the Freemium conversion page
+p_<CODE>    one practice's profile and practice report figures, loaded when that practice is opened
+Nothing here is typed in: every value comes from the HubSpot records of the run."""
+import re
+
+import pandas as pd
+
+from . import attention, figures, practice
+from .rules import BREACH_SIG, NOTICE_STAGE, NV, PILOT, half_up, pct
+
+TYPE_ORDER = ["SAR", "PIP", "Insurance", "UC & ESA", "DWP – Health Assessment", "Patient Reports", "MoD", "Legal, Court & Police", "Occupational Health", "Other", "Not recorded"]
+MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTH_NAME = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+
+def n(v):
+    return f"{int(v):,}"
+
+
+def gbp(v, dp=0):
+    v = float(v)
+    s = format(abs(v), f",.{dp}f") if dp else format(half_up(abs(v)), ",")
+    return ("−" if v < 0 else "") + "£" + s
+
+
+def sgn_pct(a, b):
+    if not b:
+        return "+0%"
+    c = half_up((a - b) / b * 100) if a >= b else -half_up((b - a) / b * 100)
+    return ("+" if c > 0 else "") + str(c) + "%"
+
+
+def day(ts):
+    return f"{ts.day} {ts.strftime('%b %Y')}"
+
+
+def millions(v):
+    return f"{v / 1e6:.2f}m"
+
+
+def period(d, today):
+    """The period: the last complete calendar month before the last report date (Report data ends 2 Nov: the period is October)."""
+    end = d["created"].max()
+    first = pd.Timestamp(end.year, end.month, 1)
+    last_full = (first - pd.Timedelta(days=1)) if end < first + pd.offsets.MonthEnd(0) else first
+    m = last_full.strftime("%Y-%m")
+    months = [f"{last_full.year}-{k:02d}" for k in range(1, last_full.month + 1)]
+    if len(months) < 2:   # January: compare with December of the year before
+        months = [(last_full - pd.DateOffset(months=1)).strftime("%Y-%m"), m]
+    prev = months[-2]
+    t = pd.Timestamp(today)
+    return {"month": m, "prev": prev, "months": months, "monthShort": [MON[int(x[5:]) - 1] for x in months], "monthLabel": f"{MONTH_NAME[last_full.month - 1]} {last_full.year}",
+            "monthName": MONTH_NAME[last_full.month - 1], "prevShort": MON[int(prev[5:]) - 1], "prevName": MONTH_NAME[int(prev[5:]) - 1], "year": last_full.year,
+            "quarter": f"Q{(last_full.month - 1) // 3 + 1} {last_full.year}", "today": t.strftime("%Y-%m-%d"), "todayLabel": day(t), "dataTo": day(end), "dataToIso": end.strftime("%Y-%m-%d"),
+            "window90": day(t + pd.Timedelta(days=90)), "periodStart": f"1 {MON[last_full.month - 1]}", "monthTag": MON[last_full.month - 1].upper() + str(last_full.year)[2:]}
+
+
+def _short_stage(st):
+    return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
+
+
+def overview(d, s, companies, P, settings, portals, cur, attn, conv):
+    today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
+    t = pd.Timestamp(today)
+    a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
+    sv = figures.services(s, today, month)
+    svp = figures.services(s, today, prev)
+    pu, puc = figures.pum(s), figures.pum(s, True)
+    hl = figures.health(s)
+    pl = figures.pilots(s, today, settings)
+    ch = figures.churn_breakdown(s, year)
+    rep = figures.reports(d)
+    mrows = rep[rep["month"] == month].drop_duplicates("Deal ID")
+    # report types by month
+    by_type = rep.drop_duplicates("Deal ID").groupby(["type_group", "month"]).size()
+    type_series = [[g, [int(by_type.get((g, m), 0)) for m in P["months"]]] for g in TYPE_ORDER]
+    vol = [int(rep[rep["month"] == m]["Deal ID"].nunique()) for m in P["months"]]
+    # renewals (live services, next 90 days)
+    win = t + pd.Timedelta(days=int(settings["a"].get("renewal", 90)))
+    ren = s[s["live"] & s["Contract Renewal Date _d"].between(t, win)].sort_values(["Contract Renewal Date _d", "Company"])
+    ren_month = ren["Contract Renewal Date _d"].dt.strftime("%Y-%m").value_counts()
+    peak = (MONTH_NAME[int(ren_month.idxmax()[5:]) - 1], int(ren_month.max())) if len(ren_month) else None
+    confirmed = int((~ren["Contract Renewal"].isin(["", NV])).sum()) if "Contract Renewal" in ren else 0
+    ren_risk = int((ren["CSM Sentiment"] == "At-Risk").sum())
+    conf_txt = "none confirmed yet" if not confirmed else f"{confirmed} confirmed"
+    later = s[s["live"] & (s["Contract Renewal Date _d"] >= t)]
+    start_m = t.to_period("M") if (later["Contract Renewal Date _d"].dt.to_period("M") == t.to_period("M")).any() else t.to_period("M") + 1
+    renew_months = []
+    for k in range(7):
+        pm = start_m + k
+        x = later[later["Contract Renewal Date _d"].dt.to_period("M") == pm]
+        renew_months.append([MON[pm.month - 1], int((x["Contract Renewal Date _d"] <= win).sum()), int((x["Contract Renewal Date _d"] > win).sum())])
+    sent_of = ren["CSM Sentiment"].replace({NV: "Not set", "": "Not set", "Unknown": "Not set"})
+    renew_sent = [[k, int((sent_of == k).sum())] for k in ["Evangelist", "Healthy", "Neutral", "At-Risk", "Not set"]]
+    renewals = [{"name": practice.clean_name(r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "rd": day(r["Contract Renewal Date _d"]),
+                 "nd": day(r["Cancellation Notice Date _d"]) if pd.notna(r["Cancellation Notice Date _d"]) else "–", "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
+                 "st": _short_stage(r["stage"]), "se": r["CSM Sentiment"] if r["CSM Sentiment"] not in (NV, "") else "Not set",
+                 "en": r["Customer Engagement"] if r["Customer Engagement"] not in (NV, "") else "Not set", "acv": gbp(r["acv"]) if pd.notna(r["acv"]) and r["acv"] > 0 else "–"} for _, r in ren.iterrows()]
+    churn_m = s[s["Date Churned _d"].dt.strftime("%Y-%m") == month]
+    churn_since = s[s["Date Churned _d"] >= pd.Timestamp(month + "-01")]
+    sub_pum = pu["by_model"].get("eMR+ Subscription", 0) + pu["by_model"].get("eMR+ SAR Only", 0)
+    usage = sv["usage"]
+    sig, sli = usage.get(BREACH_SIG, 0), usage.get("Slightly breaching contract", 0)
+    eng = hl["engagement"]
+    sen = hl["sentiment"]
+    in_p, out_p = pl["outcomes"], pl["entered"] or 1
+    retained = in_p.get("In Contract", 0) + in_p.get("Renewed", 0)
+    pcn = s["PCN Pilot Status"][~s["PCN Pilot Status"].isin(["", NV])].value_counts()
+    kpis = [
+        {"label": "Reports submitted", "value": n(a["reports"]), "sub": f"{P['prevShort']} {n(ap['reports'])} ({sgn_pct(a['reports'], ap['reports'])})", "badge": "Period"},
+        {"label": "Practices sending", "value": n(a["practices"]), "sub": f"At least 1 report · {P['prevShort']} {n(ap['practices'])}", "badge": "Period"},
+        {"label": "Fee paying", "pair": [f"{a['fee_pct_all']}%", "Fee paying", n(a["fee_yes"]), "Reports"], "value": f"{a['fee_pct_all']}%", "sub": f"{n(a['fee_blank'])} not recorded", "badge": "Period"},
+        {"label": "Avg turnaround", "value": f"{a['turnaround_days']} days", "sub": f"Fee {a['tat_fee']} · non-fee {a['tat_nonfee']}", "badge": "Period"},
+        {"label": "Net revenue", "value": gbp(a["net"]), "sub": f"After {gbp(a['credit_notes'])} credit notes", "badge": "Period"},
+        {"label": "Services churned", "pair": [n(sv["churned_month"]), "Services", n(half_up(churn_m["pls"].fillna(0).sum())), "PuM"], "value": n(sv["churned_month"]),
+         "sub": f"{P['prevShort']} {svp['churned_month']} · {sv['churned_year']} so far in {year}", "badge": "Period"},
+        {"label": "Customer health", "segs": [sv["healthy"], sv["neutral"], sv["at_risk"]], "sub": f"CSM sentiment · Healthy includes {sv['evangelist']} Evangelist", "badge": "Today"},
+        {"label": "Renewals due", "pair": [n(sv["renewals"]), "Renewals", n(sv["renewal_patients"]), "PuM"], "value": n(sv["renewals"]),
+         "sub": " · ".join(x for x in [f"{peak[1]} in {peak[0]}" if peak else "", f"{ren_risk} At-Risk" if ren_risk else "", conf_txt] if x), "badge": "Next 90 days"}]
+    report_kpis = [
+        kpis[0],
+        {"label": "Gross amount", "value": gbp(a["gross"]), "sub": f"{P['prevShort']} {gbp(ap['gross'])} ({sgn_pct(a['gross'], ap['gross'])})", "badge": "Period"},
+        {"label": "Net after credit notes", "value": gbp(a["net"]), "sub": f"Credit notes {gbp(a['credit_notes'])}", "badge": "Period"},
+        kpis[2], kpis[3],
+        {"label": "Rejected", "value": n(a["rejected"]), "sub": f"{round(100 * a['rejected'] / a['reports'], 1) if a['reports'] else 0}% of submitted", "badge": "Period"},
+        {"label": "Average report amount", "value": gbp(a["avg_amount"] or 0, 2), "sub": f"Per fee-paying report · {P['prevShort']} {gbp(ap['avg_amount'] or 0, 2)} · median {gbp(a['median_amount'] or 0)}", "badge": "Period"},
+        {"label": "Open over 30 days", "value": n(a["open_over_30"]), "sub": f"Of {n(a['open'])} open · across {n(a['open_practices_over_30'])} practices", "badge": "Today"}]
+    customer_kpis = [
+        {"label": "Patients under management", "pair": [millions(pu["total"]), "PuM", n(pu["companies"]), "Practices"], "value": millions(pu["total"]),
+         "sub": f"{millions(sub_pum)} on subscription ({round(100 * sub_pum / pu['total'], 1) if pu['total'] else 0}%)", "badge": "Today"},
+        {"label": "Services", "value": n(hl["services"]), "sub": f"{n(hl['live'])} not ceased or churned", "badge": "Today"},
+        {"label": "Health status At-Risk", "value": n(hl["status"].get("At-Risk", 0)), "sub": f"{n(hl['status'].get('Not scored', 0))} not scored", "badge": "Today"},
+        {"label": "Healthy or Evangelist", "value": n(sv["healthy"]), "sub": f"CSM sentiment · {sv['at_risk']} At-Risk", "badge": "Today"},
+        {"label": "Engaged or better", "value": n(eng.get("Super Engaged", 0) + eng.get("Engaged", 0)), "sub": f"{n(eng.get('Not recorded', 0))} engagement not recorded", "badge": "Today"},
+        {"label": "Low or no engagement", "value": n(eng.get("Minimal Engagement", 0) + eng.get("No Engagement", 0)), "sub": f"{eng.get('Minimal Engagement', 0)} minimal · {eng.get('No Engagement', 0)} none", "badge": "Today"},
+        {"label": "No CSM sentiment", "value": n(sen.get("Unknown", 0) + sen.get("Not recorded", 0)), "sub": f"{sen.get('Unknown', 0)} Unknown · {sen.get('Not recorded', 0)} not recorded", "badge": "Today"},
+        {"label": "Breaching freemium", "value": n(sig), "sub": f"Significantly · {sli} slightly", "badge": "Today"}]
+    risk_bits = [f"{pl['overdue']} overdue" if pl["overdue"] else "", f"{pl['ending']} ending within {settings['a'].get('pilotEnd', 30)} days" if pl["ending"] else ""]
+    risk_sub = ", ".join(x for x in risk_bits if x) + (" · no CSM sentiment on any" if pl["in_pilot"] and pl["no_sentiment"] == pl["in_pilot"] else "")
+    acv_note = lambda k, of, what: (f"No ACV is recorded on any of these services." if k == 0 else f"ACV is recorded for {k} of the {of} {what}.")   # noqa: E731,F541
+    retention_kpis = [
+        {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "sub": f"{pl['ending']} ending in the next {settings['a'].get('pilotEnd', 30)} days", "badge": "Today", "color": "#232A42"},
+        {"label": "Pilots at risk", "value": f"{pl['at_risk']} of {pl['in_pilot']}", "sub": risk_sub, "badge": "Today", "color": "#8A3B00"},
+        {"label": "Renewals due", "pair": [n(sv["renewals"]), "Renewals", n(sv["renewal_patients"]), "PuM"], "value": n(sv["renewals"]),
+         "sub": " · ".join(x for x in [f"{peak[1]} in {peak[0]}" if peak else "", conf_txt] if x), "badge": "Next 90 days", "color": "#232A42"},
+        {"label": "ACV up for renewal", "value": gbp(sv["renewal_acv"]), "sub": f"{n(sv['renewal_patients'])} patients across the {sv['renewals']} renewals",
+         "note": acv_note(sv["renewal_acv_count"], sv["renewals"], "services"), "badge": "Next 90 days", "color": "#232A42"},
+        {"label": "Notice dates passed", "value": n(sv["notice_passed"]), "sub": "Stage still “Within 4 weeks of notice date”", "badge": "Today", "color": "#8A3B00"},
+        {"label": "Leaving on 31st Jan", "pair": [n(sv["leaving_31_jan"]), "Services", n(sv["leaving_patients"]), "PuM"], "value": n(sv["leaving_31_jan"]), "sub": "GP eMR Conversion stage",
+         "note": "No ACV is recorded on any of these services." if not sv["leaving_acv_count"] else f"ACV is recorded for {sv['leaving_acv_count']} of these services.", "badge": "Today", "color": "#8A3B00"},
+        {"label": "Services churned", "value": n(sv["churned_year"]), "sub": f"{len(churn_since)} since {P['periodStart']}", "badge": "Year to date", "color": "#232A42"},
+        {"label": "ACV lost", "pair": [gbp(sv["acv_lost"]), "ACV lost", n(sv["patients_lost"]), "PuM"], "value": gbp(sv["acv_lost"]), "sub": f"across {sv['patients_lost_count']} churned services",
+         "note": f"ACV is recorded for only {sv['acv_lost_count']} of the {sv['churned_year']} churned services, so this understates the loss." if sv["acv_lost_count"] < sv["churned_year"] else "",
+         "badge": "Year to date", "color": "#8A3B00"}]
+    pilot_results = [
+        {"label": "Retained (in contract or renewed)", "value": f"{retained} of {pl['entered']} · {pct(retained, out_p)}%"},
+        {"label": "Churned", "value": f"{in_p.get('Churned', 0)} · {round(100 * in_p.get('Churned', 0) / out_p, 1)}%"},
+        {"label": "Now near their notice date", "value": f"{in_p.get(NOTICE_STAGE, 0)} · {pct(in_p.get(NOTICE_STAGE, 0), out_p)}%"},
+        {"label": "Still in the pilot", "value": n(in_p.get(PILOT, 0))},
+        {"label": "Pilot end dates in the next 60 days", "value": f"{pl['end_next_60']} (all services)"},
+        {"label": "PCN pilot status recorded", "value": f"{int(pcn.sum())} of {hl['services']}" + (" · " + ", ".join(f"{v} {'in pilot' if k == 'In Pilot' else 'not' if k == 'Not in Pilot' else k}" for k, v in pcn.sort_values().items()) if len(pcn) else "")},
+        {"label": "Group pilot", "value": "Not recorded on any service" if not pl["group_recorded"] else f"Recorded on {pl['group_recorded']} services"}]
+    # needs attention: counts and the practices list
+    win_txt = P["window90"]
+    counts = [["Notice date soon", "Cancellation notice date in next %d days" % settings["a"].get("notice", 90), "Before " + win_txt],
+              ["Leaving on 31st Jan", "Leaving on 31st Jan", "GP eMR Conversion stage"],
+              ["Renewal due", "Renewals due in the next %d days" % settings["a"].get("renewal", 90), "Contract renewal date before " + win_txt],
+              ["Breaching freemium", "Significantly breaching freemium", "eMR+ Freemium Usage"],
+              ["Backlog", "Reports open over %d days" % settings["b"].get("backlog", 30), "All practices"],
+              ["Pilot ending", "Pilot ending in next %d days" % settings["a"].get("pilotEnd", 30), "Services in the 90-day pilot"],
+              ["CSM sentiment At-Risk", "CSM sentiment At-Risk", "Set by the CSM"]]
+    count_rows = [{"fl": k, "label": lab, "sub": sub, "n": (n(a["open_over_30"]) if k == "Backlog" else attn[k]["services"])} for k, lab, sub in counts if k in attn]
+    att_rows = attention_rows(d, s, attn, cur, P, settings)
+    # top practices by reports this month
+    top = top_practices(d, mrows, rep, month, prev, settings)
+    # report types (this month: fee / non-fee / not recorded, the month before's total, revenue)
+    prev_type = rep[rep["month"] == prev].drop_duplicates("Deal ID")["type_group"].value_counts()
+    types = sorted([[g, *a["type_fee"].get(g, [0, 0, 0]), int(prev_type.get(g, 0)), a["type_revenue"].get(g, 0)] for g in TYPE_ORDER if g in a["type_fee"] or g in prev_type],
+                   key=lambda r: -(r[1] + r[2] + r[3]))
+    scores = [[str(k), hl["score"].get(str(k), 0)] for k in range(0, 9)]
+    sentiment = [[k, sen.get(k, 0)] for k in ["Evangelist", "Healthy", "Neutral", "At-Risk", "Unknown", "Not recorded"]]
+    engagement = [[lab, eng.get(k, 0)] for lab, k in [("Super Engaged", "Super Engaged"), ("Engaged", "Engaged"), ("Minimal", "Minimal Engagement"), ("No Engagement", "No Engagement"), ("Not recorded", "Not recorded")]]
+    pil = s[s["stage"] == PILOT].copy()
+    pil = pil[pil["Pilot End Date _d"].notna()]
+    pil["over"] = pil["Pilot End Date _d"] < t
+    pil = pil.sort_values(["over", "Pilot End Date _d"])
+    pilots = [{"name": practice.clean_name(r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "svc": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
+               "end": day(r["Pilot End Date _d"]), "days": "Overdue" if r["over"] else str((r["Pilot End Date _d"] - t).days),
+               "color": "#8A3B00" if r["over"] or (r["Pilot End Date _d"] - t).days <= int(settings["a"].get("pilotEnd", 30)) else "#232A42",
+               "sent": r["CSM Sentiment"] if r["CSM Sentiment"] not in ("", NV) else "Not recorded"} for _, r in pil.iterrows()]
+    outcomes = [["In Contract", in_p.get("In Contract", 0)], ["Within 4 wks of notice date", in_p.get(NOTICE_STAGE, 0)], ["Renewed", in_p.get("Renewed", 0)],
+                ["Churned", in_p.get("Churned", 0)], ["Still in pilot", in_p.get(PILOT, 0)]]
+    last_churn_m = max([int(k[5:]) for k in ch["by_month"]] + [int(month[5:])])
+    churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0)] for k in range(1, last_churn_m + 1)]
+    cr = s[s["Date Churned _d"].dt.year == year].sort_values("Date Churned _d", ascending=False).head(6)
+    churn_recent = [{"name": practice.clean_name(r["Company"]) if r["Company"] not in ("", NV) else practice.clean_name(r["Name"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code",
+                     "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
+                     "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
+    models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
+    dq = attention.data_quality(d, s, companies, today, year)
+    SALES_COMPANY = ("Model with no live service", "Freemium inactive")   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
+    url = lambda o, rid, issue: (f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}" if o == "Service"   # noqa: E731
+                                 else f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}")
+    dq_rows = [{"a": acct if acct not in ("", NV, None) else "–", "i": issue, "d": det, "n": cnt, "u": url(obj, rid, issue), "o": obj, "s": sev}
+               for issue, lst in dq.items() for rid, acct, det, cnt, obj, sev in lst]
+    dq_rows.sort(key=lambda r: (r["s"], r["i"], r["a"]))
+    dd_blank = int(s["DD Status"].isin(["", NV]).sum()) if "DD Status" in s else 0
+    scored = sum(v for k, v in hl["status"].items() if k != "Not scored")
+    gaps = [{"area": "HEALTH SCORE", "fig": f"{hl['status'].get('At-Risk', 0)} of {scored}", "color": "#C2410C", "label": "Every scored service shows At-Risk" if hl["status"].get("At-Risk", 0) == scored else "Scored services that show At-Risk",
+             "sub": f"{hl['score'].get('0', 0)} score 0 and the highest is {max([int(k) for k in hl['score'] if k.isdigit()] or [0])}, so the status can’t tell healthy from unhealthy yet. A setup fix, not per account."},
+            {"area": "SERVICES", "fig": n(len(dq["No company linked"])), "color": "#F0A04B", "label": "Services with no company linked", "sub": "With no company there’s no ODS code, so their reports can’t be linked.", "issue": "No company linked"},
+            {"area": "REPORT DEALS", "fig": n(int((mrows["practice"] == "").sum())), "color": "#F0A04B", "label": f"{P['monthName']} reports with no GP practice code", "sub": "They can’t be filtered to a practice.", "issue": "Practice code missing on company"},
+            {"area": "BILLING", "fig": n(dd_blank), "color": "#9AA5B1", "label": "Finance records with no DD status", "sub": f"Of {n(hl['services'])}. Most billing fields are empty."},
+            {"area": "FEE PAYING", "fig": n(a["fee_blank"]), "color": "#9AA5B1", "label": f"{P['monthName']} reports with Fee Paying blank", "sub": "The field is never filled on OMEG or Bupa deals."}]
+    pum_rows = {"patient": {"ar": pu["by_model"].get("eMR+ Subscription", 0), "sar": pu["by_model"].get("eMR+ SAR Only", 0), "fr": pu["by_model"].get("eMR+ Freemium", 0),
+                            "pg": pu["by_model"].get("eMR+ PAYG", 0), "ss": pu["by_model"].get("GP eMR", 0)},
+                "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
+                               "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)},
+                "total": {"patient": pu["total"], "contracted": puc["total"]}, "companies": pu["companies"], "cos": pum_companies(s)}
+    renewal_past = s[s["live"] & (s["Contract Renewal Date _d"] < t)]
+    past_by = renewal_past["Contract Renewal Date _d"].dt.strftime("%Y-%m").value_counts()
+    reason_counts = {k: (v["services"] if v["services"] is not None else len(v["practices"])) for k, v in attn.items()}
+    return {"reasonCounts": reason_counts, "kpis": kpis, "reportKpis": report_kpis, "customerKpis": customer_kpis, "retentionKpis": retention_kpis, "pilotResults": pilot_results,
+            "typeSeries": type_series, "vol": vol, "renewMonths": renew_months, "renewSent": renew_sent, "renewals": renewals,
+            "fu": [usage.get("Adering to contact", usage.get("Adhering to contract", 0)), sli, sig, usage.get("No longer sending", 0)],
+            "fuTotal": sum(v for k, v in usage.items() if k != NV),
+            "counts": count_rows, "attention": att_rows, "flagged": len({(r["code"], r["why"]) for r in att_rows}), "top": top, "types": types, "scores": scores, "sentiment": sentiment,
+            "engagement": engagement, "pilots": pilots, "outcomes": outcomes, "churnMonths": churn_months, "churnModels": sorted(ch["by_model"].items(), key=lambda x: (x[0] == "Not recorded", -x[1])),
+            "churnRecent": churn_recent, "models": models, "churn": sorted(ch["by_reason"].items(), key=lambda x: -x[1]), "gaps": gaps, "dq": dq_rows, "pum": pum_rows,
+            "counts_of": {"reports": a["reports"], "services": hl["services"], "renewals": sv["renewals"], "inPilot": pl["in_pilot"], "churnedYear": sv["churned_year"],
+                          "pilotEntered": pl["entered"], "scored": scored, "notScored": hl["status"].get("Not scored", 0), "atRiskStatus": hl["status"].get("At-Risk", 0),
+                          "noType": a["type_mix"].get("Not recorded", 0), "practices": a["practices"], "practicesAll": None, "renewalAcv": sv["renewal_acv"],
+                          "renewalPastLive": len(renewal_past), "renewalPastBy": {k: int(v) for k, v in past_by.items()}, "renewAllAtRisk": int((ren["Customer Health Score Status"] == "At-Risk").sum()),
+                          "renewNoDecision": int(ren["Contract Renewal"].isin(["", NV]).sum()) if "Contract Renewal" in ren else 0,
+                          "churnPeakMonth": max(ch["by_month"].items(), key=lambda x: x[1])[0] if ch["by_month"] else None, "churnPeak": max(ch["by_month"].values()) if ch["by_month"] else 0,
+                          "usageWithStatus": sum(v for k, v in usage.items() if k != NV), "monthReports": a["reports"], "monthReportsPrev": ap["reports"], "feePct": a["fee_pct_all"],
+                          "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
+
+
+def pum_companies(s):
+    """Companies per PuM product row (each company once per row)."""
+    x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
+    x = x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
+    c = lambda models: int(x[x["Commercial Model"].isin(models)]["Company ID"].nunique())   # noqa: E731
+    return {"fm": c(["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+ PAYG"]), "sub": c(["eMR+ Subscription", "eMR+ SAR Only"]), "ar": c(["eMR+ Subscription"]),
+            "sar": c(["eMR+ SAR Only"]), "fr": c(["eMR+ Freemium"]), "pg": c(["eMR+ PAYG"]), "ss": c(["GP eMR"])}
+
+
+def top_practices(d, mrows, rep, month, prev, settings, k=6):
+    """The practices that sent the most reports this month (a deal with no practice code is grouped by its company)."""
+    key = lambda r: r["practice"] if r["practice"] else "co:" + str(r["Company ID"])   # noqa: E731
+    rr = rep.copy()
+    rr["k"] = [key(r) for _, r in rr[["practice", "Company ID"]].iterrows()]
+    m = rr[rr["month"] == month]
+    cnt = m.groupby("k")["Deal ID"].nunique().sort_values(ascending=False)
+    out = []
+    for kk in list(cnt.index[:k]):
+        x = m[m["k"] == kk].drop_duplicates("Deal ID")
+        allr = rr[rr["k"] == kk].drop_duplicates("Deal ID")
+        nm = practice.clean_name(x["Company name"].value_counts().index[0])
+        out.append({"name": nm, "code": kk if not kk.startswith("co:") else "No code", "oct": len(x), "sep": int((allr["month"] == prev).sum()),
+                    "fee": f"{pct(int((x['fee'] == 'Yes').sum()), len(x))}%", "tat": f"{figures.avg_tat(x)} days" if figures.avg_tat(x) is not None else "–",
+                    "open": int((x["bucket"] == "in_progress").sum()), "rev": gbp(x["amount"][x["amount"] >= 0].sum())})
+    return out
+
+
+FL_ORDER = ["Notice date soon", "Notice date passed", "CSM sentiment At-Risk", "Renewal due", "Breaching freemium", "Pilot ending", "Pilot overdue", "Leaving on 31st Jan", "Health status At-Risk", "Volume drop", "Backlog"]   # a practice's own reasons: service ones first
+REASON_ORDER = ["Notice date soon", "Notice date passed", "Renewal due", "Volume drop", "Backlog", "Breaching freemium", "Pilot ending", "Pilot overdue", "CSM sentiment At-Risk", "Leaving on 31st Jan", "Health status At-Risk"]
+
+
+def attention_rows(d, s, attn, cur, P, settings):
+    """One row per practice and reason, most urgent first within each reason (the page shows the first ten, or a reason's own list)."""
+    t = pd.Timestamp(P["today"])
+    rows = []
+    for why in REASON_ORDER:
+        if why not in attn:
+            continue
+        for c in sorted(attn[why]["practices"]):
+            sv = cur.get(c)
+            model = (sv["Commercial Model"] if sv is not None and sv["Commercial Model"] != NV else "–") + " · " + (sv["CSM Sentiment"] if sv is not None and sv["CSM Sentiment"] not in (NV, "") else "–") if sv is not None else "–"
+            name = practice.clean_name(sv["Company"]) if sv is not None else c
+            urg, det = 0, ""
+            if why == "Notice date soon":
+                nd = sv["Cancellation Notice Date _d"]
+                urg, det = (nd - t).days, f"Notice date {day(nd)}" + (f" ({(nd - t).days} days)" if (nd - t).days <= 7 else "")
+            elif why == "Notice date passed":
+                nd = sv["Cancellation Notice Date _d"]
+                urg, det = (nd - t).days, f"Notice date {day(nd)} has passed; stage still within 4 weeks"
+            elif why == "Renewal due":
+                rd = sv["Contract Renewal Date _d"]
+                urg, det = (rd - t).days, f"Renewal {day(rd)}"
+            elif why == "Volume drop":
+                b, a = attn[why]["detail"][c]
+                urg, det = a - b, f"{b} reports in {P['prevShort']} → {a} in {P['monthName'][:3]}"
+            elif why == "Backlog":
+                k = attn[why]["detail"][c]
+                urg, det = -k, f"{k} reports open over {settings['b'].get('backlog', 30)} days"
+            elif why == "Breaching freemium":
+                det = "Significantly breaching contract"
+            elif why == "Pilot ending":
+                pe = sv["Pilot End Date _d"]
+                urg, det = (pe - t).days, f"90-day pilot ends {day(pe)} ({(pe - t).days} days)"
+            elif why == "Pilot overdue":
+                pe = sv["Pilot End Date _d"]
+                urg, det = (pe - t).days, f"Pilot ended {day(pe)}, still in pilot stage"
+            elif why == "Leaving on 31st Jan":
+                det = "GP eMR Conversion stage"
+            elif why == "CSM sentiment At-Risk":
+                det = "Set by the CSM"
+            elif why == "Health status At-Risk":
+                det = "Customer Health Score status"
+            rows.append({"name": name, "code": c, "why": why, "detail": det, "model": model, "_u": urg})
+    rows.sort(key=lambda r: (REASON_ORDER.index(r["why"]), r["_u"], r["name"]))
+    for r in rows:
+        r.pop("_u")
+    return rows
+
+
+def practice_rows(d, s, P, settings, attn, cur, conv_rows):
+    """All practices: every practice with reports in the period or the month before, plus every practice with a service."""
+    rep = figures.reports(d)
+    month, prev = P["month"], P["prev"]
+    rows = rep[rep["month"].isin([month, prev])]
+    codes = (set(rows["practice"]) | set(s["GP ODS Code"])) - {"", NV}
+    tiers = {r["code"]: r["tier"].replace("–", "-").replace("over 100%", ">100%") for _, r in conv_rows.iterrows()}
+    fr = s[(s["Pipeline"] == "eMR+ Service (Freemium & PAYG)") & ~s["stage"].isin(["PAYG", "Modality"])]
+    act = fr[fr["stage"] != "Ceased Contract"]
+    br_or_conv = act[act["eMR+ Freemium Usage"].isin(["Significantly breaching contract", "Slightly breaching contract"]) | act["stage"].isin(["In discussions to convert", "Converted to Subscription"])]
+    disc = br_or_conv[br_or_conv["stage"].isin(["In discussions to convert", "Converted to Subscription"])]
+    done = disc[disc["stage"] == "Converted to Subscription"]
+    fz = {}
+    for lab, x in [("Freemium services", fr), ("Still active", act), ("Breaching or in conversion", br_or_conv), ("In discussions or converted", disc), ("Converted to subscription", done)]:
+        for c in set(x["GP ODS Code"]) - {"", NV}:
+            fz.setdefault(c, []).append(lab)
+    from .load import PILOT_ENTERED
+    ent = s[~s[PILOT_ENTERED].isin(["", NV]) & ~s["GP ODS Code"].isin(["", NV])] if PILOT_ENTERED in s else s.iloc[0:0]
+    pilot_of = {}
+    for c, g in ent.groupby("GP ODS Code"):
+        pilot_of[c] = "In 90-day pilot" if (g["stage"] == PILOT).any() else "Pilot completed"
+    chs = s[(s["Date Churned _d"].dt.year == P["year"]) & ~s["GP ODS Code"].isin(["", NV])].sort_values("Date Churned _d")
+    churn_of = {c: (g["Churn Reason"].iloc[-1] if g["Churn Reason"].iloc[-1] != NV else "Not recorded") for c, g in chs.groupby("GP ODS Code")}
+    byp = rep[rep["practice"].isin(codes)].drop_duplicates(["Deal ID", "practice"])
+    names = byp[~byp["Company name"].isin(["", NV])].groupby("practice")["Company name"].agg(lambda x: x.value_counts().index[0])
+    out = []
+    for c in sorted(codes):
+        r = byp[byp["practice"] == c]
+        m = r[r["month"] == month]
+        sv = cur.get(c)
+        nm = practice.clean_name(names[c]) if c in names else (practice.clean_name(sv["Company"]) if sv is not None else c)
+        row = {"n": nm, "c": c, "o": len(m), "s": int((r["month"] == prev).sum()), "op": int((r["bucket"] == "in_progress").sum()), "a": half_up(float(m["amount"][m["amount"] >= 0].sum()))}
+        if len(m):
+            row["f"] = pct(int((m["fee"] == "Yes").sum()), len(m))
+            row["ty"] = sorted({("Health Assessment" if g == "DWP – Health Assessment" else g) for g in m["type_group"]})
+            t = figures.avg_tat(m)
+            if t is not None:
+                row["t"] = t
+        if sv is not None:
+            row.update({"m": sv["Commercial Model"] if sv["Commercial Model"] != NV else None, "st": re.sub(r"\s*\(Ex-gratia\)$", "", sv["stage"]),
+                        "se": sv["CSM Sentiment"] if sv["CSM Sentiment"] != NV else None, "hs": sv["Customer Health Score Status"] if sv["Customer Health Score Status"] != NV else None,
+                        "sc": sv["Customer Health Score"] if sv["Customer Health Score"] != NV else None, "fu": sv["eMR+ Freemium Usage"] if sv["eMR+ Freemium Usage"] != NV else None})
+            row = {k: v for k, v in row.items() if v is not None}
+            if sv["Customer Engagement"] not in (NV, ""):
+                row["en"] = sv["Customer Engagement"]
+        if c in pilot_of:
+            row["pi"] = pilot_of[c]
+        if c in churn_of:
+            row["ch"] = churn_of[c]
+        if c in tiers:
+            row["ti"] = tiers[c]
+        fl = [k for k in FL_ORDER if k in attn and c in attn[k]["practices"]]
+        if fl:
+            row["fl"] = fl
+        if c in fz:
+            row["fz"] = fz[c]
+        out.append(row)
+    return out
+
+
+def conversion_page(d, s, conv, fu, P, settings):
+    """The Freemium conversion page: funnel, tiles, priority cohorts, the largest gaps, those in discussions."""
+    o = conv["rows"]
+    ms = P["months"]
+    gbp0 = lambda v: None if v is None or pd.isna(v) else round(float(v), 2)   # noqa: E731
+    cohorts = []
+    for tname in figures.TIERS:
+        x = o[o["tier"] == tname]
+        if not len(x) and tname == "No list size":
+            continue
+        cohorts.append([tname.replace("over 100%", "over 100%"), len(x), int(x["converted"].sum()), gbp0(x["monthly_revenue"].sum()), gbp0(x["net"].sum()),
+                        gbp0(x["sub"].mean()) if x["sub"].notna().any() else None, gbp0(x["gap_year"].sum()) if x["sub"].notna().any() else None])
+    cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue"].sum()), gbp0(o["net"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year"].sum())])
+    nc = o[~o["converted"]].sort_values("gap_year", ascending=False)
+    short = {t: "P" + t.split(" ")[1] for t in figures.TIERS[:6]}
+    rows = [[practice.clean_name(r["name"]), r["code"], short.get(r["tier"], "–"), int(r["list_size"]) if pd.notna(r["list_size"]) and r["list_size"] else None, gbp0(r["monthly_revenue"]), gbp0(r["sub"]),
+             gbp0(max(r["sub"] - r["monthly_revenue"], 0)) if pd.notna(r["sub"]) else None, gbp0(r["gap_year"]), r["contract"], round(r["reports"] / r["months"], 1), r["reports"],
+             half_up(r["fee_pct"]) if pd.notna(r["fee_pct"]) else None] for _, r in nc.iterrows()]
+    disc = o[o["stage"] == "In discussions to convert"].sort_values("gap_year", ascending=False)
+    discussions = [[practice.clean_name(r["name"]), half_up(r["gap_year"])] for _, r in disc.iterrows()]
+    return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
+            "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
+            "discussionsTotal": half_up(sum(x[1] for x in discussions)), "noListSize": int(o["sub"].isna().sum()),
+            "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
+
+
+def build(d, s, companies, today, settings, portals):
+    """Every Customer Success dataset for one run."""
+    P = period(d, today)
+    cur = attention.current_services(s)
+    attn = attention.needs_attention(d, s, today, P["month"], P["prev"], settings, cur)
+    conv = figures.conversion(d, s, settings, P["months"])
+    fu = figures.funnel(s)
+    data_end = d["created"].max()
+    out = {"meta": P}
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv)
+    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
+    out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
+    out["conversion"] = conversion_page(d, s, conv, fu, P, settings)
+    for row in out["practices"]:
+        c = row["c"]
+        p = practice.profile(d, s, c, today, P["months"], settings, data_end, cur, name=row["n"])
+        p["report"] = practice.report_figures(d, s, p, settings)
+        p["flags"] = row.get("fl", [])
+        out["p_" + c] = p
+    return out

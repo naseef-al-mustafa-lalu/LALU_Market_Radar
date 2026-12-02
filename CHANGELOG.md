@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.1.0 (December 2026)
+Customer Success: live data, every practice its own.
+- The Customer Success pages carry no data: Overview (all five sections), All practices, the four profile tabs, Freemium conversion, Settings and
+  the four practice reports read the datasets the Customer Success sync publishes. Every practice opens its own profile (no sample profiles,
+  no mockup note) and its practice report is generated from its own figures with the template for its plan. Pay as you go and Freemium are
+  never offered as a choice; no "[PENDING]" or "to confirm" placeholders.
+- Customer Success sync (`src/cs_sync.py`, `src/cs/`): report deals (ops portal), services, tasks and Conversion (CS) deals (sales portal) -> snapshot -> datasets ->
+  checks -> publish, straight after the Sales dashboard sync (GitHub: second job of Dashboard sync; n8n: job `dashboards`). Shadow until
+  `CS_SYNC_PUBLISH` = 1. Allowlisted properties only; no patient data.
+- Tasks and the Conversion pipeline are synced too: the tasks of the HubSpot team *Customer Success* and the Conversion (CS)
+  pipeline deals, with their contacts and companies, become datasets `tasks` and `pipeline` in the same run; each page shows when it was last
+  synced. One builder (`src/cs/work.py`) for the sync and for the export tools.
+- The team's CS settings are saved centrally (dataset `settings`, function `cs_save_settings`, admins) and used by the next sync.
+- Admin › Dashboards and syncs › Sync log lists the Sales and Customer Success runs.
+- Migration `20261203000138_cs_sync.sql`; rollback `supabase/rollback/v2.1.0_down.sql`.
+
 ## 2.0.0 (December 2026)
 Major release: Atlas becomes the home for the commercial and Customer Success teams.
 - Lalu Care branding; product selector (Lalu Care, Lalu Hub) and team switcher (Commercial, Customer Success); Dashboards first.

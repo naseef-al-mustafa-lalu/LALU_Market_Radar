@@ -11,10 +11,11 @@ JOBS = [  # job, workflow name, cron (UTC), what it does
     ('neverbounce', 'Atlas · NeverBounce check', '0 6 * * *', 'checks approved contacts on the days chosen in Atlas › Contacts › Settings'),
     ('apollo', 'Atlas · Apollo lookup', '20 * * * *', 'hourly: every approved contact is checked, then its email is looked up (uses Apollo credits), as on GitHub'),
     ('patients', 'Atlas · Monthly patient counts', '0 9 * * 1', 'NHS patient counts (NHS Digital blocks cloud servers: see the Slack message if it fails)'),
+    ('dashboards', 'Atlas · Dashboard syncs', '*/10 * * * *', 'Sales dashboard, then Customer Success, at the days and hours chosen in Atlas › Admin › Dashboards and syncs (runs only when a slot is due)'),
 ]
 SANITISE = """// Only known inputs, with known values, reach the command line
 const b = ($input.first().json.body) || {};
-const allow = { force: ['0', '1'], push_only: ['0', '1'], mode: ['check', 'enrich', 'none'], waterfall: ['0', '1'] };
+const allow = { force: ['0', '1'], push_only: ['0', '1'], mode: ['check', 'enrich', 'none', 'full', 'changes'], waterfall: ['0', '1'] };
 const args = [];
 for (const [k, vals] of Object.entries(allow)) { const v = String(b[k] ?? ''); if (vals.includes(v)) args.push(k + '=' + v); }
 const cap = parseInt(b.cap, 10); if (cap >= 1 && cap <= 1000) args.push('cap=' + cap);

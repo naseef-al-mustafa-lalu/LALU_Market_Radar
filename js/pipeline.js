@@ -1,5 +1,5 @@
 /* Customer Success › Conversion › Conversion pipeline: the Conversion (CS) pipeline in HubSpot (ops portal).
-   Data: dashboard_datasets row 'pipeline' of dashboard 'cs' (Customer Success team only), built from a HubSpot deal report
+   Data: dashboard_datasets row 'pipeline' of dashboard 'cs' (Customer Success team only), synced from HubSpot by the Customer Success sync (src/cs_sync.py) after the Sales sync; earlier built from a HubSpot deal report
    by tools/build_cs_pipeline.py. Won and lost deals follow the Period (by signed / lost date); open deals are as of today. */
 let CP = { all: [], exported: "", loaded: false, error: "" };
 let cpState = { range: "all", owner: "", model: "", q: "", sort: ["won", -1] };
@@ -31,7 +31,7 @@ async function loadPipeline() {
     const { data, error } = await db.from("dashboard_datasets").select("name,payload").eq("dashboard", "cs");
     if (error) throw error;
     const row = (data || []).find((r) => r.name === "pipeline");
-    CP.all = row ? row.payload.deals || [] : []; CP.exported = row ? row.payload.exported : ""; CP.loaded = true;
+    CP.all = row ? row.payload.deals || [] : []; CP.exported = row ? row.payload.exported : ""; CP.synced = row ? row.payload.synced || "" : ""; CP.loaded = true;
     if (!row) CP.error = "The conversion pipeline has not been published yet.";
   } catch (e) { CP.error = "Could not load the conversion pipeline: " + (e.message || e); }
   renderPipeline();
@@ -74,7 +74,7 @@ function cpBars(rows, valueKey, fmt) {   // a simple ranked bar list
 
 function renderPipeline() {
   const body = document.getElementById("cp-body"); if (!body) return;
-  const fr = document.getElementById("cp-fresh"); if (fr) fr.textContent = CP.exported ? "From the HubSpot deal report of " + new Date(CP.exported).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const fr = document.getElementById("cp-fresh"); if (fr) fr.textContent = CP.synced ? "Synced from HubSpot " + new Date(CP.synced).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : CP.exported ? "From the HubSpot deal report of " + new Date(CP.exported).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
   if (CP.error) { body.innerHTML = '<div class="tk-card tk-empty">' + cpEsc(CP.error) + "</div>"; return; }
   if (!CP.loaded) return;
   const { won, lost, open, rows } = cpData(), owners = [...new Set(CP.all.map((d) => d.owner))].sort(), models = [...new Set(CP.all.map((d) => d.model))].sort();

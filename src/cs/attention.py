@@ -1,0 +1,92 @@
+"""Needs-attention reasons and data quality checks (Calculations sheet), with the thresholds from the team's settings."""
+import pandas as pd
+
+from .figures import reports
+from .rules import BREACH_SIG, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, money
+
+REASONS = ["Notice date soon", "Notice date passed", "Renewal due", "Volume drop", "Backlog", "Breaching freemium", "Pilot ending", "Pilot overdue",
+           "CSM sentiment At-Risk", "Leaving on 31st Jan", "Health status At-Risk"]
+SETTING_OF = {"Notice date soon": "notice", "Renewal due": "renewal", "Notice date passed": "passed", "Volume drop": "drop", "Backlog": "backlog",
+              "Breaching freemium": "breach", "Pilot ending": "pilotEnd", "Pilot overdue": "pilotOver", "CSM sentiment At-Risk": "sentiment",
+              "Leaving on 31st Jan": "leaving", "Health status At-Risk": "health"}
+
+
+def current_services(s):
+    """{practice code: its current service row} (Joins: Subscription, GP eMR, Modality, PAYG, SAR only, Freemium; converted, ceased or churned last)."""
+    x = s[~s["GP ODS Code"].isin(["", NV])].copy()
+    x["_ended"] = x["stage"].isin(ENDED)
+    x["_rank"] = x["Commercial Model"].map(lambda m: MODEL_RANK.index(m) if m in MODEL_RANK else len(MODEL_RANK))
+    x["_order"] = range(len(x))
+    x = x.sort_values(["GP ODS Code", "_ended", "_rank", "_order"])
+    return {c: g.iloc[0] for c, g in x.groupby("GP ODS Code", sort=False)}
+
+
+def needs_attention(d, s, today, month, prev, settings, cur=None):
+    """{reason: {'services': n or None, 'practices': {code}, 'service_ids': [...]}} for the reasons switched on in Settings."""
+    a, b, on = settings["a"], settings["b"], settings["on"]
+    t = pd.Timestamp(today)
+    win = lambda k: t + pd.Timedelta(days=int(a.get(k, 90)))   # noqa: E731
+    sv = {"Notice date soon": s[s["Cancellation Notice Date _d"].between(t, win("notice"))],
+          "Notice date passed": s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)],
+          "Renewal due": s[s["live"] & s["Contract Renewal Date _d"].between(t, win("renewal"))],
+          "Breaching freemium": s[s["eMR+ Freemium Usage"] == BREACH_SIG],
+          "Pilot ending": s[(s["stage"] == PILOT) & s["Pilot End Date _d"].between(t, win("pilotEnd"))],
+          "Pilot overdue": s[(s["stage"] == PILOT) & (s["Pilot End Date _d"] < t)],
+          "CSM sentiment At-Risk": s[s["CSM Sentiment"] == "At-Risk"],
+          "Leaving on 31st Jan": s[s["stage"] == LEAVING],
+          "Health status At-Risk": s[s["Customer Health Score Status"] == "At-Risk"]}
+    cur = cur if cur is not None else current_services(s)
+    out = {}
+    for k, v in sv.items():
+        ids = set(v["Service ID"])
+        out[k] = {"services": len(v), "service_ids": sorted(ids), "practices": {c for c in set(v["GP ODS Code"]) - {"", NV} if c in cur and cur[c]["Service ID"] in ids}}
+    rep = reports(d)
+    by = rep[rep["practice"] != ""].groupby(["practice", "month"])["Deal ID"].nunique().unstack(fill_value=0)
+    cur_m = by[month] if month in by else pd.Series(0, index=by.index)
+    before = by[prev] if prev in by else pd.Series(0, index=by.index)
+    drop = by[(before >= int(b.get("drop", 40))) & (cur_m <= before * (1 - float(a.get("drop", 30)) / 100))].index
+    op = rep[(rep["bucket"] == "in_progress") & (rep["practice"] != "")].drop_duplicates(["Deal ID", "practice"])
+    old = op[(t - op["created"]).dt.days > int(b.get("backlog", 30))].groupby("practice").size()
+    out["Volume drop"] = {"services": None, "service_ids": [], "practices": set(drop), "detail": {c: [int(before.get(c, 0)), int(cur_m.get(c, 0))] for c in drop}}
+    out["Backlog"] = {"services": None, "service_ids": [], "practices": set(old[old >= int(a.get("backlog", 20))].index), "detail": {c: int(n) for c, n in old.items()}}
+    return {k: v for k, v in out.items() if on.get(SETTING_OF[k], True)}
+
+
+def data_quality(d, s, companies, today, year):
+    """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
+    t = pd.Timestamp(today)
+    nocode = lambda x: x.isin(["", NV])   # noqa: E731
+    live = s[s["live"]]
+    out = {}
+    out["No company linked"] = [(r["Service ID"], r["Name"], "Service has no associated company, so no ODS code to link its reports", 1, "Service", 2) for _, r in s[nocode(s["Company ID"])].iterrows()]
+    out["Commercial model missing"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "No Commercial Model on a live service", 1, "Service", 3)
+                                       for _, r in live[nocode(live["Commercial Model"])].iterrows()]
+    late = s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)]
+    out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
+                                for _, r in late.iterrows()]
+    acv = s[s["acv"].notna() & (s["acv"] > 0) & ~nocode(s["GP ODS Code"])]
+    dup = acv[acv.duplicated(["GP ODS Code", "acv"], keep=False)]
+    out["Duplicate ACV"] = [(g.iloc[0]["Service ID"], g.iloc[0]["Company"], "%d services on %s carry the same ACV (£%s)" % (len(g), k[0], format(k[1], ",.2f")), len(g), "Service", 2)
+                            for k, g in dup.groupby(["GP ODS Code", "acv"])]
+    mrr = s["stage"].isin(["In Contract", "Converted to Subscription", PILOT]) & s["Actual MRR Agreed"].map(money).isna()
+    out["MRR missing"] = [(r["Service ID"], r["Company"], "%s but no Actual MRR Agreed on the finance record" % r["stage"], 1, "Service", 1) for _, r in s[mrr].iterrows()]
+    over = s[(s["stage"] == PILOT) & (s["Pilot End Date _d"] < t)]
+    out["Pilot overdue"] = [(r["Service ID"], r["Company"], "Pilot ended %s; still in the 90-day pilot stage" % r["Pilot End Date _d"].strftime("%-d %b %Y"), 1, "Service", 1) for _, r in over.iterrows()]
+    rep = reports(d)
+    co = rep.drop_duplicates(["Deal ID", "Company ID"])
+    feb = co[(co["created"] >= pd.Timestamp(f"{year}-02-01")) & (co["type_group"] == "Not recorded")].groupby(["Company ID", "Company name"]).size()
+    out["Report type missing"] = [(k[0], k[1], "%d report deals since Feb with no Report Type" % n, int(n), "Company", 3) for k, n in feb[feb >= 5].items()]
+    rj = co[(co["created"] >= pd.Timestamp(f"{year}-07-01")) & (co["bucket"] == "rejected") & nocode(co["Rejection reason"])].groupby(["Company ID", "Company name"]).size()
+    out["Rejection reason missing"] = [(k[0], k[1], "%d rejected deals since July with no reason" % n, int(n), "Company", 3) for k, n in rj[rj >= 3].items()]
+    nonhub = d[~d["bucket"].isin(["hub", "credit"])].drop_duplicates(["Deal ID", "Company ID"])
+    pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"])].groupby(["Company ID", "Company name"]).size()
+    out["Practice code missing on company"] = [(k[0], k[1], "%d report deals in %d can’t be filtered to a practice" % (n, year), int(n), "Company", 1) for k, n in pc.items()]
+    with_service = set(s["Company ID"])
+    cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies
+    out["Model with no live service"] = [(r["Company ID"], r.get("Name", NV), "Company is %s but has no service" % r["Commercial Model"], 1, "Company", 1)
+                                         for _, r in cm.iterrows() if r["Company ID"] not in with_service]
+    fz = s[s["stage"] == "Freemium Inactive"]
+    free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()
+    out["Freemium inactive"] = [(r["Company ID"], r["Company"], "Company still ReportSure Freemium but its service is Freemium Inactive, so it’s left out of PuM (%s patients)" % format(int(r["pls"] or 0), ","),
+                                 1, "Company", 3) for _, r in fz.iterrows() if r["Company ID"] in free_cos]
+    return out

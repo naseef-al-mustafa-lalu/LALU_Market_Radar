@@ -16,12 +16,29 @@ Deno.serve(async () => {
   const due = await supa.rpc("dashboard_sync_due");
   if (due.error) return reply({ error: "could not ask the database: " + due.error.message }, 500);
   if (due.data !== true) return reply({ due: false });
+  // a run already queued or running (GitHub can hold a dispatched run in its queue for a while): never start a second one behind it
+  const gh = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lalu-market-radar" };
+  // If GitHub's run list cannot be read, start the sync anyway: a missed sync is worse than a second run, and the workflow's concurrency
+  // group makes a second run wait for the first (never two at once). The warning is kept in app_flags for Atlas > Admin.
+  let listWarning = "";
+  for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
+    let n = 0;
+    try {
+      const q = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/dashboard-sync.yml/runs?status=${status}&per_page=1`, { headers: gh });
+      if (!q.ok) { listWarning = `could not read GitHub's run list (${q.status})`; break; }
+      n = (await q.json()).total_count || 0;
+    } catch (e) { listWarning = `could not read GitHub's run list (${String(e).slice(0, 120)})`; break; }
+    if (n > 0) {
+      await supa.from("app_flags").upsert({ key: "dashboard_sync_dispatched", value: { at: new Date().toISOString() } });   // keep holding while it waits
+      return reply({ due: true, started: false, waiting: status });
+    }
+  }
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/dashboard-sync.yml/dispatches`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lalu-market-radar", "Content-Type": "application/json" },
     body: JSON.stringify({ ref: "main" }),
   });
   if (r.status !== 204) return reply({ due: true, error: `GitHub refused the request (${r.status}): ${(await r.text()).slice(0, 200)}` }, 502);
-  await supa.from("app_flags").upsert({ key: "dashboard_sync_dispatched", value: { at: new Date().toISOString() } });   // holds off a second dispatch while the run is still queued
-  return reply({ due: true, started: true });
+  await supa.from("app_flags").upsert({ key: "dashboard_sync_dispatched", value: { at: new Date().toISOString(), ...(listWarning ? { warning: listWarning } : {}) } });   // holds off a second dispatch while the run is still queued
+  return reply({ due: true, started: true, ...(listWarning ? { warning: listWarning } : {}) });
 });
