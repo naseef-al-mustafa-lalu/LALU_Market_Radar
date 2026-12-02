@@ -1,7 +1,7 @@
 name: Dashboard sync
 on:
   schedule:
-    - cron: '15 * * * *'   # hourly check; the days and hours to run are set in Atlas › Admin › Dashboards and syncs
+    - cron: '15 * * * *'   # hourly check; GitHub often skips it, so the Apollo and market radar runs also start a sync that is due. Days and hours: Atlas › Admin › Dashboards and syncs
   workflow_dispatch:
     inputs:
       mode:
