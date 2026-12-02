@@ -73,19 +73,3 @@ jobs:
       - name: Warn if Slack failed
         if: steps.slack.outcome == 'failure'
         run: echo "::warning title=Slack post failed::Data loaded, but signals were not posted to Slack (check SLACK_BOT_TOKEN). They will post on the next run once it works."
-
-  nudge-dashboard-sync:   # GitHub often skips the dashboard sync's own hourly check, so this run also asks whether a chosen time has passed without a sync (Atlas › Admin › Dashboards and syncs) and starts it
-    if: ${{ github.event_name == 'schedule' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          d=$(curl -fsS -m 15 -X POST "$SUPABASE_URL/rest/v1/rpc/dashboard_sync_due" -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}' | tr -d '"' || true)
-          echo "Dashboard sync due: ${d:-unknown}"
-          [ "$d" = true ] && gh workflow run dashboard-sync.yml --repo "$GITHUB_REPOSITORY" --ref main || true
