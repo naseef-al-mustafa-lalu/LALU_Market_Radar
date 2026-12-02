@@ -8,6 +8,10 @@ on:
       successor_id:
         description: 'HubSpot company id of the practice it merged into'
         required: true
+      site:
+        description: 'Its site continues as a branch of the successor (1): also Org Type Branch (Site) and the Parent Practice label'
+        required: true
+        default: '0'
       apply:
         description: 'Write the link and a note (1) or only check (0)'
         required: true
@@ -28,5 +32,6 @@ jobs:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           MERGED_ID: ${{ inputs.merged_id }}
           SUCCESSOR_ID: ${{ inputs.successor_id }}
+          SITE: ${{ inputs.site }}
           APPLY: ${{ inputs.apply }}
         run: python -m src.link_successor
