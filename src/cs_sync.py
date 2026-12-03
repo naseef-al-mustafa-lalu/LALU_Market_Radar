@@ -67,7 +67,7 @@ def checks(d, s, co, out, lab, controls):
     older = uniq["created"] < datetime.fromisoformat(start).replace(tzinfo=None) if start else pd.Series(False, index=uniq.index)
     by_pl = uniq[~older].groupby("pipe")["Deal ID"].nunique().to_dict()   # the per-pipeline totals count the window only
     for pid, n in (controls.get("deals_by_pipeline") or {}).items():
-        name = lab["deal_pipelines"].get(pid, pid)
+        name = lab["deal_pipelines"].get(pid, pid).strip()   # the stage labels carry the name trimmed ("Client Services - Sales " has a trailing space in HubSpot)
         add(f"Report deals in {name} (created since {controls.get('window_start')})", n, int(by_pl.get(name, 0)))
     if "open_before_window" in controls:
         add(f"Reports still in progress, created before {start}", controls["open_before_window"], int((uniq[older]["bucket"] == "in_progress").sum()))

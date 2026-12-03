@@ -224,3 +224,8 @@ def test_the_slim_read_gives_the_same_counts_and_companies_as_the_full_read():
     assert {r["id"]: (r["pipe"], r["created"]) for r in slim} == {r["id"]: (r["props"]["pipeline"], r["props"]["createdate"]) for r in full}
     assert {c for r in slim for c in r["companies"]} == {c for r in full for c in ((r["props"].get("_assoc") or {}).get("companies") or [])}
     assert all("extra" not in r for r in slim)
+
+
+def test_a_pipeline_name_with_a_trailing_space_still_matches_its_stages():
+    ids = PL.open_stage_ids({"s1": "Qualified (Client Services - Sales)"}, {"P1": "Client Services - Sales "}, ["P1"])
+    assert ids == ["s1"]

@@ -374,7 +374,7 @@ def window_start(now):
 
 def open_stage_ids(d_st, d_pl, keep_pl):
     """The stage ids of the kept pipelines whose reports are 'in progress' by the rules sheet (stage labels read 'Stage (Pipeline)')."""
-    names = {d_pl[i] for i in keep_pl}
+    names = {d_pl[i].strip() for i in keep_pl}
     return sorted(sid for sid, label in d_st.items() if stage_pipeline(label) in names and bucket(label, stage_pipeline(label)) == "in_progress")
 
 
