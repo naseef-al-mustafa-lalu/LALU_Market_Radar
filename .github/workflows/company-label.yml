@@ -1,0 +1,37 @@
+name: Link companies in HubSpot with a label
+on:
+  workflow_dispatch:
+    inputs:
+      from_ids:
+        description: 'HubSpot company ids to link from, comma-separated (for example the practices a provider group operates)'
+        required: true
+      to_id:
+        description: 'HubSpot company id they point at (for example the group company)'
+        required: true
+      label:
+        description: 'Existing company-to-company association label'
+        required: true
+        default: 'Operating Provider'
+      apply:
+        description: 'Write the links and a note on each (1) or only check (0)'
+        required: true
+        default: '0'
+
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: hubspot-sync
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Link the companies
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          FROM_IDS: ${{ inputs.from_ids }}
+          TO_ID: ${{ inputs.to_id }}
+          LABEL: ${{ inputs.label }}
+          APPLY: ${{ inputs.apply }}
+        run: python -m src.company_label
