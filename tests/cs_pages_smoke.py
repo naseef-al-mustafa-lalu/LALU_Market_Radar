@@ -1,4 +1,4 @@
-"""Browser check of the Customer Success pages (v2.1.0: pages without data, reading the synced datasets).
+"""Browser check of the Customer Success pages (v3.0.0: pages without data, reading the synced datasets).
 
     CS_BUNDLE=<build/cs/_dc.json> CS_DATA_DIR=<folder of dataset .json files> [CS_OLD_BUNDLE=<the v2.0.0 _dc.json>] [SHOT_DIR=...] python tests/cs_pages_smoke.py
 
@@ -133,7 +133,7 @@ def main():
             pg.close()
 
             if OLD:
-                # Same practice, v2.0.0 page against v2.1.0 page: list the text that changed
+                # Same practice, v2.0.0 page against v3.0.0 page: list the text that changed
                 pages = [("Main", None), ("Practices", None), ("Conversion", None)] + [(t, "N82117") for t in ("Portfolio", "ReportMix", "Finance", "Account", "Export")]
                 old_pg, old_fr, _ = open_dash(OLD, {})
                 new_pg, new_fr, _ = open_dash(BUNDLE, DATA)

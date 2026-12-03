@@ -4,7 +4,7 @@
     python tools/build_cs_dashboard.py <folder with the .dc.html pages> [<output folder>]
 
 Writes dashboards/cs/index.html (a generic shell, committed) and <output>/_dc.json (default build/cs): the pages WITHOUT data
-(v2.1.0). tools/cs_bind.py takes every figure out of the design pages; the pages read the datasets the CS sync publishes (meta,
+(v3.0.0). tools/cs_bind.py takes every figure out of the design pages; the pages read the datasets the CS sync publishes (meta,
 overview, practices, conversion, settings and one p_<CODE> per practice). tools/publish_dashboard.py stores the bundle in Supabase
 (dashboard 'cs', row '_dc'); it is still not committed, as the design is private. Only fonts, the base greys and the logo are
 mapped to Atlas's, and the pages' own header is hidden inside Atlas (Atlas shows the pages in its second row)."""
@@ -164,7 +164,7 @@ for f in sorted(src.glob('*.dc.html')):
     # in-page tabs drawn by the page logic: Atlas teal underline, semibold
     if sm: sm_script = re.sub(r"line: on \? '#1F4FB8' : 'transparent', weight: on \? '700' : '500'", "line: on ? '#30B0C0' : 'transparent', weight: on ? '600' : '600'", sm.group(2))
     else: sm_script = ''
-    # (v2.1.0: the Overview's script is replaced by tools/cs_pages/Main.js, which draws paired tiles from the data; the design script's figures are not used)
+    # (v3.0.0: the Overview's script is replaced by tools/cs_pages/Main.js, which draws paired tiles from the data; the design script's figures are not used)
     pages[f.stem.replace('.dc', '')] = {'title': html.unescape(title), 'tpl': restructure(f.stem.replace('.dc', ''), atlas(body, styles=True)), 'css': atlas(css), 'script': atlas(sm_script), 'props': props}
 assert all(p in pages for p, _ in NAV), 'missing a top-level page'
 design.bind(pages)

@@ -124,12 +124,12 @@ def publish(datasets, target, rest):
 
 def main():
     need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "HUBSPOT_TOKEN", "OPS_HUBSPOT_TOKEN")
-    from .cs.props import GuardedHub
+    from .cs.props import GuardedHub, ReadOnlyHub
     from .cs.pull import pull
     from .hubspot_sync import Hub
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     target = LIVE if publish_enabled() else SHADOW
-    ops_raw, sales = Hub(os.environ["OPS_HUBSPOT_TOKEN"]), GuardedHub(Hub(os.environ["HUBSPOT_TOKEN"]), "sales")
+    ops_raw, sales = ReadOnlyHub(Hub(os.environ["OPS_HUBSPOT_TOKEN"])), GuardedHub(ReadOnlyHub(Hub(os.environ["HUBSPOT_TOKEN"])), "sales")   # reads only, whatever the code above asks
     holder = {}
 
     def guard(props_map):

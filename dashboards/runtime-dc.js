@@ -3,7 +3,7 @@
    <sc-if> branches and event bindings (onClick="{{ fn }}"), plus a `class Component extends DCLogic` with renderVals(),
    state and setState(). This file renders those pages unchanged, reading them (and their data) from Supabase
    (table dashboard_datasets, dashboard 'cs', row '_dc') through the signed-in Atlas client of the parent page.
-   From v2.1.0 the pages carry no data: they read the datasets the Customer Success sync publishes (window.CS: meta, overview,
+   From v3.0.0 the pages carry no data: they read the datasets the Customer Success sync publishes (window.CS: meta, overview,
    practices, conversion, settings) and, for a practice profile or practice report, that practice's own row p_<ODS code>,
    fetched when the practice is opened. A bundle without "version": 2 (the v2.0.0 mockup) still renders as before.
    Links between pages (<a href="Practices.dc.html">) switch pages in place; Atlas shows the top-level pages in its second row. */
@@ -157,7 +157,7 @@
       sp.title = live ? 'Live: as of today, ignores the Period filter' : 'A fixed window, not the Period filter';
     });
   }
-  /* ---------- the open practice (v2.1.0): its own profile row, fetched when it is opened ---------- */
+  /* ---------- the open practice (v3.0.0): its own profile row, fetched when it is opened ---------- */
   const PRACTICE_PAGES = /^(Portfolio|ReportMix|Finance|Account|Export\w*)$/;
   let SB = null, CODE = (START && START.code) || (() => { try { return localStorage.getItem('csmPractice') || ''; } catch (e) { return ''; } })();
   const profileCache = {};

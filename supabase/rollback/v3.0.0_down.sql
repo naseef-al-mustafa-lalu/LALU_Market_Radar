@@ -1,4 +1,4 @@
--- ROLLBACK of Atlas v2.1.0 in Supabase (migration 20261203000138): removes the Customer Success sync's database parts and puts the
+-- ROLLBACK of Atlas v3.0.0 in Supabase (migration 20261203000138): removes the Customer Success sync's database parts and puts the
 -- snapshot kinds back as they were. Run in the Supabase SQL editor only when rolling back, AFTER the site is reverted and the
 -- v2.0.0 CS bundle has been republished (python tools/publish_dashboard.py cs <v2.0.0 package>/data/cs). The Sales dashboard is not touched.
 begin;

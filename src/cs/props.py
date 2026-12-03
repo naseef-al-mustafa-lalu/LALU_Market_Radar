@@ -69,6 +69,32 @@ def allowed(portal, obj, props_map):
     return set(props_map["deal" if obj == "deals" else "company"].values())
 
 
+def is_read(method, path):
+    """True only for a read: GET, or a POST to a search or a batch read (HubSpot's way of asking a question). Anything else would change HubSpot."""
+    p = str(path or "")
+    if not p.startswith("/") or ".." in p or "://" in p:
+        return False
+    p = p.split("?")[0]
+    return method == "GET" or (method == "POST" and (p.endswith("/search") or p.endswith("/batch/read")))
+
+
+class ReadOnlyHub:
+    """Under every CS client, the ops portal's included: whatever the code above asks, only reads leave this process, so neither portal can be written
+    (the allowlists in GuardedHub decide *what* may be read; this decides that nothing may be changed)."""
+
+    def __init__(self, hub):
+        self.hub = hub
+
+    @property
+    def calls(self):
+        return getattr(self.hub, "calls", 0)
+
+    def call(self, method, path, **kw):
+        if not is_read(method, path):
+            raise PermissionError(f"CS sync: {method} {path} is not a read; the HubSpot portals are read only")
+        return self.hub.call(method, path, **kw)
+
+
 class GuardedHub:
     """A HubSpot client that only lets the allowlisted reads through (test C2). Writes are refused outright."""
     READ_PATHS = ("/crm/v3/objects/", "/crm/v4/associations/", "/crm/v3/pipelines/", "/crm/v3/properties/", "/crm/v3/owners", "/account-info/v3/details")
@@ -91,7 +117,7 @@ class GuardedHub:
     def call(self, method, path, **kw):
         if not path.startswith(self.READ_PATHS):
             raise PermissionError(f"CS sync: {method} {path} is not an allowed read")
-        if method not in ("GET", "POST") or (method == "POST" and not (path.endswith("/search") or path.endswith("/batch/read"))):
+        if not is_read(method, path):
             raise PermissionError(f"CS sync: {method} {path} would change HubSpot")
         if path.startswith("/crm/v3/objects/"):
             obj = path.split("/")[4]

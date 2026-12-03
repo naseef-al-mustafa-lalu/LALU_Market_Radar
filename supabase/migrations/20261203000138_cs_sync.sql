@@ -1,4 +1,4 @@
--- Customer Success sync (v2.1.0): the CS pages carry no data; the CS sync builds every dataset from HubSpot after the Sales sync, in the same
+-- Customer Success sync (v3.0.0): the CS pages carry no data; the CS sync builds every dataset from HubSpot after the Sales sync, in the same
 -- run framework (dashboard_sync_state / snapshot / runs). Re-runnable.
 
 -- 1. Snapshot kinds for the CS sync: report deals and their companies (ops portal), CS tasks and Conversion (CS) pipeline deals (sales portal),

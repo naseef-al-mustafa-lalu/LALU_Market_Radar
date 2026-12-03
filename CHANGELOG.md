@@ -1,7 +1,8 @@
 # Changelog
 
-## 2.1.0 (December 2026)
-Customer Success: live data, every practice its own.
+## 3.0.0 (December 2026)
+Customer Success: live data, every practice its own. A major version (it was prepared as 2.1.0): the CS pages, datasets and sync replace the v2.0.0 mockup,
+so the whole release can be rolled back to the v2.0.0 state (branch `backup/pre-v3.0.0` = main 98e83f3, R1 to R3 in the release notes).
 - The Customer Success pages carry no data: Overview (all five sections), All practices, the four profile tabs, Freemium conversion, Settings and
   the four practice reports read the datasets the Customer Success sync publishes. Every practice opens its own profile (no sample profiles,
   no mockup note) and its practice report is generated from its own figures with the template for its plan. Pay as you go and Freemium are
@@ -14,7 +15,9 @@ Customer Success: live data, every practice its own.
   synced. One builder (`src/cs/work.py`) for the sync and for the export tools.
 - The team's CS settings are saved centrally (dataset `settings`, function `cs_save_settings`, admins) and used by the next sync.
 - Admin › Dashboards and syncs › Sync log lists the Sales and Customer Success runs.
-- Migration `20261203000138_cs_sync.sql`; rollback `supabase/rollback/v2.1.0_down.sql`.
+- The ops portal is read only by construction: its client refuses every call but a read (GET, search, batch read) before any request leaves the process, on top of the
+  allowlists; a test fails if the ops token is used anywhere else or any write call appears in the CS code.
+- Migration `20261203000138_cs_sync.sql`; rollback `supabase/rollback/v3.0.0_down.sql`.
 
 ## 2.0.0 (December 2026)
 Major release: Atlas becomes the home for the commercial and Customer Success teams.

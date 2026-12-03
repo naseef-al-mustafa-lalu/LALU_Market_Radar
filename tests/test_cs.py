@@ -1,4 +1,4 @@
-"""Customer Success engine and sync (v2.1.0), with made-up records only (no practice data in the repository).
+"""Customer Success engine and sync (v3.0.0), with made-up records only (no practice data in the repository).
 The checks against the owner's real exports and the calculation workbook are tests/cs_workbook_check.py, tests/cs_sync_check.py and
 tests/cs_pages_smoke.py (private files, run by the release agent)."""
 import json
