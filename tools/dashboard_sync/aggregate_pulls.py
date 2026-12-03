@@ -60,6 +60,7 @@ def series(C, labels, W):
         put("f_er" + suf, [c for c in A if ge(c, "N", t0) and has(c, "E")], lambda c: (month(c[E["N"]]), R(c)))
         put("f_er2" + suf, [c for c in A if ge(c, "N", t0) and has(c, "E") and nonimport(c)], lambda c: (month(c[E["N"]]), R(c)))
     put("f_nr", [c for c in A if ge(c, "N", W["month_from"]) and nonimport(c)], lambda c: (month(c[E["N"]]), R(c)))
+    put("f_nr_w", [c for c in A if ge(c, "N", W["cohort"]) and nonimport(c)], lambda c: (month(c[E["N"]]), R(c)))   # from April 2025, so the older months follow HubSpot every run (the check against HubSpot counts from April 2025)
     put("f_nr_d", [c for c in A if ge(c, "N", W["window"]) and nonimport(c)], lambda c: (day(c[E["N"]]), R(c)))
     ha = labels["has"]
     put("s_cust_src", [c for c in A if ge(c, "C", W["month_from"])], lambda c: (month(c[E["C"]]), ha(c)))

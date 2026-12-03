@@ -59,3 +59,20 @@ def test_stage_totals_use_hubspots_own_counts_and_labels(tmp_path):
     A.write_all(C, p, datetime(2026, 11, 30, tzinfo=timezone.utc), labels, str(tmp_path), {"lead": 7})
     line = (tmp_path / "c_stage_totals.tsv").read_text().splitlines()[1].split("\t")
     assert line[0] == "Brand New (lead)" and line[1] == "7"   # HubSpot's count, not the one worked out from the snapshot
+
+
+def test_non_import_funnel_is_read_from_april_2025_every_run(tmp_path):
+    """The check against HubSpot counts non-import contacts from April 2025: the series behind it must cover those older months too, or a later change in them breaks the check for good."""
+    import aggregate_pulls as A
+    from datetime import datetime, timezone
+    ms = lambda y, m, d: str(int(datetime(y, m, d, tzinfo=timezone.utc).timestamp() * 1000))  # noqa: E731
+    C = {"1": {"lifecyclestage": "lead", "source_category": "Sales", "job_role_standardised": "GP", "hs_v2_date_entered_lead": ms(2025, 6, 10)},
+         "2": {"lifecyclestage": "lead", "source_category": "Import", "job_role_standardised": "GP", "hs_v2_date_entered_lead": ms(2025, 6, 11)},
+         "3": {"lifecyclestage": "lead", "source_category": "Sales", "job_role_standardised": "GP", "hs_v2_date_entered_lead": ms(2026, 10, 5)},
+         "4": {"lifecyclestage": "lead", "source_category": "Sales", "job_role_standardised": "GP", "hs_v2_date_entered_lead": ms(2025, 3, 20)}}   # before April 2025: outside both
+    labels = {"src": lambda c: "x", "has": lambda c: "y", "stl": {}}
+    p = {"today": "2026-11-30", "window": "2026-11-06", "day_from": "2026-11-26", "month_from": "2026-09-01", "eng_from": "2026-02-01"}
+    A.write_all(C, p, datetime(2026, 11, 30, tzinfo=timezone.utc), labels, str(tmp_path), {"lead": 4})
+    total = lambda name: sum(int(line.split("\t")[-1]) for line in (tmp_path / name).read_text().splitlines()[1:] if line.count("\t") >= 2 and line.split("\t")[-1].isdigit())  # noqa: E731
+    assert total("f_nr_w.tsv") == 2   # June 2025 and October 2026, not the import, not March 2025
+    assert total("f_nr.tsv") == 1     # only the recent window

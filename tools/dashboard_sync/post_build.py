@@ -7,7 +7,7 @@ import settings as ST
 A = ST.ASSETS
 def run(P, B):
     fnl = json.load(open(A + 'mkt_fnl.json'))
-    for key, name, km in (('es', 'f_es_w', S.src_label), ('er', 'f_er_w', S.role_label), ('er2', 'f_er2_w', S.role_label)):
+    for key, name, km in (('es', 'f_es_w', S.src_label), ('er', 'f_er_w', S.role_label), ('er2', 'f_er2_w', S.role_label), ('nr', 'f_nr_w', S.role_label)):
         fnl[key] = S.swap_periods(fnl[key], S.grouped_months(P + name + '.tsv', km), '2025-04-01')
     n = {S.code(r[0]): int(r[1]) for r in S.read_tsv(P + 'c_stage_totals.tsv')}; now = {'new': n['lead'], 'engaged': n['2207373534'], 'mql': n['marketingqualifiedlead']}
     dd = json.load(open(A + 'mkt_daily.json')); dd['now'] = now
