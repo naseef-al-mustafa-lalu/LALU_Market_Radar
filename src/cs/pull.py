@@ -4,11 +4,14 @@ company from the sales portal; meta: labels, pipelines and HubSpot's own counts 
 Report deals: those in every deal pipeline of the ops portal except the Lalu Hub ones (owner rule), created on or after 1 January of the year
 before the run (so January can still compare with December). Full run (Mondays, UK): every one, by search windows of creation date that stay
 under HubSpot's 10,000-result limit, and the snapshot drops what HubSpot no longer has. Daily run: what changed since the last cut minus an hour;
-then the stored count of each pipeline is compared with HubSpot's own total and a pipeline that differs is read again in full.
+then the stored count of each pipeline is compared with HubSpot's own total and a pipeline that differs is reconciled by creation month: only the months whose counts differ are compared by ID
+(IDs only; details are fetched just for deals the copy lacks), with a call budget and one attempt per run. The Monday full run is the weekly safety net.
 Services and their companies are few (hundreds) and are read in full every run. So are the CS team's tasks (owned by the members of the HubSpot team
 "Customer Success") and the Conversion (CS) pipeline deals, with their contacts' name, email and phone and their companies' names embedded (kinds
 cs_task and conv_deal), for the Tasks and Conversion pipeline pages. Counts only in logs."""
+import bisect
 import os
+import time
 from datetime import datetime, timedelta, timezone
 
 from ..hubspot_sync import chunks
@@ -16,6 +19,10 @@ from .props import CONV_ENUMS, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_
 from .work import CONV_PIPELINE, CONV_STAGES
 
 SEARCH_LIMIT = 9500
+LEAF_MAX = 300         # a creation range with this many deals or fewer is compared by IDs (about 3 light calls), not split further
+CALL_BUDGET = 400      # HubSpot calls one run may spend reconciling report deals, all pipelines together
+LAG_WAIT = 120         # seconds to wait, once per run, before one recount when nothing explained a difference (HubSpot's search counts can lag a few minutes)
+HOUR = 3600 * 1000
 KIND_OBJ = {"report_deal": "deals", "ops_company": "companies", "service": "0-162", "company": "companies", "cs_task": "tasks", "conv_deal": "deals"}
 
 
@@ -210,6 +217,123 @@ def drop_unseen(rest, dashboard, kind, seen):
     return len(stale)
 
 
+# ---------------- reconciling the stored report deals with HubSpot, by creation month ----------------
+class BudgetExceeded(Exception):
+    pass
+
+
+class Budget:
+    """Counts the HubSpot calls made through it and refuses the one after the limit."""
+
+    def __init__(self, hub, limit):
+        self.hub, self.limit, self.used = hub, limit, 0
+
+    def call(self, method, path, **kw):
+        if self.used >= self.limit:
+            raise BudgetExceeded()
+        self.used += 1
+        return self.hub.call(method, path, **kw)
+
+
+def month_edges(start, end_ms):
+    """[(lo, hi)] in epoch ms, one per calendar month from `start` (UTC) up to end_ms (the last one ends at end_ms)."""
+    out, m = [], start
+    while _ms(m) < end_ms:
+        nxt = (m.replace(day=28) + timedelta(days=4)).replace(day=1)
+        out.append((_ms(m), min(_ms(nxt), end_ms)))
+        m = nxt
+    return out
+
+
+class StoredCopy:
+    """The stored deals of one pipeline: id -> creation time (ms), with counts per creation range."""
+
+    def __init__(self, items):
+        self.ms = dict(items)
+        self._sorted = None
+
+    def count(self, lo, hi):
+        if self._sorted is None:
+            self._sorted = sorted(self.ms.values())
+        return bisect.bisect_left(self._sorted, hi) - bisect.bisect_left(self._sorted, lo)
+
+    def ids(self, lo, hi):
+        return {i for i, t in self.ms.items() if lo <= t < hi}
+
+    def add(self, i, t):
+        self.ms[i], self._sorted = t, None
+
+    def remove(self, i):
+        self.ms.pop(i, None)
+        self._sorted = None
+
+
+def reconcile_pipeline(rest, hub, dashboard, P, pid, copy, start, end_ms, deal_props, run_id, now, waited, sleep=time.sleep):
+    """Bring the stored deals of one pipeline in step with HubSpot without reading the pipeline again: compare HubSpot's count with the stored count for each creation month
+    (one call each), split a differing month in halves by count until a range is small, then compare that range's IDs (IDs only) and fetch details only for the deals the
+    copy is missing; stored deals HubSpot no longer returns are removed. One attempt per run: the only repeat is a single recount after a short wait when the IDs explained
+    nothing (search counts lag). Returns a summary dict; stops quietly when the budget is spent."""
+    cd, pl = P["deal"]["create_date"], P["deal"]["pipeline"]
+    flt = [{"propertyName": pl, "operator": "EQ", "value": pid}]
+    res = {"months": [], "added": 0, "removed": 0, "stopped": False, "final": None, "waited": False}
+
+    def hs_count(lo, hi):
+        return total(hub, "deals", flt + [{"propertyName": cd, "operator": "GTE", "value": str(lo)}, {"propertyName": cd, "operator": "LT", "value": str(hi)}])
+
+    def compare_ids(lo, hi):
+        listed = {str(r["id"]): _iso_ms(r["properties"][cd]) for r in search(hub, "deals", flt, [cd], cd, lo, hi, cd)}
+        have = copy.ids(lo, hi)
+        stale = sorted(have - set(listed))
+        missing = sorted(set(listed) - have)
+        if stale:
+            rest.delete_in("dashboard_sync_snapshot", "id", stale, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+            for i in stale:
+                copy.remove(i)
+        if missing:
+            recs = batch_read(hub, "deals", missing, deal_props)
+            links = assoc(hub, "deals", "companies", {str(r["id"]) for r in recs})
+            store(rest, dashboard, "report_deal", [keep(r, {"companies": links.get(str(r["id"]), [])}) for r in recs], run_id, now)
+            for r in recs:
+                copy.add(str(r["id"]), listed.get(str(r["id"])) or _iso_ms(r["properties"][cd]))
+        res["added"] += len(missing)
+        res["removed"] += len(stale)
+
+    def narrow(lo, hi, hs_n, st_n):
+        if hs_n == st_n:
+            return
+        if hs_n <= LEAF_MAX or hi - lo <= HOUR:
+            compare_ids(lo, hi)
+            return
+        mid = (lo + hi) // 2
+        left = hs_count(lo, mid)
+        narrow(lo, mid, left, copy.count(lo, mid))
+        narrow(mid, hi, hs_n - left, copy.count(mid, hi))
+
+    def one_pass():
+        differing = []
+        for lo, hi in month_edges(start, end_ms):
+            hs_n, st_n = hs_count(lo, hi), copy.count(lo, hi)
+            if hs_n != st_n:
+                differing.append((abs(hs_n - st_n), lo, hi, hs_n, st_n))
+        for _, lo, hi, hs_n, st_n in sorted(differing):   # the smallest differences first: a spent budget leaves the largest for the next run
+            res["months"].append(datetime.fromtimestamp(lo / 1000, timezone.utc).strftime("%Y-%m"))
+            narrow(lo, hi, hs_n, st_n)
+
+    try:
+        before = res["added"] + res["removed"]
+        one_pass()
+        res["final"] = (hs_count(start_ms := _ms(start), end_ms), len(copy.ms))
+        if res["final"][0] != res["final"][1] and res["added"] + res["removed"] == before and not waited:
+            waited.append(pid)   # one wait per run, whichever pipeline needs it first
+            res["waited"] = True
+            sleep(LAG_WAIT)
+            one_pass()
+            res["final"] = (hs_count(start_ms, end_ms), len(copy.ms))
+    except BudgetExceeded:
+        res["stopped"] = True
+    return res
+
+
 def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     """The `pull` of dashboard_sync.run for dashboard state['dashboard'] ('cs' or 'cs_shadow'). hub_ops / hub_sales are GuardedHub clients
     (guard(props_map) re-wraps the ops one once its properties are resolved)."""
@@ -256,21 +380,33 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         if removed:
             notes.append(f"{removed} report deals no longer in HubSpot (or outside the window) removed from the snapshot")
     else:
-        have = {}
+        # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
+        start_ms, end_ms = _ms(start), _ms(now) + 60000
+        per_pipeline, old = {}, []
         for r in stored(rest, dashboard, "report_deal", "id,props"):
-            pid = (r["props"] or {}).get(P["deal"]["pipeline"])
-            have[pid] = have.get(pid, 0) + 1
+            props = r["props"] or {}
+            t = _iso_ms(props[P["deal"]["create_date"]]) if props.get(P["deal"]["create_date"]) else None
+            if t is not None and t < start_ms:
+                old.append(r["id"])
+            else:
+                per_pipeline.setdefault(props.get(P["deal"]["pipeline"]), {})[r["id"]] = t if t is not None else end_ms
+        if old:
+            rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+            notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window) removed from the snapshot")
+        budget, waited = Budget(hub_ops, CALL_BUDGET), []
         for pid in keep_pl:
-            if have.get(pid, 0) != totals[pid]:
-                again = search(hub_ops, "deals", [{"propertyName": P["deal"]["pipeline"], "operator": "EQ", "value": pid}], deal_props, P["deal"]["create_date"], _ms(start), _ms(now) + 1, P["deal"]["create_date"])
-                ln = assoc(hub_ops, "deals", "companies", {str(r["id"]) for r in again})
-                rr = [keep(r, {"companies": ln.get(str(r["id"]), [])}) for r in again]
-                store(rest, dashboard, "report_deal", rr, run_id, now)
-                ids = {i for i, _ in rr}
-                gone = [r["id"] for r in stored(rest, dashboard, "report_deal", "id,props") if (r["props"] or {}).get(P["deal"]["pipeline"]) == pid and r["id"] not in ids]
-                if gone:
-                    rest.delete_in("dashboard_sync_snapshot", "id", gone, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
-                notes.append(f"pipeline {labels['deal_pipelines'][pid]}: the snapshot's count differed from HubSpot's, so it was read again ({len(gone)} removed)")
+            copy = StoredCopy(per_pipeline.get(pid, {}).items())
+            if len(copy.ms) == totals[pid]:
+                continue
+            name = labels["deal_pipelines"][pid]
+            res = reconcile_pipeline(rest, budget, dashboard, P, pid, copy, start, end_ms, deal_props, run_id, now, waited)
+            where = ", ".join(res["months"]) or "no month"
+            if res["stopped"]:
+                notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; the {CALL_BUDGET}-call budget was spent while reconciling (months {where}: {res['added']} added, {res['removed']} removed so far), the rest waits for the next run")
+            elif res["final"] and res["final"][0] != res["final"][1]:
+                notes.append(f"pipeline {name}: still differs after reconciling months {where} (HubSpot {res['final'][0]:,}, snapshot {res['final'][1]:,}; {res['added']} added, {res['removed']} removed" + ("; waited once for HubSpot's counts to settle" if res["waited"] else "") + ")")
+            else:
+                notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
     # the companies of every stored report deal (practices): read again each run, they are few
     co_ids = set()
     for r in stored(rest, dashboard, "report_deal", "id,props"):

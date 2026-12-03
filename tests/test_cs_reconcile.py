@@ -1,0 +1,170 @@
+"""Reconciling the stored report deals with HubSpot by creation month: made-up deals, a fake HubSpot and a fake snapshot store (no data, no network)."""
+from datetime import datetime, timezone
+
+from src.cs import pull as PL
+
+START = datetime(2025, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+P = {"deal": {"pipeline": "pipeline", "create_date": "createdate", "modified": "hs_lastmodifieddate"}}
+DEAL_PROPS = ["pipeline", "createdate"]
+
+
+def iso(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def ms(y, m, d, h=12):
+    return int(datetime(y, m, d, h, tzinfo=timezone.utc).timestamp() * 1000)
+
+
+class FakeHub:
+    """Deals live in self.deals {id: (pipeline, created ms)}; counts what is asked."""
+
+    def __init__(self, deals):
+        self.deals, self.calls, self.kinds, self.lag_at = dict(deals), 0, {"count": 0, "list": 0, "batch": 0}, None
+
+    def _match(self, flt):
+        out = dict(self.deals)
+        for f in flt:
+            n, op = f["propertyName"], f["operator"]
+            if n == "pipeline":
+                out = {i: v for i, v in out.items() if v[0] == f["value"]}
+            elif n == "createdate":
+                x = int(f["value"])
+                out = {i: v for i, v in out.items() if (v[1] >= x if op == "GTE" else v[1] < x)}
+        return out
+
+    def call(self, method, path, **kw):
+        self.calls += 1
+        body = kw.get("json") or {}
+        if path.endswith("/deals/search"):
+            hit = sorted(self._match(body["filterGroups"][0]["filters"]).items(), key=lambda kv: kv[1][1])
+            if body.get("limit") == 1 and body.get("properties") == ["hs_object_id"]:
+                self.kinds["count"] += 1
+                lag = 0
+                if self.lag_at is not None:   # search lag: any count whose creation range contains this moment is one ahead of the truth until time passes
+                    cr = [(f["operator"], int(f["value"])) for f in body["filterGroups"][0]["filters"] if f["propertyName"] == "createdate"]
+                    lag = int(all((x <= self.lag_at) if op == "GTE" else (self.lag_at < x) for op, x in cr))
+                return {"total": len(hit) + lag, "results": []}
+            self.kinds["list"] += 1
+            after = int(body.get("after") or 0)
+            page = hit[after:after + 100]
+            nxt = {"paging": {"next": {"after": str(after + 100)}}} if after + 100 < len(hit) else {}
+            return {"total": len(hit), "results": [{"id": i, "properties": {"pipeline": v[0], "createdate": iso(v[1])}} for i, v in page], **nxt}
+        if path.endswith("/deals/batch/read"):
+            self.kinds["batch"] += 1
+            return {"results": [{"id": x["id"], "properties": {"pipeline": self.deals[x["id"]][0], "createdate": iso(self.deals[x["id"]][1])}} for x in body["inputs"]]}
+        if "associations" in path:
+            return {"results": []}
+        raise AssertionError(path)
+
+
+class FakeRest:
+    def __init__(self, stored):
+        self.rows = {i: {"id": i, "props": {"pipeline": v[0], "createdate": iso(v[1])}} for i, v in stored.items()}
+        self.deleted = []
+
+    def select_all(self, table, cols, order="id", params=None, page=1000):
+        return list(self.rows.values())
+
+    def upsert(self, table, rows, on_conflict, batch=500):
+        for r in rows:
+            self.rows[r["id"]] = {"id": r["id"], "props": r["props"]}
+
+    def delete_in(self, table, column, values, chunk=200, extra=None):
+        for v in values:
+            self.rows.pop(str(v), None)
+            self.deleted.append(str(v))
+
+
+def world(n_per_month=150, months=((2026, 10), (2026, 11)), pid="P1"):
+    deals, k = {}, 0
+    for y, m in months:
+        for d in range(n_per_month):
+            k += 1
+            deals[str(k)] = (pid, ms(y, m, 1 + d % 27, d % 24))
+    return deals
+
+
+def run(hub_deals, stored, budget=400, waits=None):
+    hub, rest = FakeHub(hub_deals), FakeRest(stored)
+    copy = PL.StoredCopy({i: v[1] for i, v in stored.items() if v[0] == "P1"}.items())
+    end_ms = PL._ms(NOW) + 60000
+    res = PL.reconcile_pipeline(rest, PL.Budget(hub, budget), "cs_shadow", P, "P1", copy, START, end_ms, DEAL_PROPS, 7, NOW, [], sleep=lambda s: (waits.append(s) if waits is not None else None))
+    return hub, rest, res
+
+
+def test_a_deleted_deal_rereads_only_its_own_month():
+    deals = world()
+    gone = "10"
+    hub_deals = {i: v for i, v in deals.items() if i != gone}
+    hub, rest, res = run(hub_deals, deals)
+    assert res["removed"] == 1 and res["added"] == 0 and gone in rest.deleted and res["months"] == ["2026-10"] and res["final"] == (len(hub_deals), len(hub_deals))
+    assert hub.kinds["batch"] == 0 and hub.calls < 50, hub.calls   # nothing fetched in full; a few dozen light calls, not the whole pipeline
+
+
+def test_a_deal_the_copy_lacks_is_added_with_its_details():
+    deals = world()
+    stored = {i: v for i, v in deals.items() if i != "20"}
+    hub, rest, res = run(deals, stored)
+    assert res["added"] == 1 and "20" in rest.rows and hub.kinds["batch"] == 1 and res["final"][0] == res["final"][1]
+
+
+def test_a_deal_moved_to_another_pipeline_leaves_the_stale_copy_removed():
+    deals = world()
+    hub_deals = {**deals, "30": ("P2", deals["30"][1])}   # HubSpot has it in another pipeline; the stored copy still says P1
+    hub, rest, res = run(hub_deals, deals)
+    assert res["removed"] == 1 and "30" in rest.deleted
+
+
+def test_a_big_month_is_split_by_count_not_read_whole():
+    deals = world(n_per_month=1500, months=((2026, 11),))
+    hub_deals = {i: v for i, v in deals.items() if i != "700"}
+    hub, rest, res = run(hub_deals, deals)
+    assert res["removed"] == 1 and res["final"][0] == res["final"][1]
+    assert hub.kinds["list"] < 15 and hub.calls < 60, (hub.kinds, hub.calls)   # a full re-read of 1,500 deals alone is 15 list calls plus detail reads
+
+
+def test_the_budget_stops_reconciling_quietly():
+    deals = world(n_per_month=1500, months=((2026, 10), (2026, 11)))
+    hub_deals = {i: v for i, v in deals.items() if i not in ("5", "2000")}
+    hub, rest, res = run(hub_deals, deals, budget=30)
+    assert res["stopped"] is True and hub.calls <= 30
+
+
+def lagging(deals):
+    hub = FakeHub(deals)
+    hub.lag_at = ms(2026, 11, 5)
+    return hub
+
+
+def settle(hub, waits):
+    def sleep(s):
+        waits.append(s)
+        hub.lag_at = None   # time passes: HubSpot's counts catch up
+    return sleep
+
+
+def test_when_nothing_explains_a_difference_it_waits_once_and_recounts_and_never_loops():
+    deals = world()
+    hub, rest, waits = lagging(deals), FakeRest(deals), []
+    copy = PL.StoredCopy({i: v[1] for i, v in deals.items()}.items())
+    res = PL.reconcile_pipeline(rest, PL.Budget(hub, 400), "cs_shadow", P, "P1", copy, START, PL._ms(NOW) + 60000, DEAL_PROPS, 7, NOW, [], sleep=settle(hub, waits))
+    assert waits == [PL.LAG_WAIT] and res["waited"] and res["added"] == res["removed"] == 0 and res["final"][0] == res["final"][1]
+
+
+def test_the_wait_happens_once_per_run_across_pipelines():
+    deals = world()
+    waited, slept = [], []
+    out = []
+    for _ in range(2):
+        hub = lagging(deals)
+        copy = PL.StoredCopy({i: v[1] for i, v in deals.items()}.items())
+        out.append(PL.reconcile_pipeline(FakeRest(deals), PL.Budget(hub, 400), "cs_shadow", P, "P1", copy, START, PL._ms(NOW) + 60000, DEAL_PROPS, 7, NOW, waited, sleep=settle(hub, slept)))
+    assert len(waited) == 1 and slept == [PL.LAG_WAIT] and out[0]["waited"] and not out[1]["waited"] and out[1]["final"][0] != out[1]["final"][1]   # the second one stays honest: it still differs
+
+
+def test_month_edges_cover_the_window_to_the_minute_after_now():
+    edges = PL.month_edges(START, PL._ms(NOW) + 60000)
+    assert edges[0][0] == PL._ms(START) and edges[-1][1] == PL._ms(NOW) + 60000 and len(edges) == 24
+    assert all(a[1] == b[0] for a, b in zip(edges, edges[1:]))   # no gap, no overlap
