@@ -210,3 +210,17 @@ def test_open_deals_older_than_the_window_are_read_in_groups_of_a_hundred():
     stage_sets = [next(x["values"] for x in f if x["propertyName"] == "dealstage") for f in seen]
     assert [len(v) for v in stage_sets] == [100, 100, 30]
     assert all(any(x["propertyName"] == "createdate" and x["operator"] == "LT" and x["value"] == str(ms(2025, 12, 1)) for x in f) for f in seen)
+
+
+def test_the_slim_read_gives_the_same_counts_and_companies_as_the_full_read():
+    from tests.cs_fakes import FakeRest as TableRest
+    rows = [{"dashboard": "cs", "kind": "report_deal", "id": str(i), "props": {"pipeline": "P1" if i % 2 else "P2", "createdate": iso(ms(2026, 10, 1 + i % 20)), "extra": "x" * 50,
+                                                                              **({"_assoc": {"companies": [f"c{i}", "c0"]}} if i % 3 else {})}} for i in range(1, 40)]
+    rest = TableRest({"dashboard_sync_snapshot": rows})
+    PP = {"deal": {"pipeline": "pipeline", "create_date": "createdate"}}
+    slim = PL.stored_slim(rest, "cs", PP)
+    full = PL.stored(rest, "cs", "report_deal", "id,props")
+    assert [r["id"] for r in slim] == [r["id"] for r in full]
+    assert {r["id"]: (r["pipe"], r["created"]) for r in slim} == {r["id"]: (r["props"]["pipeline"], r["props"]["createdate"]) for r in full}
+    assert {c for r in slim for c in r["companies"]} == {c for r in full for c in ((r["props"].get("_assoc") or {}).get("companies") or [])}
+    assert all("extra" not in r for r in slim)

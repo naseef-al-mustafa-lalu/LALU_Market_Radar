@@ -210,6 +210,13 @@ def stored(rest, dashboard, kind, cols="id"):
     return rest.select_keyset("dashboard_sync_snapshot", cols, key="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)
 
 
+def stored_slim(rest, dashboard, P):
+    """The stored report deals' id, pipeline, creation date and linked companies only (pulled out of the saved record by the database), a tenth of the volume of reading every saved field."""
+    d = P["deal"]
+    cols = f"id,pipe:props->>{d['pipeline']},created:props->>{d['create_date']},companies:props->_assoc->companies"
+    return [{"id": r["id"], "pipe": r.get("pipe"), "created": r.get("created"), "companies": r.get("companies") or []} for r in stored(rest, dashboard, "report_deal", cols)]
+
+
 def drop_unseen(rest, dashboard, kind, seen):
     stale = [r["id"] for r in stored(rest, dashboard, kind) if r["id"] not in seen]
     if stale:
@@ -439,14 +446,13 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
         start_ms, end_ms = _ms(start), _ms(now) + 60000
         per_pipeline, old = {}, []
-        for r in stored(rest, dashboard, "report_deal", "id,props"):
-            props = r["props"] or {}
-            t = _iso_ms(props[P["deal"]["create_date"]]) if props.get(P["deal"]["create_date"]) else None
+        for r in stored_slim(rest, dashboard, P):
+            t = _iso_ms(r["created"]) if r["created"] else None
             if t is not None and t < start_ms:
                 if str(r["id"]) not in open_ids:
                     old.append(r["id"])
             else:
-                per_pipeline.setdefault(props.get(P["deal"]["pipeline"]), {})[r["id"]] = t if t is not None else end_ms
+                per_pipeline.setdefault(r["pipe"], {})[r["id"]] = t if t is not None else end_ms
         if old:
             rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
             notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")
@@ -469,8 +475,8 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
                 notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
     # the companies of every stored report deal (practices): read again each run, they are few
     co_ids = set()
-    for r in stored(rest, dashboard, "report_deal", "id,props"):
-        co_ids |= set(((r["props"] or {}).get("_assoc") or {}).get("companies") or [])
+    for r in stored_slim(rest, dashboard, P):
+        co_ids |= set(r["companies"])
     co = batch_read(hub_ops, "companies", co_ids, sorted(set(P["company"].values())))
     counts["ops_company"] = store(rest, dashboard, "ops_company", [keep(c) for c in co], run_id, now)
     drop_unseen(rest, dashboard, "ops_company", {str(c["id"]) for c in co})

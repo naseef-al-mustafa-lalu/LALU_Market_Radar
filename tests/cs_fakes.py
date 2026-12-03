@@ -22,7 +22,17 @@ class FakeRest:
     def select_all(self, table, columns="*", order="id", params=None, page=1000):
         rows = [r for r in self.t.get(table, []) if self._match(r, params)]
         cols = None if columns == "*" else [c.strip() for c in columns.split(",")]
-        return [json.loads(json.dumps({k: r.get(k) for k in cols} if cols else r)) for r in sorted(rows, key=lambda r: str(r.get(order.split(".")[0])))]
+
+        def pick(r, c):   # PostgREST column forms: name, alias:props->>key, alias:props->k1->k2
+            if ":" not in c:
+                return c, r.get(c)
+            alias, expr = c.split(":", 1)
+            path = expr.replace("->>", "->").split("->")
+            v = r.get(path[0])
+            for k in path[1:]:
+                v = v.get(k) if isinstance(v, dict) else None
+            return alias, v
+        return [json.loads(json.dumps(dict(pick(r, c) for c in cols) if cols else r)) for r in sorted(rows, key=lambda r: str(r.get(order.split(".")[0])))]
 
     def select_keyset(self, table, columns="id", key="id", params=None, page=1000):
         return self.select_all(table, columns, order=key, params=params, page=page)   # same rows, same order; the paging itself is tested on the real client (test_keyset.py)
