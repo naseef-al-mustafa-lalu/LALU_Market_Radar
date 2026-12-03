@@ -218,6 +218,29 @@ def drop_unseen(rest, dashboard, kind, seen):
 
 
 # ---------------- reconciling the stored report deals with HubSpot, by creation month ----------------
+def merged_away(records, key="hs_merged_object_ids"):
+    """The IDs of records merged into the given (changed) records, from their merged-IDs property (semicolon-separated): they no longer exist in HubSpot."""
+    out = set()
+    for rec in records:
+        for i in str((rec.get("properties") or {}).get(key) or "").replace(",", ";").split(";"):
+            i = i.strip()
+            if i.isdigit() and i != str(rec["id"]):
+                out.add(i)
+    return out
+
+
+def drop_merged(rest, dashboard, recs, key, per_pipeline):
+    """Report deals merged into a deal that changed are removed from the snapshot (and from `per_pipeline`, {pipeline: {id: created ms}}) now, without a re-read. Returns the IDs removed."""
+    stored_ids = set().union(*[set(d) for d in per_pipeline.values()]) if per_pipeline else set()
+    gone = sorted(merged_away(recs, key) & stored_ids)
+    if gone:
+        rest.delete_in("dashboard_sync_snapshot", "id", gone, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+        for d in per_pipeline.values():
+            for i in gone:
+                d.pop(i, None)
+    return gone
+
+
 class BudgetExceeded(Exception):
     pass
 
@@ -393,6 +416,9 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         if old:
             rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
             notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window) removed from the snapshot")
+        merged = drop_merged(rest, dashboard, recs, P["deal"]["merged"], per_pipeline)   # merges first: they are seen on the surviving deal
+        if merged:
+            notes.append(f"{len(merged)} report deals merged away in HubSpot removed from the snapshot (from hs_merged_object_ids)")
         budget, waited = Budget(hub_ops, CALL_BUDGET), []
         for pid in keep_pl:
             copy = StoredCopy(per_pipeline.get(pid, {}).items())

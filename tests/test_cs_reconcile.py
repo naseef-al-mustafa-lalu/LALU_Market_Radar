@@ -168,3 +168,17 @@ def test_month_edges_cover_the_window_to_the_minute_after_now():
     edges = PL.month_edges(START, PL._ms(NOW) + 60000)
     assert edges[0][0] == PL._ms(START) and edges[-1][1] == PL._ms(NOW) + 60000 and len(edges) == 24
     assert all(a[1] == b[0] for a, b in zip(edges, edges[1:]))   # no gap, no overlap
+
+
+def test_merged_away_ids_are_read_from_the_surviving_deal():
+    recs = [{"id": "1", "properties": {"hs_merged_object_ids": "50;51;1;x"}}, {"id": "2", "properties": {}}, {"id": "3", "properties": {"hs_merged_object_ids": "70"}}]
+    assert PL.merged_away(recs) == {"50", "51", "70"}   # its own id and non-numbers are ignored
+
+
+def test_a_merged_away_deal_is_dropped_before_any_count_comparison():
+    deals = world()
+    rest = FakeRest(deals)
+    per = {"P1": {i: v[1] for i, v in deals.items()}}
+    gone = PL.drop_merged(rest, "cs_shadow", [{"id": "1", "properties": {"hs_merged_object_ids": "10;11;99999"}}], "hs_merged_object_ids", per)
+    assert gone == ["10", "11"] and rest.deleted == ["10", "11"] and "10" not in per["P1"] and len(per["P1"]) == len(deals) - 2   # 99999 was never stored
+    assert PL.drop_merged(rest, "cs_shadow", [], "hs_merged_object_ids", per) == []

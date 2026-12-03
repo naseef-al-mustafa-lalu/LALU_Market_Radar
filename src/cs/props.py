@@ -31,7 +31,7 @@ SALES = {
 SALES_PILOT_STAGE_LABEL = 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'   # checked against the label of hs_v2_date_entered_2551571663 each run
 
 OPS_LABELS = {
-    "deal": {"create_date": ("createdate", None), "stage": ("dealstage", None), "pipeline": ("pipeline", None), "amount": ("amount", None), "modified": ("hs_lastmodifieddate", None),
+    "deal": {"create_date": ("createdate", None), "stage": ("dealstage", None), "pipeline": ("pipeline", None), "amount": ("amount", None), "modified": ("hs_lastmodifieddate", None), "merged": ("hs_merged_object_ids", None),   # the deals merged into this one: a merge is seen on the surviving deal
              "report_type": (None, "Report Type"), "turnaround": (None, "Turnaround time"), "rejection_reason": (None, "Rejection reason"), "fee_paying": (None, "Fee Paying Deal?")},
     "company": {"name": ("name", None), "modified": ("hs_lastmodifieddate", None), "practice_code": (None, "GP Practice Code"), "ods_code": (None, "ODS code")},
 }
