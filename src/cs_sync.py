@@ -26,7 +26,7 @@ def publish_enabled(env=None):
 
 
 def snapshot(rest, dashboard, kind):
-    return {r["id"]: r["props"] for r in rest.select_all("dashboard_sync_snapshot", "id,props", order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)}
+    return {r["id"]: r["props"] for r in rest.select_keyset("dashboard_sync_snapshot", "id,props", key="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)}
 
 
 def settings(rest):

@@ -24,6 +24,9 @@ class FakeRest:
         cols = None if columns == "*" else [c.strip() for c in columns.split(",")]
         return [json.loads(json.dumps({k: r.get(k) for k in cols} if cols else r)) for r in sorted(rows, key=lambda r: str(r.get(order.split(".")[0])))]
 
+    def select_keyset(self, table, columns="id", key="id", params=None, page=1000):
+        return self.select_all(table, columns, order=key, params=params, page=page)   # same rows, same order; the paging itself is tested on the real client (test_keyset.py)
+
     def upsert(self, table, rows, on_conflict, batch=500):
         keys = on_conflict.split(",")
         tb = self.t.setdefault(table, [])

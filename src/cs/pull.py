@@ -207,7 +207,7 @@ def store(rest, dashboard, kind, rows, run_id, now):
 
 
 def stored(rest, dashboard, kind, cols="id"):
-    return rest.select_all("dashboard_sync_snapshot", cols, order="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)
+    return rest.select_keyset("dashboard_sync_snapshot", cols, key="id", params={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"}, page=1000)
 
 
 def drop_unseen(rest, dashboard, kind, seen):

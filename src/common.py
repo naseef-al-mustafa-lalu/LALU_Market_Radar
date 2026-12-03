@@ -78,6 +78,21 @@ class Rest:
                 return rows
             offset += page
 
+    def select_keyset(self, table, columns="id", key="id", params=None, page=1000):
+        """Every row in `key` order, paged by 'key greater than the last one seen' instead of OFFSET: a deep OFFSET over a large table (193,000 report deals with their properties)
+        runs into the database's statement timeout, while this reads each page from the key's index. `key` must be unique and in `columns` (it is added when missing)."""
+        cols = columns if columns == "*" or key in columns.split(",") else f"{columns},{key}"
+        rows, last = [], None
+        while True:
+            q = {"select": cols, "order": key, "limit": page, **(params or {})}
+            if last is not None:
+                q[key] = f"gt.{last}"
+            chunk = self._ok(self.s.get(f"{self.base}/{table}", params=q, timeout=120)).json()
+            rows += chunk
+            if len(chunk) < page:
+                return rows
+            last = chunk[-1][key]
+
     def upsert(self, table, rows, on_conflict, batch=500):
         # PostgREST refuses a batch whose rows do not all carry the same keys ("All object keys must match"), so rows with different keys go in separate posts
         groups = {}
