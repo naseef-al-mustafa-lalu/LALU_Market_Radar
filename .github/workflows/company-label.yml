@@ -12,6 +12,14 @@ on:
         description: 'Existing company-to-company association label'
         required: true
         default: 'Operating Provider'
+      set_name:
+        description: 'Optional: set this name on the company they point at'
+        required: false
+        default: ''
+      set_org_type:
+        description: 'Optional: set this Org Type on the company they point at (for example Group)'
+        required: false
+        default: ''
       apply:
         description: 'Write the links and a note on each (1) or only check (0)'
         required: true
@@ -33,5 +41,7 @@ jobs:
           FROM_IDS: ${{ inputs.from_ids }}
           TO_ID: ${{ inputs.to_id }}
           LABEL: ${{ inputs.label }}
+          SET_NAME: ${{ inputs.set_name }}
+          SET_ORG_TYPE: ${{ inputs.set_org_type }}
           APPLY: ${{ inputs.apply }}
         run: python -m src.company_label

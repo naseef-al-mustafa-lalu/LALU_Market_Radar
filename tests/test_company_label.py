@@ -14,3 +14,11 @@ def test_ids_from_accepts_digits_only():
     for bad in ("", None, "12;34", "a1", ","):
         with pytest.raises(SystemExit):
             ids_from(bad, "x")
+
+
+def test_changes_for_only_differences_and_blanks_ignored():
+    from src.company_label import changes_for
+    cur = {"name": "Omnes healthcare", "org_type": "practice"}
+    assert changes_for({"SET_NAME": "Omnes Healthcare Ltd", "SET_ORG_TYPE": "Group"}, cur) == {"name": "Omnes Healthcare Ltd", "org_type": "Group"}
+    assert changes_for({"SET_NAME": "Omnes healthcare", "SET_ORG_TYPE": ""}, cur) == {}
+    assert changes_for({"OTHER": "x"}, cur) == {}
