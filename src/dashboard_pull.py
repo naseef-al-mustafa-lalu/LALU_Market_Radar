@@ -35,6 +35,10 @@ SERVICE_PROPS = ["hs_name", "hs_pipeline_stage", "date_churned", "current_subscr
                  "actual_annual_contract_value__acv_"]
 
 #            kind: (object type, last-modified property, properties, associations to keep)
+for _props in (DEAL_PROPS, LEAD_PROPS, COMPANY_PROPS, SERVICE_PROPS):   # every kind carries the list of records merged into it, so a merge is seen on the surviving record
+    if "hs_merged_object_ids" not in _props:
+        _props.append("hs_merged_object_ids")
+
 KINDS = {
     "contact": ("contacts", "lastmodifieddate", CONTACT_PROPS, ["deals", "leads"]),
     "deal": ("deals", "hs_lastmodifieddate", DEAL_PROPS, ["contacts", "companies"]),
@@ -161,6 +165,17 @@ def relist(rest, hub, dashboard, kind, run_id, now):
     return n, len(stale)
 
 
+def merged_away(records):
+    """The IDs of records merged into the given (changed) records, from their hs_merged_object_ids (semicolon-separated): they no longer exist in HubSpot."""
+    out = set()
+    for rec in records:
+        for i in str((rec.get("properties") or {}).get("hs_merged_object_ids") or "").replace(",", ";").split(";"):
+            i = i.strip()
+            if i.isdigit() and i != str(rec["id"]):
+                out.add(i)
+    return out
+
+
 def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
     """The `pull` of dashboard_sync.run: fill the snapshot. Returns {'records': {kind: count}, 'cut': when this pull began, 'notes': what was removed} so the next daily run starts from here (minus an hour).
     A full run lists everything. A daily run reads what changed; then, because a search cannot show a deletion, each kind's stored count is compared with HubSpot's own total and a kind that differs is listed in full."""
@@ -179,7 +194,13 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
         else:
             recs = add_associations(hub, kind, search_window(hub, kind, lo, _ms(now) + 1))
             n = store(rest, dashboard, kind, recs, run_id, now)
-            if total(hub, kind) != len(stored_ids(rest, dashboard, kind)):   # HubSpot has a different number of records than the snapshot: something was deleted or merged there
+            have = stored_ids(rest, dashboard, kind)
+            merged = sorted(merged_away(recs) & set(have))   # a merge shows on the surviving record: its merged-away records are removed now, without a re-read
+            if merged:
+                rest.delete_in("dashboard_sync_snapshot", "id", merged, extra={"dashboard": f"eq.{dashboard}", "kind": f"eq.{kind}"})
+                have = [i for i in have if i not in set(merged)]
+                notes.append("%d %s record%s merged away in HubSpot removed from the snapshot (from hs_merged_object_ids)" % (len(merged), kind, "" if len(merged) == 1 else "s"))
+            if total(hub, kind) != len(have):   # HubSpot has a different number of records than the snapshot: something was deleted or merged there
                 n, removed = relist(rest, hub, dashboard, kind, run_id, now)
                 notes.append("%s: the snapshot's count differed from HubSpot's, so every %s was read again" % (kind, kind))
         if removed:
