@@ -535,6 +535,74 @@ def push_alignment(rest, hub, auto):
     return done, err
 
 
+def merger_target(p, r, by_ods, branches):
+    """What HubSpot should hold for a practice merged in Atlas, when it does not yet (mirrors hsCase() / alignNeeds() in js/hubspot-align.js for a merger), else None.
+    Left for a person: a customer or pilot (its contract may need to move to the successor) and a successor with no HubSpot company."""
+    parent = by_ods.get(p.get("merged_into")) or {}
+    cid, pid = str(r.get("hubspot_company_id") or ""), str(parent.get("hubspot_company_id") or "")
+    if not cid or not pid or cid == pid or str(r.get("hubspot_company_status") or "").lower() in HOLD_MERGER_DATE or r.get("hubspot_customer"):
+        return None
+    site = site_move(p, branches)
+    org = "branch_site" if site and site.get("practice_code") == p["merged_into"] else "practice"   # its site goes on as a branch of the successor
+    linked = pid in {str(r.get(k) or "") for k in ("hubspot_successor_company_id", "hubspot_branch_parent_company_id", "hubspot_parent_company_id")}
+    if (r.get("hubspot_operating_status") or "").lower() == "merged" and (r.get("hubspot_org_type") or "").lower() == org and linked:
+        return None
+    day = str(p.get("operational_end_date") or "")[:10] or str(p.get("merged_at") or "")[:10] or datetime.now(timezone.utc).date().isoformat()
+    return {"ods": r["ods_code"], "id": cid, "name": p["practice_name"], "parent_ods": p["merged_into"], "parent_id": pid, "parent_name": (practices_name(by_ods, p["merged_into"]) or p["merged_into"]),
+            "org_type": org, "date": day, "zero": int(p.get("total_patients") or 0) == 0 and int(r.get("hubspot_list_size") or 0) > 0,
+            "was": {"org_type": r.get("hubspot_org_type"), "operating_status": r.get("hubspot_operating_status"), "list_size": r.get("hubspot_list_size")}}
+
+
+def practices_name(by_ods, ods):
+    return (by_ods.get(ods) or {}).get("practice_name")
+
+
+def plan_mergers(practices, rows, branches):
+    """Merged practices (decided in Atlas) whose HubSpot company is not yet marked Merged and linked to its successor: the merge button's change, made by the sync."""
+    by_ods = {r["ods_code"]: r for r in rows}
+    out = []
+    for r in rows:
+        p = practices.get(r["ods_code"])
+        if p and p.get("merged_into") and r.get("hubspot_company_id"):
+            t = merger_target(p, r, by_ods, branches)
+            if t:
+                out.append(t)
+    return out
+
+
+def push_mergers(rest, hub, items):
+    """Make each merger in HubSpot, in the button's order: the date, Org Type, Merged/Closed lifecycle (and a list size of 0) first, then the link to the successor with the Successor Practice
+    label (and Parent Practice for a continuing site), the Operating status last (that change fires the churn workflow, which needs the date and links in place), then a note.
+    A missing association label stops the run before any write: creating labels needs a scope the sync does not use. One company failing never stops the rest. Returns (done, errors)."""
+    done, errors = [], []
+    labels = {}
+    for x in hub.call("GET", "/crm/v4/associations/companies/companies/labels").get("results") or []:
+        labels[str(x.get("label") or "").strip().lower()] = (str(x.get("category") or "USER_DEFINED"), int(x["typeId"]))
+    need = [SUCCESSOR_LABEL] + ([PARENT_PRACTICE_LABEL] if any(i["org_type"] == "branch_site" for i in items) else [])
+    missing = [n for n in need if n not in labels]
+    if missing:
+        return done, [f'HubSpot has no company-to-company label "{missing[0].title()}" (it is created by the first merger made from the merge button)']
+    for it in items:
+        try:
+            props = {"org_type": it["org_type"], "merger_date": it["date"], "lifecyclestage": MERGED_CLOSED, **({"patient_list_size": "0"} if it["zero"] else {})}
+            hub.call("PATCH", f"/crm/v3/objects/companies/{it['id']}", json={"properties": props})
+            want = [SUCCESSOR_LABEL] + ([PARENT_PRACTICE_LABEL] if it["org_type"] == "branch_site" else [])
+            hub.call("PUT", f"/crm/v4/objects/companies/{it['id']}/associations/companies/{it['parent_id']}", json=[{"associationCategory": labels[n][0], "associationTypeId": labels[n][1]} for n in want])
+            hub.call("PATCH", f"/crm/v3/objects/companies/{it['id']}", json={"properties": {"operating_status": "merged"}})
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{it['ods']}: {str(e)[:160]}")
+            continue
+        was = it["was"]
+        lines = [change_line("Operating status", was.get("operating_status"), "merged"), change_line("Org Type", was.get("org_type"), it["org_type"]), change_line("Merger date", None, it["date"]),
+                 change_line("Lifecycle Stage", None, "Merged/Closed")] + ([change_line("List size", was.get("list_size"), 0)] if it["zero"] else [])
+        add_notes(hub, "companies", [(it["id"], note_text(f"practice {it['ods']} has merged into {it['parent_name']} ({it['parent_ods']}); marked Merged and linked to its successor by the daily sync", lines))])
+        day = datetime.now(timezone.utc).date().isoformat()
+        rest.upsert("gp_practices", [{"ods_code": it["ods"], "practice_name": it["name"], "hubspot_operating_status": "merged", "hubspot_org_type": it["org_type"], "hubspot_successor_company_id": it["parent_id"],
+                                      **({"hubspot_list_size": 0} if it["zero"] else {}), "hubspot_change_note": f"Merged into {it['parent_name']} ({it['parent_ods']}); marked Merged and linked to its successor in HubSpot on {day} by the daily sync"}], "ods_code")
+        done.append(it)
+    return done, errors
+
+
 HOLD_MERGER_DATE = {"current customer", "in pilot"}   # a customer's merger date is set by the merge button (it can start the customer alert), never silently by the sync
 
 
@@ -1368,6 +1436,16 @@ def sync(rest, hub, now=None, actor="daily sync"):
                        "detail": {"changes": written[:300], "error": err, "cases": cases}}], actor)
     elif flag2.get("enabled") is True and len(todo) > ALIGN_MAX:
         sizes["alignment_held"] = len(todo)   # the Data panel offers "approve this run"
+    if flag2.get("enabled") is True:   # mergers decided in Atlas (Signals, Branches) are made in HubSpot here, not by a click: the review list keeps only customers and guessed moved sites
+        mergers = plan_mergers(practices, rows, [x for x in branches if x.get("status") == "Active"])
+        sizes["mergers_pending"] = len(mergers)
+        if mergers:
+            written, errs = push_mergers(rest, hub, mergers[:ALIGN_MAX])
+            sizes["mergers_written"] = len(written)
+            if errs:
+                sizes["mergers_errors"] = len(errs)
+            record(rest, [{"kind": "merger_sync", "ok": not errs, "summary": f"Made {len(written):,} merged practices Merged in HubSpot and linked them to their successors" + (f"; {len(errs)} not done" if errs else ""),
+                           "detail": {"done": [i["ods"] for i in written][:100], "errors": errs[:20]}}], actor)
     if flag2.get("enabled") is True:   # merged companies that never got a Merger date (merged before Atlas wrote one) are filled in, except customers
         dates = plan_merger_dates(practices, rows, {str(c["id"]): c.get("properties", {}) for c in raw})
         sizes["merger_dates_pending"] = len(dates)
