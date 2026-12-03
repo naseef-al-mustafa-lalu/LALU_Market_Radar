@@ -255,3 +255,34 @@ def test_datasets_period_is_last_complete_month():
     assert datasets.period(d, "2026-11-24")["month"] == "2026-10"
     d = deals([deal(1, "2026-11-30 23:00", "Completed (ReportSure - Fulfilment Pipeline)")])
     assert datasets.period(d, "2026-12-01")["month"] == "2026-11"
+
+
+def test_old_open_reports_reach_the_open_figures_and_nothing_else():
+    """A report older than the window that is still in progress counts in the open figures (and the Backlog count); a closed old one is dropped; no monthly figure changes."""
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)
+    base = run_sync(rest, ops, sales, now)
+    assert base["status"] == "ok", base
+    before = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    mk = lambda created, stage: {"properties": {"createdate": created, "dealstage": stage, "pipeline": "P1", "amount": "0", "report_type": "SAR", "turnaround_time": "864000000",   # noqa: E731
+                                                "rejection_reason": None, "fee_paying_deal_": "Yes", "hs_lastmodifieddate": "2026-11-23T09:00:00.000Z"}, "assoc": {"companies": ["c1"]}}
+    ops.o["deals"]["7"] = mk("2024-03-05T09:00:00.000Z", "s2")   # old and still in progress
+    ops.o["deals"]["8"] = mk("2024-03-06T09:00:00.000Z", "s1")   # old and completed
+    rest.t["dashboard_sync_state"][0]["last_full_at"] = None
+    out = run_sync(rest, ops, sales, now.replace(hour=9))
+    assert out["status"] == "ok", out
+    checks = rest.t["dashboard_sync_runs"][-1]["checks"]
+    assert all(c["agree"] for c in checks) and any(c["name"].startswith("Reports still in progress") and c["hubspot"] == 1 == c["dashboard"] for c in checks)
+    ids = {r["id"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}
+    assert "7" in ids and "8" not in ids
+    after = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    assert after["overview"]["counts_of"]["monthReports"] == before["overview"]["counts_of"]["monthReports"]
+    assert after["overview"]["vol"] == before["overview"]["vol"] and after["overview"]["counts_of"]["net"] == before["overview"]["counts_of"]["net"]
+    assert after["p_A10001"]["openN"] == before["p_A10001"]["openN"] + 1 and after["p_A10001"]["tot"] == before["p_A10001"]["tot"]
+    # it closes: the next daily run drops it
+    ops.o["deals"]["7"]["properties"].update(dealstage="s1", hs_lastmodifieddate="2026-11-24T09:30:00.000Z")
+    run_sync(rest, ops, sales, now.replace(hour=10))
+    ids = {r["id"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}
+    assert "7" not in ids

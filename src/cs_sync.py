@@ -47,7 +47,8 @@ def tables(rest, dashboard):
                                  {"stages": lab["deal_stages"], "options": lab["options"]}, ops_map)
     start = controls.get("window_start")
     if start:
-        d = d[d["created"] >= datetime.fromisoformat(start).replace(tzinfo=None)]
+        # inside the window, or still in progress whatever its age (the open figures and the Backlog flag count every open report)
+        d = d[(d["created"] >= datetime.fromisoformat(start).replace(tzinfo=None)) | (d["bucket"] == "in_progress")]
     companies = snapshot(rest, dashboard, "company")
     s = load.services_from_snapshot(snapshot(rest, dashboard, "service"), companies,
                                     {"stages": lab["stages"], "pipelines": lab["pipelines"], "options": lab["options"], "owners": lab["owners"]}, SALES)
@@ -57,13 +58,19 @@ def tables(rest, dashboard):
 
 def checks(d, s, co, out, lab, controls):
     """Every check must agree before anything is published: the snapshot against HubSpot's own counts, and the datasets against themselves."""
+    import pandas as pd
     from .cs import figures
     c = []
     add = lambda name, hub, mine: c.append({"name": name, "hubspot": hub, "dashboard": mine, "agree": hub == mine})   # noqa: E731
-    by_pl = d.drop_duplicates("Deal ID").groupby("pipe")["Deal ID"].nunique().to_dict()
+    uniq = d.drop_duplicates("Deal ID")
+    start = controls.get("window_start")
+    older = uniq["created"] < datetime.fromisoformat(start).replace(tzinfo=None) if start else pd.Series(False, index=uniq.index)
+    by_pl = uniq[~older].groupby("pipe")["Deal ID"].nunique().to_dict()   # the per-pipeline totals count the window only
     for pid, n in (controls.get("deals_by_pipeline") or {}).items():
         name = lab["deal_pipelines"].get(pid, pid)
         add(f"Report deals in {name} (created since {controls.get('window_start')})", n, int(by_pl.get(name, 0)))
+    if "open_before_window" in controls:
+        add(f"Reports still in progress, created before {start}", controls["open_before_window"], int((uniq[older]["bucket"] == "in_progress").sum()))
     add("Services", controls.get("services"), len(s))
     add("Companies with a commercial model", controls.get("companies_with_model"), int((~co["Commercial Model"].isin(["", "(No value)"])).sum()))
     O, M = out["overview"], out["meta"]

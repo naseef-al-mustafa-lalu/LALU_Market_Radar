@@ -17,6 +17,15 @@ so the whole release can be rolled back to the v2.0.0 state (branch `backup/pre-
 - Admin › Dashboards and syncs › Sync log lists the Sales and Customer Success runs.
 - The ops portal is read only by construction: its client refuses every call but a read (GET, search, batch read) before any request leaves the process, on top of the
   allowlists; a test fails if the ops token is used anywhere else or any write call appears in the CS code.
+- Report deals are kept for the last 13 months (from the first day of the month 12 months back), plus every report still in progress whatever its age (read separately each run;
+  new stages count as open). Older closed reports are dropped. The open figures and the Backlog count see the old open reports; no monthly or year-to-date figure does.
+  A new check compares the old open reports with HubSpot's own count; the per-pipeline checks count the window only.
+- The daily sync no longer re-reads a whole pipeline when a count differs: it compares the stored copy with HubSpot month by month (counts, then IDs for the months that differ,
+  details only for deals the copy lacks) within a 400-call budget, waiting once for HubSpot's counts to settle. Deals merged into another record in HubSpot are removed from the
+  copy (from `hs_merged_object_ids`, for deals and for the other kinds).
+- The stored copy is read by keyset paging (no deep OFFSET, which timed out on 193,000 report deals) and the counts and the practices' companies are read from four fields
+  only (ID, pipeline, creation date, companies) instead of every saved field. The Customer Success job's time limit is 90 minutes.
+- The pull logs the time and HubSpot calls of each step (counts and seconds only).
 - Migration `20261203000138_cs_sync.sql`; rollback `supabase/rollback/v3.0.0_down.sql`.
 
 ## 2.0.0 (December 2026)

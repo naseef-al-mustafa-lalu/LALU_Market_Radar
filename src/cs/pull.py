@@ -394,6 +394,13 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     now = now or datetime.now(timezone.utc)
     dashboard = state.get("dashboard") or "cs_shadow"
     notes, counts = [], {}
+    steps, mark = [], [time.monotonic(), 0]
+
+    def lap(name):
+        """Time and HubSpot calls (both portals) since the previous lap, logged at the end (counts and seconds only)."""
+        calls = getattr(hub_ops, "calls", 0) + getattr(hub_sales, "calls", 0)
+        steps.append(f"{name} {time.monotonic() - mark[0]:.0f}s/{calls - mark[1]} calls")
+        mark[0], mark[1] = time.monotonic(), calls
     P = ops_props(hub_ops)
     if guard:
         hub_ops = guard(P)
@@ -406,6 +413,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
               "company_options": options(hub_sales, "companies", [SALES["company"][r] for r in ENUM_ROLES["company"]]),
               "owners": owners(hub_sales), "props": P,
               "portals": {"ops": portal_id(hub_ops, os.environ.get("CS_OPS_PORTAL_ID", "")), "sales": portal_id(hub_sales, os.environ.get("CS_SALES_PORTAL_ID", ""))}}
+    lap("labels")
     start = window_start(now)
     deal_props = sorted(set(P["deal"].values()))
     base = [{"propertyName": P["deal"]["pipeline"], "operator": "IN", "values": keep_pl}]
@@ -432,12 +440,14 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         notes.append(f"older open report deals: read {len(open_old):,} but HubSpot counts {open_old_total:,} (search lag; the next run reads them again)")
     open_ids = {str(r["id"]) for r in open_old}
     recs = recs + [r for r in open_old if str(r["id"]) not in {str(x["id"]) for x in recs}]
+    lap("report deals read")
     links = assoc(hub_ops, "deals", "companies", {str(r["id"]) for r in recs})
     rows = [keep(r, {"companies": links.get(str(r["id"]), [])}) for r in recs]
     seen |= {i for i, _ in rows}
     counts["report_deal"] = store(rest, dashboard, "report_deal", rows, run_id, now)
     # HubSpot's own count per pipeline (the checks compare it with the snapshot); a daily run that disagrees reads that pipeline again in full
     totals = {pid: total(hub_ops, "deals", [{"propertyName": P["deal"]["pipeline"], "operator": "EQ", "value": pid}, {"propertyName": P["deal"]["create_date"], "operator": "GTE", "value": str(_ms(start))}]) for pid in keep_pl}
+    lap("store, totals")
     if full:
         removed = drop_unseen(rest, dashboard, "report_deal", seen)
         if removed:
@@ -473,6 +483,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
                 notes.append(f"pipeline {name}: still differs after reconciling months {where} (HubSpot {res['final'][0]:,}, snapshot {res['final'][1]:,}; {res['added']} added, {res['removed']} removed" + ("; waited once for HubSpot's counts to settle" if res["waited"] else "") + ")")
             else:
                 notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
+    lap("drop unseen" if full else "stored read, reconcile")
     # the companies of every stored report deal (practices): read again each run, they are few
     co_ids = set()
     for r in stored_slim(rest, dashboard, P):
@@ -480,6 +491,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     co = batch_read(hub_ops, "companies", co_ids, sorted(set(P["company"].values())))
     counts["ops_company"] = store(rest, dashboard, "ops_company", [keep(c) for c in co], run_id, now)
     drop_unseen(rest, dashboard, "ops_company", {str(c["id"]) for c in co})
+    lap("practice companies")
     # services and the sales companies: all of them, every run
     sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies"])
     counts["service"] = store(rest, dashboard, "service", [keep(r) for r in sv], run_id, now)
@@ -493,6 +505,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     sc.update({str(c["id"]): c for c in modelled})
     counts["company"] = store(rest, dashboard, "company", [keep(c) for c in sc.values()], run_id, now)
     drop_unseen(rest, dashboard, "company", set(sc))
+    lap("services, sales companies")
     # the CS team's tasks and the Conversion (CS) pipeline (sales portal): read in full every run
     owner_ids = task_owners(hub_sales)
     tflt = [{"propertyName": SALES["task"]["owner"], "operator": "IN", "values": owner_ids}]
@@ -510,6 +523,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     rows = embed_people(hub_sales, cv, assoc(hub_sales, "deals", "contacts", ids), assoc(hub_sales, "deals", "companies", ids))
     counts["conv_deal"] = store(rest, dashboard, "conv_deal", rows, run_id, now)
     drop_unseen(rest, dashboard, "conv_deal", {i for i, _ in rows})
+    lap("tasks, conversion")
     labels.update({"task_options": options(hub_sales, "tasks", TASK_ENUMS), "conv_options": options(hub_sales, "deals", CONV_ENUMS),
                    "conv_stages": conv_stages, "conv_stage_ids": conv_ids})
     controls = {"cs_tasks": total(hub_sales, "tasks", tflt), "conv_deals": total(hub_sales, "deals", cflt),
@@ -518,4 +532,5 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
                 "open_before_window": open_old_total, "window_start": start.date().isoformat(), "taken_at": now.isoformat()}
     store(rest, dashboard, "meta", [("labels", labels), ("controls", controls)], run_id, now)
     counts["api_calls"] = getattr(hub_ops, "calls", 0) + getattr(hub_sales, "calls", 0)
+    notes.append("pull timings: " + "; ".join(steps))
     return {"records": counts, "cut": now.isoformat(), "notes": notes}
