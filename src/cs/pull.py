@@ -463,6 +463,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
                     old.append(r["id"])
             else:
                 per_pipeline.setdefault(r["pipe"], {})[r["id"]] = t if t is not None else end_ms
+        lap("first stored read (counts)")
         if old:
             rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
             notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")
@@ -483,15 +484,16 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
                 notes.append(f"pipeline {name}: still differs after reconciling months {where} (HubSpot {res['final'][0]:,}, snapshot {res['final'][1]:,}; {res['added']} added, {res['removed']} removed" + ("; waited once for HubSpot's counts to settle" if res["waited"] else "") + ")")
             else:
                 notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
-    lap("drop unseen" if full else "stored read, reconcile")
+    lap("drop unseen" if full else "merges, reconcile")
     # the companies of every stored report deal (practices): read again each run, they are few
     co_ids = set()
     for r in stored_slim(rest, dashboard, P):
         co_ids |= set(r["companies"])
+    lap("second stored read (company ids)")
     co = batch_read(hub_ops, "companies", co_ids, sorted(set(P["company"].values())))
     counts["ops_company"] = store(rest, dashboard, "ops_company", [keep(c) for c in co], run_id, now)
     drop_unseen(rest, dashboard, "ops_company", {str(c["id"]) for c in co})
-    lap("practice companies")
+    lap("practice companies read, store")
     # services and the sales companies: all of them, every run
     sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies"])
     counts["service"] = store(rest, dashboard, "service", [keep(r) for r in sv], run_id, now)
