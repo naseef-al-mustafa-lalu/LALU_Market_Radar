@@ -182,3 +182,31 @@ def test_a_merged_away_deal_is_dropped_before_any_count_comparison():
     gone = PL.drop_merged(rest, "cs_shadow", [{"id": "1", "properties": {"hs_merged_object_ids": "10;11;99999"}}], "hs_merged_object_ids", per)
     assert gone == ["10", "11"] and rest.deleted == ["10", "11"] and "10" not in per["P1"] and len(per["P1"]) == len(deals) - 2   # 99999 was never stored
     assert PL.drop_merged(rest, "cs_shadow", [], "hs_merged_object_ids", per) == []
+
+
+def test_the_window_is_the_last_thirteen_months_from_the_first_of_the_month():
+    assert PL.window_start(datetime(2026, 12, 3, tzinfo=timezone.utc)) == datetime(2025, 12, 1, tzinfo=timezone.utc)
+    assert PL.window_start(datetime(2026, 1, 15, tzinfo=timezone.utc)) == datetime(2025, 1, 1, tzinfo=timezone.utc)
+    assert PL.window_start(datetime(2026, 6, 30, tzinfo=timezone.utc)) == datetime(2025, 6, 1, tzinfo=timezone.utc)
+
+
+def test_only_in_progress_stages_of_the_kept_pipelines_are_open():
+    d_pl = {"P1": "Support", "P2": "Lalu Hub Ops"}
+    d_st = {"s1": "Awaiting Customer (Support)", "s2": "Completed (Support)", "s3": "Awaiting Customer (Lalu Hub Ops)", "s4": "Cancelled (Support)"}
+    ids = PL.open_stage_ids(d_st, d_pl, ["P1"])
+    assert "s1" in ids and "s2" not in ids and "s3" not in ids and "s4" not in ids
+
+
+def test_open_deals_older_than_the_window_are_read_in_groups_of_a_hundred():
+    seen = []
+
+    class H:
+        def call(self, method, path, **kw):
+            f = kw["json"]["filterGroups"][0]["filters"]
+            seen.append(f)
+            return {"total": 0, "results": []}
+    PP = {"deal": {"pipeline": "pipeline", "stage": "dealstage", "create_date": "createdate"}}
+    PL.read_open_old(H(), PP, ["P1"], [f"s{i}" for i in range(230)], ["pipeline"], ms(2025, 12, 1))
+    stage_sets = [next(x["values"] for x in f if x["propertyName"] == "dealstage") for f in seen]
+    assert [len(v) for v in stage_sets] == [100, 100, 30]
+    assert all(any(x["propertyName"] == "createdate" and x["operator"] == "LT" and x["value"] == str(ms(2025, 12, 1)) for x in f) for f in seen)

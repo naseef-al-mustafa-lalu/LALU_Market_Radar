@@ -1,8 +1,7 @@
 """HubSpot -> dashboard_sync_snapshot for the Customer Success dashboard (kinds: report_deal and ops_company from the ops portal; service and
 company from the sales portal; meta: labels, pipelines and HubSpot's own counts for the checks).
 
-Report deals: those in every deal pipeline of the ops portal except the Lalu Hub ones (owner rule), created on or after 1 January of the year
-before the run (so January can still compare with December). Full run (Mondays, UK): every one, by search windows of creation date that stay
+Report deals: those in every deal pipeline of the ops portal except the Lalu Hub ones (owner rule), created in the last 13 months (from the first day of the month 12 months back), plus every report still in progress whatever its age (read separately each run). Full run (Mondays, UK): every one, by search windows of creation date that stay
 under HubSpot's 10,000-result limit, and the snapshot drops what HubSpot no longer has. Daily run: what changed since the last cut minus an hour;
 then the stored count of each pipeline is compared with HubSpot's own total and a pipeline that differs is reconciled by creation month: only the months whose counts differ are compared by ID
 (IDs only; details are fetched just for deals the copy lacks), with a call budget and one attempt per run. The Monday full run is the weekly safety net.
@@ -15,6 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from ..hubspot_sync import chunks
+from .rules import bucket, pipeline as stage_pipeline
 from .props import CONV_ENUMS, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
 from .work import CONV_PIPELINE, CONV_STAGES
 
@@ -357,6 +357,30 @@ def reconcile_pipeline(rest, hub, dashboard, P, pid, copy, start, end_ms, deal_p
     return res
 
 
+def window_start(now):
+    """The first day (UTC) of the month 12 months before the current one: 13 months in all, always more than the year to date and the previous month the figures use."""
+    y, m = now.year, now.month - 12
+    if m <= 0:
+        y, m = y - 1, m + 12
+    return datetime(y, m, 1, tzinfo=timezone.utc)
+
+
+def open_stage_ids(d_st, d_pl, keep_pl):
+    """The stage ids of the kept pipelines whose reports are 'in progress' by the rules sheet (stage labels read 'Stage (Pipeline)')."""
+    names = {d_pl[i] for i in keep_pl}
+    return sorted(sid for sid, label in d_st.items() if stage_pipeline(label) in names and bucket(label, stage_pipeline(label)) == "in_progress")
+
+
+def read_open_old(hub, P, keep_pl, open_ids, deal_props, start_ms):
+    """Report deals still in progress that were created BEFORE the window: an old report can still be open, so the window must not hide it. Read in full every run (a few hundred deals);
+    the stage list goes in groups of 100 because HubSpot's IN filter takes at most 100 values."""
+    base = [{"propertyName": P["deal"]["pipeline"], "operator": "IN", "values": keep_pl}]
+    out = []
+    for ch in chunks(open_ids, 100):
+        out += search(hub, "deals", base + [{"propertyName": P["deal"]["stage"], "operator": "IN", "values": ch}], deal_props, P["deal"]["create_date"], 0, start_ms, P["deal"]["create_date"])
+    return out
+
+
 def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     """The `pull` of dashboard_sync.run for dashboard state['dashboard'] ('cs' or 'cs_shadow'). hub_ops / hub_sales are GuardedHub clients
     (guard(props_map) re-wraps the ops one once its properties are resolved)."""
@@ -375,7 +399,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
               "company_options": options(hub_sales, "companies", [SALES["company"][r] for r in ENUM_ROLES["company"]]),
               "owners": owners(hub_sales), "props": P,
               "portals": {"ops": portal_id(hub_ops, os.environ.get("CS_OPS_PORTAL_ID", "")), "sales": portal_id(hub_sales, os.environ.get("CS_SALES_PORTAL_ID", ""))}}
-    start = datetime(now.year - 1, 1, 1, tzinfo=timezone.utc)
+    start = window_start(now)
     deal_props = sorted(set(P["deal"].values()))
     base = [{"propertyName": P["deal"]["pipeline"], "operator": "IN", "values": keep_pl}]
     since = state.get("last_cut")
@@ -392,6 +416,15 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         lo = _iso_ms(since) - 3600 * 1000
         recs = search(hub_ops, "deals", base + [{"propertyName": P["deal"]["create_date"], "operator": "GTE", "value": str(_ms(start))}], deal_props,
                       P["deal"]["modified"], lo, _ms(now) + 1, P["deal"]["modified"])
+    # reports older than the window that are still in progress: read in full every run (they are not counted against HubSpot's window totals)
+    open_stages = open_stage_ids(d_st, d_pl, keep_pl)
+    open_old = read_open_old(hub_ops, P, keep_pl, open_stages, deal_props, _ms(start))
+    open_old_total = sum(total(hub_ops, "deals", [{"propertyName": P["deal"]["pipeline"], "operator": "IN", "values": keep_pl}, {"propertyName": P["deal"]["stage"], "operator": "IN", "values": ch},
+                                                  {"propertyName": P["deal"]["create_date"], "operator": "LT", "value": str(_ms(start))}]) for ch in chunks(open_stages, 100))
+    if open_old_total != len(open_old):
+        notes.append(f"older open report deals: read {len(open_old):,} but HubSpot counts {open_old_total:,} (search lag; the next run reads them again)")
+    open_ids = {str(r["id"]) for r in open_old}
+    recs = recs + [r for r in open_old if str(r["id"]) not in {str(x["id"]) for x in recs}]
     links = assoc(hub_ops, "deals", "companies", {str(r["id"]) for r in recs})
     rows = [keep(r, {"companies": links.get(str(r["id"]), [])}) for r in recs]
     seen |= {i for i, _ in rows}
@@ -401,7 +434,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     if full:
         removed = drop_unseen(rest, dashboard, "report_deal", seen)
         if removed:
-            notes.append(f"{removed} report deals no longer in HubSpot (or outside the window) removed from the snapshot")
+            notes.append(f"{removed} report deals no longer in HubSpot (or outside the window and no longer in progress) removed from the snapshot")
     else:
         # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
         start_ms, end_ms = _ms(start), _ms(now) + 60000
@@ -410,12 +443,13 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
             props = r["props"] or {}
             t = _iso_ms(props[P["deal"]["create_date"]]) if props.get(P["deal"]["create_date"]) else None
             if t is not None and t < start_ms:
-                old.append(r["id"])
+                if str(r["id"]) not in open_ids:
+                    old.append(r["id"])
             else:
                 per_pipeline.setdefault(props.get(P["deal"]["pipeline"]), {})[r["id"]] = t if t is not None else end_ms
         if old:
             rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
-            notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window) removed from the snapshot")
+            notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")
         merged = drop_merged(rest, dashboard, recs, P["deal"]["merged"], per_pipeline)   # merges first: they are seen on the surviving deal
         if merged:
             notes.append(f"{len(merged)} report deals merged away in HubSpot removed from the snapshot (from hs_merged_object_ids)")
@@ -475,7 +509,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     controls = {"cs_tasks": total(hub_sales, "tasks", tflt), "conv_deals": total(hub_sales, "deals", cflt),
                 "deals_by_pipeline": totals, "services": total(hub_sales, "0-162", []),
                 "companies_with_model": total(hub_sales, "companies", [{"propertyName": SALES["company"]["commercial_model"], "operator": "HAS_PROPERTY"}]),
-                "window_start": start.date().isoformat(), "taken_at": now.isoformat()}
+                "open_before_window": open_old_total, "window_start": start.date().isoformat(), "taken_at": now.isoformat()}
     store(rest, dashboard, "meta", [("labels", labels), ("controls", controls)], run_id, now)
     counts["api_calls"] = getattr(hub_ops, "calls", 0) + getattr(hub_sales, "calls", 0)
     return {"records": counts, "cut": now.isoformat(), "notes": notes}
