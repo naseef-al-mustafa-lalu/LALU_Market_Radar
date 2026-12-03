@@ -43,6 +43,7 @@
 "f_es": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\tFirst Touch Source Category [source_category]\t(Count) Contacts [count]",
 "f_es_w": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\tFirst Touch Source Category [source_category]\t(Count) Contacts [count]",
 "f_nr": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\tJob Role [job_role_standardised]\t(Count) Contacts [count]",
+"f_nr_w": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\tJob Role [job_role_standardised]\t(Count) Contacts [count]",
 "f_nr_d": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\tJob Role [job_role_standardised]\t(Count) Contacts [count]",
 "k_E": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\t(Count) Contacts [count]",
 "k_EM": "Date entered \"New (Lifecycle Stage Pipeline)\" [hs_v2_date_entered_lead]\t(Count) Contacts [count]",

@@ -21,7 +21,7 @@ def published(name):
 def funnel_older_months(fnl, P):
     """The Engaged reset adds Engaged contacts to old New months, so the funnel series are re-read from April 2025 on every run."""
     fnl = json.loads(json.dumps(fnl))
-    for key, name, km in (('es', 'f_es_w', S.src_label), ('er', 'f_er_w', S.role_label), ('er2', 'f_er2_w', S.role_label)):
+    for key, name, km in (('es', 'f_es_w', S.src_label), ('er', 'f_er_w', S.role_label), ('er2', 'f_er2_w', S.role_label), ('nr', 'f_nr_w', S.role_label)):
         fnl[key] = S.swap_periods(fnl[key], S.grouped_months(P + name + '.tsv', km), '2025-04-01')
     return fnl
 
