@@ -89,3 +89,24 @@ def test_a_daily_run_reads_a_kind_again_when_its_count_differs_from_hubspots():
     hub2.total = 1                                                 # same number: nothing is read again or removed
     out2 = dp.pull_snapshot(rest2, "changes", {"dashboard": "sales", "last_cut": cut}, 9, hub=hub2, now=NOW, kinds=["contact"])
     assert rest2.deleted == [] and out2["notes"] == []
+
+
+def test_records_merged_away_are_removed_from_the_survivors_list_without_a_re_read():
+    survivor = rec(1, hs_merged_object_ids="50;51;999")   # 999 was never stored
+    assert dp.merged_away([survivor, rec(2), rec(3, hs_merged_object_ids="3;70")]) == {"50", "51", "999", "70"}   # its own id is ignored
+    hub, rest = FakeHub([survivor]), FakeRest(stored=["1", "50", "51"])
+    hub.total = 1   # after the merge HubSpot holds one record
+    out = dp.pull_snapshot(rest, "changes", {"dashboard": "sales_shadow", "last_cut": "2026-11-30T06:15:00+00:00"}, 8, hub=hub, now=NOW, kinds=["contact"])
+    assert sorted(rest.deleted) == ["50", "51"]
+    assert not any(m == "GET" for m, _ in hub.calls)   # no list read: the counts agree once the merges are applied
+    assert any("2 contact records merged away" in n for n in out["notes"]) and not any("read again" in n for n in out["notes"])
+
+
+def test_a_difference_that_is_not_a_merge_still_reads_the_kind_again():
+    hub, rest = FakeHub([rec(1), rec(2), rec(3)]), FakeRest(stored=["1", "2", "3", "4"])
+    out = dp.pull_snapshot(rest, "changes", {"dashboard": "sales_shadow", "last_cut": "2026-11-30T06:15:00+00:00"}, 9, hub=hub, now=NOW, kinds=["deal"])
+    assert any("read again" in n for n in out["notes"]) and rest.deleted == ["4"]   # a plain deletion leaves no trace on any record: the count check still finds it
+
+
+def test_every_kind_asks_for_its_merged_ids():
+    assert all("hs_merged_object_ids" in dp.KINDS[k][2] for k in dp.KINDS)
