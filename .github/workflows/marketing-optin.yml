@@ -7,13 +7,13 @@ on:
         required: true
         default: '0'
       sources:
-        description: 'Which contacts: apollo, or oscar,apollo (Oscar is on hold)'
+        description: 'Which contacts: any of oscar, apollo, hubspot (the source Atlas holds)'
         required: true
-        default: 'apollo'
+        default: 'oscar,apollo,hubspot'
       scope:
         description: 'created = Oscar contacts only if Atlas created them in HubSpot; all = every Oscar contact'
         required: true
-        default: 'created'
+        default: 'all'
 
       rewrite:
         description: 'Also rewrite the old consent wording on contacts Atlas opted in (1 = yes; only exact old text is touched)'
