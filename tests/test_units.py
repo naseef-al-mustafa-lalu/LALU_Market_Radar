@@ -2281,16 +2281,15 @@ def test_a_pending_waterfall_is_kept_and_a_later_run_collects_the_email_for_free
     assert got["eq.2"]["waterfall_request_id"] is None and "no email" in got["eq.2"]["note"] and got["eq.3"]["note"].startswith("waterfall: Apollo gave no answer") and "eq.4" not in got
 
 
-def test_an_apollo_address_on_an_existing_person_fills_a_blank_legal_basis_and_replaces_an_oscar_first_touch_only():
+def test_an_apollo_address_on_an_existing_person_only_fills_a_blank_legal_basis_and_never_writes_first_touch():
     from datetime import datetime, timezone
 
     from src import neverbounce
 
     day = datetime(2026, 11, 26, tzinfo=timezone.utc)
-    assert neverbounce.apollo_existing_props({"hs_legal_basis": "", "um_source_detail_1": "Other"}, day) == {"hs_legal_basis": neverbounce.LEGAL_BASIS}   # a blank legal basis is filled; a non-Oscar source stays
+    assert neverbounce.apollo_existing_props({"hs_legal_basis": "", "um_source_detail_1": "Other"}, day) == {"hs_legal_basis": neverbounce.LEGAL_BASIS}   # a blank legal basis is filled
     assert neverbounce.apollo_existing_props({"hs_legal_basis": "Freely given consent from contact", "um_source_detail_1": "Other"}, day) == {}   # nothing set is overwritten
-    oscar = neverbounce.apollo_existing_props({"hs_legal_basis": "Freely given consent from contact", "um_source_detail_1": "Oscar Data"}, day)
-    assert "hs_legal_basis" not in oscar and oscar["um_source_detail_1"] == "Apollo" and oscar["um_source_detail_2"] == "Lalu Atlas Import: 2026-11-26" and oscar["um_lt_source_detail_1"] == "" and oscar["um_lt_source_detail_2"] == oscar["um_source_detail_2"]   # an Oscar origin becomes Apollo, first and latest touch agreeing
+    assert neverbounce.apollo_existing_props({"hs_legal_basis": "Freely given consent from contact", "um_source_detail_1": "Oscar Data"}, day) == {}   # an Oscar first touch stays as it is
 
     calls = []
 
@@ -2305,25 +2304,9 @@ def test_an_apollo_address_on_an_existing_person_fills_a_blank_legal_basis_and_r
 
     cid, created = neverbounce.hubspot_contact(Hub(), {"email": "a@b.nhs.net", "source": "apollo"}, "1", "Valid", targets={})
     patches = [kw["json"]["properties"] for m, p, kw in calls if m == "PATCH"]
-    assert (cid, created) == ("9", False) and patches[0] == {"neverbounce_status": "Valid"} and patches[1]["hs_legal_basis"] == neverbounce.LEGAL_BASIS and patches[1]["um_source_detail_1"] == "Apollo"
+    assert (cid, created) == ("9", False) and patches[0] == {"neverbounce_status": "Valid"} and patches[1] == {"hs_legal_basis": neverbounce.LEGAL_BASIS}
 
 
-def test_fixing_apollo_attribution_rewrites_only_conflicting_records_and_only_when_applying():
-    from src import fix_apollo_attribution as fx
-
-    calls = []
-    people = {"1": {"hs_legal_basis": "Freely given consent from contact", "um_source_detail_1": "Apollo", "um_source_detail_2": "MEDI2DATA - old import", "um_lt_source_detail_1": "Oscar Data", "um_lt_source_detail_2": "126320196"},
-              "2": {"hs_legal_basis": "x", "um_source_detail_1": "Apollo", "um_source_detail_2": "Lalu Atlas Import: 2026-11-26"}}
-
-    class Hub:
-        def call(self, method, path, **kw):
-            calls.append((method, path))
-            return {"properties": people[path.rsplit("/", 1)[1]]} if method == "GET" else {}
-
-    dry = fx.run(Hub(), ["1", "2"])
-    assert dry[0]["after"]["um_source_detail_1"] == "Apollo" and dry[0]["after"]["um_lt_source_detail_1"] == "" and not dry[1]["after"] and not any(m == "PATCH" for m, _ in calls)
-    done = fx.run(Hub(), ["1", "2"], apply=True)
-    assert done[0]["applied"] and not done[1]["applied"] and [c for c in calls if c[0] == "PATCH"] == [("PATCH", "/crm/v3/objects/contacts/1")]
 
 
 def test_hubspot_contacts_atlas_does_not_hold_are_set_to_not_eligible_in_id_order_and_only_when_applying():
@@ -2507,11 +2490,3 @@ def test_hubspot_apollo_contacts_are_found_by_their_hubspot_source_whatever_atla
     assert mo.hubspot_apollo(Hub()) == {"1": "a@x.nhs.net", "3": "c@x.nhs.net"} and seen[1]["after"] == "2"
     assert seen[0]["filterGroups"][0]["filters"][0] == {"propertyName": "um_source_detail_1", "operator": "EQ", "value": "Apollo"}
 
-
-def test_atlas_created_label_fills_only_blank_first_touch_detail_2():
-    from src import atlas_created as ac
-
-    created = {"1": "2026-11-26", "2": "2026-11-26", "3": "2026-11-20", "4": None}
-    current = {"1": "", "2": "Lalu Atlas Import: 2026-11-26", "3": "UNMATCHED-COMPANIES-CONTACTS", "4": None}
-    fill, have, other = ac.plan(created, current)
-    assert fill == {"1": "Lalu Atlas Import: 2026-11-26", "4": "Lalu Atlas Import"} and have == 1 and other == 1      # blanks filled, the label kept, a value of its own never overwritten
