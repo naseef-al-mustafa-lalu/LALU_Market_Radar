@@ -11,14 +11,14 @@ from .common import Rest
 from .hubspot_sync import Hub, read_objects
 from .subscription_status import MARKETING_INFORMATION, statuses
 
-SOURCES = ("apollo",)   # Oscar is on hold until the team says go: pass OPTIN_SOURCES=oscar,apollo to include it
+SOURCES = ("oscar", "apollo", "hubspot")   # every contact Atlas holds, whatever its source (team decision, December 2026): anyone not opted out or unsubscribed is opted in
 LEGAL_BASIS = "LEGITIMATE_INTEREST_OTHER"
 # The earlier wording ("... by team decision, Nov 2026"), kept so the contacts that carry it can be found and rewritten.
 OLD_EXPLANATIONS = {
     "B2B contact at an NHS practice (from Oscar or enriched by Apollo): opted in to Marketing Information by team decision, Nov 2026. Unsubscribes are honoured.",
     "B2B contact at an NHS practice or network, added from Atlas: opted in to Marketing Information by team decision, Nov 2026. Unsubscribes are honoured.",
 }
-SOURCE_TEXT = {"oscar": "Source: Oscar data.", "apollo": "Source: Apollo.", "profile": "Added from Atlas."}
+SOURCE_TEXT = {"oscar": "Source: Oscar data.", "apollo": "Source: Apollo.", "profile": "Added from Atlas.", "hubspot": "Source: existing HubSpot record."}
 
 
 def explanation(source=None):
@@ -132,7 +132,7 @@ def remainder_report(hub, others):
     return dict(out)
 
 
-def run(rest, hub, apply=False, sources=SOURCES, created_only=True, report=True, rewrite=False):
+def run(rest, hub, apply=False, sources=SOURCES, created_only=False, report=True, rewrite=False):
     """Oscar contacts are only the ones Atlas created in HubSpot (checked and pushed through NeverBounce, so no HubSpot record existed before); Apollo contacts are all of them."""
     rows = rest.select_all("contacts", "contact_urn,email,hubspot_contact_id,source", order="contact_urn", params={"hubspot_contact_id": "not.is.null"})
     created = {r["contact_urn"] for r in rest.select_all("contact_nb", "contact_urn,nb_state", order="contact_urn", params={"nb_state": "eq.checked"})}
@@ -186,7 +186,17 @@ def main():
         if not env.get(k):
             print(f"{k} is not set", file=sys.stderr)
             sys.exit(2)
-    print("RESULT " + json.dumps(run(Rest(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"]), Hub(env["HUBSPOT_TOKEN"]), apply=env.get("APPLY", "0") == "1", sources=tuple(x.strip() for x in env.get("OPTIN_SOURCES", "apollo").split(",") if x.strip()), created_only=env.get("OPTIN_SCOPE", "created") == "created", report=env.get("OPTIN_REPORT", "1") != "0", rewrite=env.get("OPTIN_REWRITE", "0") == "1"), default=str))
+    rest = Rest(env["SUPABASE_URL"], env["SUPABASE_SERVICE_ROLE_KEY"])
+    apply = env.get("APPLY", "0") == "1"
+    result = run(rest, Hub(env["HUBSPOT_TOKEN"]), apply=apply, sources=tuple(x.strip() for x in env.get("OPTIN_SOURCES", ",".join(SOURCES)).split(",") if x.strip()),
+                 created_only=env.get("OPTIN_SCOPE", "all") == "created", report=env.get("OPTIN_REPORT", "1") != "0", rewrite=env.get("OPTIN_REWRITE", "0") == "1")
+    print("RESULT " + json.dumps(result, default=str))
+    try:   # the counts (never names or addresses) go to the activity log, so the outcome can be read in Atlas without the job log
+        rest.insert("hubspot_activity", [{"actor": "opt-in job", "kind": "marketing_optin", "ok": not result.get("failed"), "detail": result,
+                                          "summary": ("Marketing opt-in: " if apply else "Marketing opt-in dry run: ") + f"{result.get('to_subscribe', 0):,} to subscribe, {result.get('left_alone_opted_out', 0):,} opted out left alone, {result.get('already_subscribed', 0):,} already subscribed"
+                                          + (f"; subscribed {result.get('subscribed_now', 0):,}, failed {result.get('failed', 0):,}" if apply else "")}])
+    except Exception as e:  # noqa: BLE001
+        print("Activity log write skipped:", e)
 
 
 if __name__ == "__main__":

@@ -2490,3 +2490,38 @@ def test_hubspot_apollo_contacts_are_found_by_their_hubspot_source_whatever_atla
     assert mo.hubspot_apollo(Hub()) == {"1": "a@x.nhs.net", "3": "c@x.nhs.net"} and seen[1]["after"] == "2"
     assert seen[0]["filterGroups"][0]["filters"][0] == {"propertyName": "um_source_detail_1", "operator": "EQ", "value": "Apollo"}
 
+
+
+def test_marketing_optin_covers_every_source_by_default_and_leaves_only_opt_outs_and_the_subscribed_alone():
+    from src import marketing_optin as mo
+
+    assert set(mo.SOURCES) == {"oscar", "apollo", "hubspot"}
+    contacts = [{"contact_urn": 1, "email": "a@x.nhs.net", "hubspot_contact_id": "11", "source": "hubspot"}, {"contact_urn": 2, "email": "b@x.nhs.net", "hubspot_contact_id": "12", "source": "oscar"},
+                {"contact_urn": 3, "email": "c@x.nhs.net", "hubspot_contact_id": "13", "source": "apollo"}, {"contact_urn": 4, "email": "d@x.nhs.net", "hubspot_contact_id": "14", "source": "hubspot"},
+                {"contact_urn": 5, "email": "", "hubspot_contact_id": "15", "source": "hubspot"}, {"contact_urn": 6, "email": "f@x.nhs.net", "hubspot_contact_id": "16", "source": "hubspot"}]
+
+    class Rest:
+        def select_all(self, table, columns="*", order="id", params=None, page=1000):
+            return contacts if table == "contacts" else []     # no contact was "created by Atlas": the Oscar one is still covered
+
+    state = {"11": ("NOT_SUBSCRIBED", {}), "12": ("MISSING", {}), "13": ("NOT_SUBSCRIBED", {}), "14": ("SUBSCRIBED", {}), "16": ("NOT_SUBSCRIBED", {"hs_email_optout": "true"})}
+    sent = []
+
+    class Hub:
+        def call(self, method, path, **kw):
+            if path.endswith("/contacts/search"):
+                return {"results": []}
+            if path.endswith("/contacts/batch/read"):
+                return {"results": [{"id": i["id"], "properties": state[i["id"]][1]} for i in kw["json"]["inputs"] if i["id"] in state]}
+            if path.startswith("/communication-preferences/v3/status/email/"):
+                mail = path.rsplit("/", 1)[1].replace("%40", "@")
+                st = next(v[0] for k, v in state.items() if {"11": "a", "12": "b", "13": "c", "14": "d", "16": "f"}[k] + "@x.nhs.net" == mail)
+                return {"subscriptionStatuses": [{"id": mo.MARKETING_INFORMATION, "status": st}]}
+            if path == "/communication-preferences/v3/subscribe":
+                sent.append(kw["json"]["emailAddress"])
+                return {}
+            raise AssertionError(path)
+    dry = mo.run(Rest(), Hub(), report=False)
+    assert (dry["candidates"], dry["to_subscribe"], dry["already_subscribed"], dry["left_alone_opted_out"]) == (5, 3, 1, 1) and not sent      # a dry run writes nothing
+    done = mo.run(Rest(), Hub(), apply=True, report=False)
+    assert sorted(sent) == ["a@x.nhs.net", "b@x.nhs.net", "c@x.nhs.net"] and done["subscribed_now"] == 3      # HubSpot-sourced, Oscar and Apollo alike; the opted-out and already subscribed are not written
