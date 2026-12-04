@@ -1420,11 +1420,29 @@ def test_lost_deals_give_each_contact_its_latest_closed_lost_reason():
     assert hsy.contact_state({}, 1, "now", None, lost["1"])["hs_lost_reason"] == "Selected Competitor" and hsy.contact_state({}, 1, "now")["hs_lost_kind"] is None
 
 
-def test_contacts_atlas_creates_in_hubspot_carry_source_and_legal_basis():
-    from datetime import datetime, timezone
+def test_contacts_atlas_creates_in_hubspot_carry_incoming_source_and_legal_basis():
     from src import neverbounce as nb
-    p = nb.creation_props(today=datetime(2026, 11, 9, tzinfo=timezone.utc))
-    assert p["source_category"] == "Import" and p["um_source_detail_1"] == "Oscar API" and p["um_source_detail_2"] == "Lalu Atlas Import: 2026-11-09" and p["um_lt_source_detail_2"] == p["um_source_detail_2"]
+
+    class Hub:
+        def __init__(self, ready=True):
+            self.ready = ready
+
+        def call(self, method, path, **kw):
+            if not self.ready:
+                raise RuntimeError("404")
+            name = path.rsplit("/", 1)[1]
+            return {"type": "enumeration", "options": [{"value": v} for v in ("Import", "Atlas (Oscar)", "Atlas (Apollo)", "Unknown")]} if name != "incoming_source_campaign" else {"type": "string", "options": []}
+
+    p = nb.creation_props("oscar", hub=Hub())
+    assert p["incoming_source_category"] == "Import" and p["incoming_source_detail"] == "Atlas (Oscar)" and "incoming_source_campaign" not in p
+    assert nb.creation_props("apollo", "atlas-pcn-2026-12", hub=Hub())["incoming_source_campaign"] == "atlas-pcn-2026-12"
+    unk = nb.creation_props("somewhere", hub=Hub())
+    assert unk["incoming_source_category"] == "Import" and unk["incoming_source_detail"] == "Unknown"
+    nb._incoming_ok.clear()
+    early = nb.creation_props("oscar", hub=Hub(ready=False))
+    assert not any(k.startswith("incoming_") or "source" in k for k in early)   # before the properties exist no source field is sent
+    for k in p:
+        assert k not in ("source_category", "um_source_detail_1", "um_source_detail_2", "um_lt_source_category", "um_lt_source_detail_1", "um_lt_source_detail_2")   # Atlas never writes First or Latest Touch
     assert p["hs_marketable_status"] == "false" and p["hs_legal_basis"] == "Legitimate interest \u2013 prospect/lead"      # the exact HubSpot option value (en dash)
 
 
@@ -1618,7 +1636,7 @@ def test_apollo_company_match_uses_domain_or_the_practices_distinctive_words():
     assert not apollo.company_matches(None, "Heath Road Surgery")
 
 
-def test_contact_found_by_apollo_is_created_in_hubspot_with_apollo_as_its_first_touch():
+def test_contact_found_by_apollo_is_created_in_hubspot_without_first_or_latest_touch_fields():
     from src import neverbounce
 
     calls = []
@@ -1631,10 +1649,10 @@ def test_contact_found_by_apollo_is_created_in_hubspot_with_apollo_as_its_first_
     c = {"email": "ann.lee@practice.nhs.net", "first_name": "Ann", "last_name": "Lee", "job_title": "Practice Manager", "source": "apollo"}
     neverbounce.hubspot_contact(Hub(), c, "55", "Valid", targets={})
     p = next(kw["json"]["properties"] for m, path, kw in calls if m == "POST" and path == "/crm/v3/objects/contacts")
-    assert p["um_source_detail_1"] == "Apollo" and "um_lt_source_detail_1" not in p and p["source_category"] == "Import"
+    assert not any(k.startswith("um_") or k == "source_category" for k in p)   # no property check answers here, so no source field is sent and Atlas never writes First or Latest Touch
     calls.clear()
     neverbounce.hubspot_contact(Hub(), {**c, "source": "oscar"}, "55", "Valid")
-    assert next(kw["json"]["properties"] for m, path, kw in calls if m == "POST" and path == "/crm/v3/objects/contacts")["um_source_detail_1"] == "Oscar API"
+    assert "um_source_detail_1" not in next(kw["json"]["properties"] for m, path, kw in calls if m == "POST" and path == "/crm/v3/objects/contacts")
 
 
 def test_hubspot_people_with_a_role_and_no_email_are_queued_for_apollo_once():
