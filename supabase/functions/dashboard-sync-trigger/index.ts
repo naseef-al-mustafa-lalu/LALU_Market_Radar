@@ -33,6 +33,14 @@ Deno.serve(async () => {
       return reply({ due: true, started: false, waiting: status });
     }
   }
+  // The HubSpot sync uses the same portal and its rate limit: while it runs the dashboard sync stays due and is tried again on the next call (no hold marker is set).
+  for (const status of ["queued", "in_progress", "waiting", "pending", "requested"]) {
+    try {
+      const q = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/hubspot.yml/runs?status=${status}&per_page=1`, { headers: gh });
+      if (!q.ok) break;
+      if (((await q.json()).total_count || 0) > 0) return reply({ due: true, started: false, waiting: `HubSpot sync ${status}` });
+    } catch (_) { break; }
+  }
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/dashboard-sync.yml/dispatches`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lalu-market-radar", "Content-Type": "application/json" },
