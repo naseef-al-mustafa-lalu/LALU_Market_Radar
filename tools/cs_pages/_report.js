@@ -20,7 +20,7 @@ function common() {
   var oct = tot[o] || 0, sep = tot[s] || 0, c = chgPct(oct, sep);
   return {
     name: P.name || '', code: P.code || '', chip: P.chip || '', periodLine: (M.monthLabel || '') + ', compared with ' + (M.prevName || ''),
-    source: 'Source: HubSpot report records, ' + (M.todayLabel || '') + ' · no patient information · time saved is an estimate',
+    source: 'No patient information · time saved is an estimate',
     month: M.monthName || '', prevMonth: M.prevName || '', prevShort: M.prevShort || '',
     oct: oct, sep: sep, chg: signed(c), chgAscii: (c > 0 ? '+' : c < 0 ? '-' : '') + Math.abs(c) + '%',
     diffText: oct === sep ? 'the same as ' + (M.prevName || '') : Math.abs(oct - sep) + (oct < sep ? ' fewer than ' : ' more than ') + (M.prevName || '') + ' (' + signed(c) + ')',

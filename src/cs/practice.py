@@ -110,7 +110,7 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
          "months": [pd.Timestamp(mm + "-01").strftime("%b") for mm in months], "month": month,
          "tot": by(len), "comp": by(lambda x: int((x["bucket"] == "completed").sum())), "prog": by(lambda x: int((x["bucket"] == "in_progress").sum())),
          "rej": by(lambda x: int((x["bucket"] == "rejected").sum())), "hrs": by(lambda x: float(time_saved(x, settings)["hours"])),
-         "fee": by(lambda x: fee_pct_flagged(x) or 0), "tatF": by(lambda x: avg_tat(x, "Yes") or 0), "tatN": by(lambda x: avg_tat(x, "No") or 0), "tatA": by(lambda x: avg_tat(x) or 0),
+         "fee": by(lambda x: fee_pct_flagged(x) or 0), "feeYes": by(lambda x: int((x["fee"] == "Yes").sum())), "tatF": by(lambda x: avg_tat(x, "Yes") or 0), "tatN": by(lambda x: avg_tat(x, "No") or 0), "tatA": by(lambda x: avg_tat(x) or 0),
          "sar": by(lambda x: int((x["type_group"] == "SAR").sum())), "oth": by(lambda x: int((x["type_group"] != "SAR").sum())),
          "gross": [round(g, 2) for g, c in gc], "credit": [round(c, 2) for g, c in gc],
          "octTypes": {_ren(k): int(v) for k, v in m["type_group"].value_counts().items()},
