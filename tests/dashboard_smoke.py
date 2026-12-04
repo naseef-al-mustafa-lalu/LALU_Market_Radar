@@ -272,6 +272,12 @@ with sync_playwright() as p:
     bc = pg.locator("#dr-body details.branch-card"); assert bc.count() == 1 and bc.get_attribute("open") is None and "2 sites" in bc.locator("summary").inner_text(), bc.locator("summary").inner_text()      # branch sites: collapsed, count beside the header
     bc.locator("summary").click(); assert bc.get_attribute("open") is not None
     assert "Test Old Surgery" in bc.inner_text() and "Merged" in bc.inner_text() and "Practices merged into this one" not in pg.inner_text("#dr-body")   # a merged practice sits in the branch list with a Merged tag and date
+    twin = pg.evaluate("""() => { const k = practices.find(x => x.practice_name === 'Test Old Surgery'), was = k.postcode, keep = branchesByParent.get('A10001'); k.postcode = 'TA9 3YA';
+      const mk = (code, name, post) => ({ branch_code: code, branch_name: name, postcode: post, opened: '2026-06-17', practice_code: 'A10001', resolution: 'branch' });
+      branchesByParent.set('A10001', [...(keep || []), mk('G0Y2N', 'Test Old Surgery', 'TA9 3YA'), mk('X9', 'Elsewhere Branch', 'TA8 2JU')]);
+      const v = siteView('A10001'), html = branchSection(byOds.get('A10001')); branchesByParent.set('A10001', keep); k.postcode = was;
+      return [v.list.map(b => b.branch_code).filter(c => c === 'G0Y2N' || c === 'X9'), v.twin.get(k.ods_code)?.branch_code, html.includes('listed in ODS as branch') && html.includes('G0Y2N')]; }""")
+    assert twin == [["X9"], "G0Y2N", True], twin      # a branch at the same address with the same name as a merged practice is the same site: listed once, with its branch code noted; a different address stays a site
     pg.fill("#f-search", "Old Surgery"); pg.wait_for_function("document.querySelectorAll('#rows tr').length === 1"); sr = pg.inner_text("#rows"); assert "Test Surgery 1" in sr and "Merged: Test Old Surgery" in sr, sr   # searching a merged practice finds the practice it became
     pg.fill("#f-search", ""); pg.wait_for_function("document.querySelectorAll('#rows tr').length > 1")
     assert pg.evaluate("""() => { const c = { ods_code: 'ZCLOSED', status: 'Active', closure_confirmed_at: '2026-01-01', practice_name: 'Gone Surgery' }, f = { ...readFilters(), st: '' };
