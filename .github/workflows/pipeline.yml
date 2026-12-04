@@ -1,8 +1,6 @@
 name: Daily market radar
 on:
-  schedule:
-    - cron: '30 7 * * *'   # 07:30 UTC daily
-  workflow_dispatch:
+  workflow_dispatch:   # started by the database clock (job-clock, every 5 minutes), not by GitHub's schedule
     inputs:
       force:
         description: "Run even though a run succeeded in the last 20 hours (calls the NHS, CQC and Jobs feeds again)"

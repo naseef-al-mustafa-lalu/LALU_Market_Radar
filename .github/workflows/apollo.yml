@@ -1,8 +1,6 @@
 name: Apollo lookup
 on:
-  schedule:
-    - cron: '20 * * * *'   # hourly: every approved contact is checked, then its email is looked up (enrich uses Apollo credits, one per address found). Approving a contact in Atlas is the go-ahead.
-  workflow_dispatch:
+  workflow_dispatch:   # started by the database clock (job-clock, every 5 minutes), not by GitHub's schedule
     inputs:
       cap:
         description: 'Most contacts to look up this run (each address found costs Apollo credits)'

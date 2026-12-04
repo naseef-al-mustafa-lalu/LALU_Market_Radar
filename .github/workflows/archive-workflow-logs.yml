@@ -2,11 +2,9 @@ name: Archive and clear workflow logs
 # The repository is public, so run logs are readable by anyone. Every night each finished run's logs are copied to the private Supabase bucket `workflow-logs`
 # (index: public.workflow_log_archive) and then deleted from GitHub. The copy is made first; a run whose copy fails keeps its GitHub logs and is retried.
 on:
-  schedule:
-    - cron: '40 2 * * *'   # 02:40 UTC (only runs from the default branch)
   push:   # a push that changes this file runs it from any branch (a branch-only workflow cannot be started by the dispatch API until it is on main)
     paths: ['.github/archive-logs.env']
-  workflow_dispatch:
+  workflow_dispatch:   # started by the database clock (job-clock, every 5 minutes), not by GitHub's schedule
     inputs:
       max:
         description: 'Most runs to archive in this go (default 3000)'
