@@ -237,4 +237,22 @@ def test_a_record_repeated_by_paged_search_is_stored_once():
     rows = [("1", {"hs_lastmodifieddate": "a", "v": 1}), ("2", {"v": 2}), ("1", {"hs_lastmodifieddate": "b", "v": 3})]
     n = PL.store(rest, "cs", "report_deal", rows, 1, NOW)
     got = {r["id"]: r["props"]["v"] for r in rest.t["dashboard_sync_snapshot"]}
-    assert n == 2 and got == {"1": 3, "2": 2}    # the later copy wins and nothing is written twice in one batch
+    assert n == 2 and got == {"1": 3, "2": 2}    # the later-modified copy wins and nothing is written twice in one batch
+    rows = [("1", {"hs_lastmodifieddate": "2026-12-04T10:00:00Z", "v": "new"}), ("1", {"hs_lastmodifieddate": "2026-12-04T09:00:00Z", "v": "old"})]   # the older copy arrives last: it must not win
+    PL.store(rest, "cs", "report_deal", rows, 2, NOW)
+    assert {r["id"]: r["props"]["v"] for r in rest.t["dashboard_sync_snapshot"]}["1"] == "new"
+    recs = PL.newest_by_id([{"id": "7", "properties": {"hs_lastmodifieddate": "2026-12-04T10:00:00Z", "v": "new"}}, {"id": "7", "properties": {"hs_lastmodifieddate": "2026-12-04T09:00:00Z", "v": "old"}}, {"id": "8", "properties": {}}])
+    assert [(r["id"], r["properties"].get("v")) for r in recs] == [("7", "new"), ("8", None)]
+
+
+def test_a_renamed_customer_success_pipeline_stops_the_run():
+    from tests.test_cs import made_up_portals, run_sync, SETTINGS
+    from tests.cs_fakes import FakeRest as TableRest
+    ops, sales = made_up_portals()
+    for p in ops.pl["deals"]:
+        if p["id"] == "17257209":
+            p["label"] = "ReportSure - Credit notes (renamed)"
+    rest = TableRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                      "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    out = run_sync(rest, ops, sales, NOW)
+    assert out["status"] == "failed" and "17257209" in out["error"] and "renamed" in out["error"]

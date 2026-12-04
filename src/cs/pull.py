@@ -199,9 +199,24 @@ def keep(rec, links=None):
     return str(rec["id"]), props
 
 
+def newest_by_id(records):
+    """One record per id: the one with the latest HubSpot modified date (a record repeated by paged search is the same record read at two moments); on a tie, or with no date, the one that came last."""
+    best = {}
+    for r in records:
+        i = str(r["id"])
+        if i not in best or str((r.get("properties") or {}).get("hs_lastmodifieddate") or "") >= str((best[i].get("properties") or {}).get("hs_lastmodifieddate") or ""):
+            best[i] = r
+    return list(best.values())
+
+
 def store(rest, dashboard, kind, rows, run_id, now):
-    # a record can come back twice from HubSpot's paged search when it is changed while the pages are read; Postgres refuses one upsert that names a row twice, so the last copy of each id is kept
-    rows = list({i: (i, p) for i, p in rows}.values())
+    # a record can come back twice from HubSpot's paged search when it is changed while the pages are read; Postgres refuses one upsert that names a row twice, so the copy of each id with the latest modified date is kept
+    newest = {}
+    for i, p in rows:   # the copy with the latest HubSpot modified date; on a tie (or no date) the one that came last
+        old = newest.get(i)
+        if old is None or str(p.get("hs_lastmodifieddate") or "") >= str(old[1].get("hs_lastmodifieddate") or ""):
+            newest[i] = (i, p)
+    rows = list(newest.values())
     out = [{"dashboard": dashboard, "kind": kind, "id": i, "props": p, "modified_at": p.get("hs_lastmodifieddate"), "seen_run": run_id, "updated_at": now.isoformat()} for i, p in rows]
     if out:
         rest.upsert("dashboard_sync_snapshot", out, "dashboard,kind,id", batch=300)
@@ -411,9 +426,9 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     if missing:
         raise RuntimeError(f"{len(missing)} of the {len(CS_PIPELINES)} Customer Success pipelines are not in the HubSpot account any more (ids {', '.join(missing)}); stop and update Atlas before syncing")
     keep_pl = sorted(CS_PIPELINES)
-    renamed = [f"{i}: now '{d_pl[i].strip()}'" for i in keep_pl if d_pl[i].strip() != CS_PIPELINES[i]]
-    if renamed:
-        notes.append("Customer Success pipeline renamed in HubSpot (" + "; ".join(renamed) + "); the figures read them by ID, but the stage rules go by name: check them")
+    renamed = [f"{i} is now '{d_pl[i].strip()}', expected '{CS_PIPELINES[i]}'" for i in keep_pl if d_pl[i].strip() != CS_PIPELINES[i]]
+    if renamed:   # the stage rules recognise Credit notes, Finance and High Priority by name: a renamed pipeline would be counted as ordinary reports and change revenue, so the run stops like a missing one
+        raise RuntimeError(f"{len(renamed)} Customer Success pipeline(s) renamed in HubSpot ({'; '.join(renamed)}); stop and update Atlas before syncing")
     s_pl, s_st = pipelines(hub_sales, "0-162")
     labels = {"deal_stages": d_st, "deal_pipelines": {i: d_pl[i] for i in keep_pl}, "stages": s_st, "pipelines": s_pl,
               "options": {**options(hub_ops, "deals", [P["deal"][r] for r in ENUM_ROLES["deal"]]),
@@ -447,7 +462,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     if open_old_total != len(open_old):
         notes.append(f"older open report deals: read {len(open_old):,} but HubSpot counts {open_old_total:,} (search lag; the next run reads them again)")
     open_ids = {str(r["id"]) for r in open_old}
-    recs = list({str(r["id"]): r for r in recs + open_old}.values())   # one copy of each record (paged search can repeat one that changed meanwhile)
+    recs = newest_by_id(recs + open_old)   # one copy of each record (paged search can repeat one that changed meanwhile)
     lap("report deals read")
     links = assoc(hub_ops, "deals", "companies", {str(r["id"]) for r in recs})
     rows = [keep(r, {"companies": links.get(str(r["id"]), [])}) for r in recs]
