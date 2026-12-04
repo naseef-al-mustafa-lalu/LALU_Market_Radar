@@ -2490,3 +2490,25 @@ def test_hubspot_apollo_contacts_are_found_by_their_hubspot_source_whatever_atla
     assert mo.hubspot_apollo(Hub()) == {"1": "a@x.nhs.net", "3": "c@x.nhs.net"} and seen[1]["after"] == "2"
     assert seen[0]["filterGroups"][0]["filters"][0] == {"propertyName": "um_source_detail_1", "operator": "EQ", "value": "Apollo"}
 
+
+
+def test_hubspot_rate_limit_is_waited_out_for_minutes_not_seconds():
+    from src.hubspot_sync import Hub
+
+    class R:
+        def __init__(self, code, retry=None):
+            self.status_code, self.headers, self.text, self.ok = code, ({"Retry-After": retry} if retry else {}), "{}", code < 400
+        def json(self): return {}
+
+    seq = [R(429), R(429, "7"), R(429), R(200)]
+    waits = []
+    hub = Hub("t", sleep=waits.append)
+    hub.s.request = lambda *a, **k: seq.pop(0)
+    assert hub.call("GET", "/x") == {} and waits == [5, 7.0, 20]      # the first waits grow, HubSpot's own Retry-After is obeyed
+    stuck = [R(429)] * 10
+    hub2 = Hub("t", sleep=lambda s: None)
+    hub2.s.request = lambda *a, **k: stuck.pop(0)
+    import pytest
+    with pytest.raises(RuntimeError):
+        hub2.call("GET", "/x")
+    assert hub2.calls == 10
