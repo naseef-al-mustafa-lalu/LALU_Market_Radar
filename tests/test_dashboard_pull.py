@@ -110,3 +110,9 @@ def test_a_difference_that_is_not_a_merge_still_reads_the_kind_again():
 
 def test_every_kind_asks_for_its_merged_ids():
     assert all("hs_merged_object_ids" in dp.KINDS[k][2] for k in dp.KINDS)
+
+
+def test_a_record_repeated_by_paged_search_is_stored_once():
+    rest = FakeRest()
+    n = dp.store(rest, "sales_shadow", "deal", [rec(1, amount="1"), rec(2), rec(1, amount="2")], 7, NOW)
+    assert n == 2 and [r["id"] for r in rest.rows] == ["1", "2"] and rest.rows[0]["props"]["amount"] == "2"      # one row per id in a batch, the later copy wins
