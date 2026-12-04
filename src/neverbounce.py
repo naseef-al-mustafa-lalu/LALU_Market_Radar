@@ -91,21 +91,16 @@ def creation_props(detail1="Oscar API", today=None):
     return props
 
 
-OSCAR_FIRST_TOUCH = {"oscar data", "oscar api", "oscar ai"}   # first-touch sources that mean "Oscar was where we got this person"
 LEGAL_BASIS = "Legitimate interest \u2013 prospect/lead"
-APOLLO_READ = "hs_legal_basis,um_source_detail_1,um_source_detail_2,um_lt_source_detail_1,um_lt_source_detail_2"
+APOLLO_READ = "hs_legal_basis"
 
 
 def apollo_existing_props(cur, today=None):
-    """What an Apollo address adds to a person HubSpot already holds. A blank legal basis is filled in. When Oscar was the person's original source the first touch becomes Apollo (with the Atlas import label,
-    so its three first-touch fields agree) and the latest touch is made to agree with it: Latest Touch Detail 1 has no Apollo option, so it is cleared. Any other source, and any legal basis already set, is left alone."""
+    """What an Apollo address adds to a person HubSpot already holds: only a blank legal basis is filled in. Atlas never writes First or Latest Touch Source (category, detail 1, detail 2) on a
+    record that already exists: those fields say how the person first arrived and are HubSpot's to keep. Only a contact Atlas creates carries them (creation_props)."""
     out = {}
     if not (cur.get("hs_legal_basis") or "").strip():
         out["hs_legal_basis"] = LEGAL_BASIS
-    first = (cur.get("um_source_detail_1") or "").strip().lower()
-    if first in OSCAR_FIRST_TOUCH or (first == "apollo" and not str(cur.get("um_source_detail_2") or "").startswith("Lalu Atlas Import")):   # Apollo with an old import's detail 2 is the same conflict
-        d = f"Lalu Atlas Import: {(today or datetime.now(timezone.utc)).date().isoformat()}"
-        out.update({"source_category": "Import", "um_source_detail_1": "Apollo", "um_source_detail_2": d, "um_lt_source_category": "Import", "um_lt_source_detail_1": "", "um_lt_source_detail_2": d})
     return out
 
 
