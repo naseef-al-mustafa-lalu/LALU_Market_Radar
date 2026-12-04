@@ -139,6 +139,13 @@ def store(rest, dashboard, kind, records, run_id, now):
     for rec in records:
         rid, props = keep(kind, rec)
         rows.append({"dashboard": dashboard, "kind": kind, "id": rid, "props": props, "modified_at": props.get(KINDS[kind][1]) or props.get("hs_lastmodifieddate"), "seen_run": run_id, "updated_at": now.isoformat()})
+    # HubSpot's paged search can return a record twice when it changes while the pages are read, and Postgres refuses one upsert that names a row twice: keep the copy of each id with the latest modified date
+    newest = {}
+    for r in rows:   # the copy with the latest HubSpot modified date; on a tie (or no date) the one that came last
+        old = newest.get(r["id"])
+        if old is None or str(r.get("modified_at") or "") >= str(old.get("modified_at") or ""):
+            newest[r["id"]] = r
+    rows = list(newest.values())
     if rows:
         rest.upsert("dashboard_sync_snapshot", rows, "dashboard,kind,id", batch=300)
     return len(rows)

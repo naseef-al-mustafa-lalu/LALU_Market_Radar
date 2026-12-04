@@ -78,16 +78,47 @@ def queue_new(rest):
     return len(urns)
 
 
-LT_DETAIL_1 = {"Oscar API", "Oscar Data"}   # options of HubSpot's um_lt_source_detail_1 that Atlas uses (First Touch um_source_detail_1 also has "Apollo")
+INCOMING = ("incoming_source_category", "incoming_source_detail", "incoming_source_campaign")   # HubSpot contact properties that say how a record arrived (created by phase 2 of the source clean-up)
+PROVIDERS = {"oscar": "Atlas (Oscar)", "apollo": "Atlas (Apollo)"}
+_incoming_ok = {}
 
 
-def creation_props(detail1="Oscar API", today=None):
-    """What every contact Atlas creates in HubSpot carries: where it came from, no marketing status, and a legal basis for processing. First and latest touch are the same, since Atlas is the first touch."""
-    d = f"Lalu Atlas Import: {(today or datetime.now(timezone.utc)).date().isoformat()}"
-    props = {"source_category": "Import", "um_source_detail_1": detail1, "um_source_detail_2": d, "um_lt_source_category": "Import", "um_lt_source_detail_1": detail1, "um_lt_source_detail_2": d,
-            "hs_marketable_status": "false", "hs_legal_basis": "Legitimate interest \u2013 prospect/lead"}
-    if detail1 not in LT_DETAIL_1:   # HubSpot rejects a value that is not an option of the property: Latest Touch Source Detail 1 has no "Apollo", so it stays empty for those contacts
-        props.pop("um_lt_source_detail_1")
+def incoming_values(provider, campaign=None):
+    """How Atlas says a contact arrived: Import, the provider that supplied it, and the audience slug when it was made for an audience push. A provider Atlas cannot name goes as Import / Unknown, which lands in the exceptions report."""
+    detail = PROVIDERS.get(str(provider or "").strip().lower(), "Unknown")
+    out = {"incoming_source_category": "Import", "incoming_source_detail": detail}
+    if campaign:
+        out["incoming_source_campaign"] = campaign
+    return out
+
+
+def incoming_ready(hub, values):
+    """True when HubSpot has the Incoming Source properties and each value Atlas would send is one of their options (HubSpot rejects the whole contact otherwise). Checked once per value, so a run before phase 2 simply sends no source fields."""
+    key = tuple(sorted(values.items()))
+    if key not in _incoming_ok:
+        ok = True
+        for name, value in values.items():
+            try:
+                d = hub.call("GET", f"/crm/v3/properties/contacts/{name}")
+            except Exception:  # noqa: BLE001  property not created yet
+                ok = False
+                break
+            opts = [o.get("value") for o in d.get("options") or []]
+            if d.get("type") == "enumeration" and value not in opts:
+                ok = False
+                break
+        if not ok:
+            print(f"Incoming source fields not sent: {sorted(values)} are not all in HubSpot yet", file=sys.stderr)
+        _incoming_ok[key] = ok
+    return _incoming_ok[key]
+
+
+def creation_props(provider="oscar", campaign=None, hub=None):
+    """What every contact Atlas creates in HubSpot carries: the Incoming Source fields (Atlas never writes First or Latest Touch), no marketing status, and a legal basis for processing."""
+    props = {"hs_marketable_status": "false", "hs_legal_basis": "Legitimate interest \u2013 prospect/lead"}
+    values = incoming_values(provider, campaign)
+    if hub is not None and incoming_ready(hub, values):
+        props.update(values)
     return props
 
 
@@ -164,7 +195,7 @@ def hubspot_contact(hub, c, company_id, status, targets=None):
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": {**props, "email": email}})
     else:
         props.update(email=email, firstname=c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or None, lastname=c.get("last_name") or " ".join((c.get("full_name") or "").split(" ")[1:]) or None,
-                     jobtitle=c.get("job_title"), phone=c.get("phone"), job_role_standardised=standard_role(c.get("job_title")), **creation_props("Apollo" if apollo else "Oscar API"))
+                     jobtitle=c.get("job_title"), phone=c.get("phone"), job_role_standardised=standard_role(c.get("job_title")), **creation_props("apollo" if apollo else "oscar", hub=hub))
         cid, created = str(hub.call("POST", "/crm/v3/objects/contacts", json={"properties": {k: v for k, v in props.items() if v}})["id"]), True
         try:   # a contact Atlas creates is opted in to Marketing Information at once, whatever its source (team decision); a failure never undoes the creation, the daily sweep retries it
             from .marketing_optin import subscribe
