@@ -1,0 +1,321 @@
+"""Customer Success engine and sync (v3.0.0), with made-up records only (no practice data in the repository).
+The checks against the owner's real exports and the calculation workbook are tests/cs_workbook_check.py, tests/cs_sync_check.py and
+tests/cs_pages_smoke.py (private files, run by the release agent)."""
+import json
+import pathlib
+import sys
+from datetime import datetime, timezone
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from cs_fakes import FakeHub, FakeRest  # noqa: E402
+from src import cs_sync, dashboard_sync  # noqa: E402
+from src.cs import attention, datasets, figures, load, practice  # noqa: E402
+from src.cs.props import SALES, GuardedHub  # noqa: E402
+from src.cs.rules import NV, check_settings  # noqa: E402
+
+SETTINGS = {"on": {k: True for k in ("notice", "renewal", "passed", "drop", "backlog", "breach", "pilotEnd", "pilotOver", "sentiment", "leaving")} | {"health": False},
+            "a": {"notice": 90, "renewal": 90, "drop": 30, "backlog": 20, "pilotEnd": 30}, "b": {"drop": 40, "backlog": 30},
+            "cn": [True, True, True, True, True, True, True, False], "mins": {"SAR": 50, "PIP": 30, "Other": 10}, "workday": 7.0, "minShare": 55, "review": 6,
+            "rates": {"all": 0.1, "sar": 0.04, "discounts": [[20000, 0.1], [10000, 0.05]]}, "minMonths": 2}   # made-up values: the team's real ones live in Supabase
+
+
+def deal(i, created, stage, practice="A10001", amount="0", fee="Yes", rtype="SAR", company="1", tat=NV, reason=NV):
+    return {"Create Date": created, "ODS code": NV, "GP Practice Code": practice or NV, "Company name": f"Test Surgery {practice} (AB1 2CD)", "Report Type": rtype,
+            "Turnaround time": tat, "Deal Stage": stage, "Rejection reason": reason, "Fee Paying Deal? ": fee, "Amount": amount, "Deal ID": str(i), "Company ID": company}
+
+
+def deals(rows):
+    return load.finish_deals(pd.DataFrame(rows))
+
+
+def test_settings_are_required():
+    with pytest.raises(ValueError):
+        check_settings({"on": {}})
+    assert check_settings(SETTINGS) is SETTINGS
+
+
+def test_lalu_hub_left_out_and_credit_notes_offset():
+    d = deals([deal(1, "2026-10-02 09:00", "Completed (ReportSure - Fulfilment Pipeline)", amount="100"),
+               deal(2, "2026-10-03 09:00", "Completed (Lalu Hub - Financial Services)", amount="500"),
+               deal(3, "2026-10-04 09:00", "Completed  (ReportSure - Credit notes)", amount="-40"),
+               deal(4, "2026-10-04 10:00", "Credit note request rejected (ReportSure - Credit notes)", amount="-70")])
+    a = figures.activity(d, "2026-10", "2026-11-24", SETTINGS)
+    assert a["reports"] == 1                       # B2: the Lalu Hub deal is ignored; credit notes are never reports
+    assert (a["gross"], a["credit_notes"], a["net"]) == (100, -40, 60)   # B3: the credit note reduces revenue; a rejected request does not
+
+
+def test_finance_stage_kept_apart_from_report_status():
+    d = deals([deal(1, "2026-10-02 09:00", "Invoicing Issues (ReportSure - Finance Pipeline)", amount="50")])
+    assert figures.activity(d, "2026-10", "2026-11-24", SETTINGS)["completed"] == 1   # B4: still a completed report
+    assert figures.invoice_counts(d) == {"Invoice issue": 1}
+
+
+def test_uk_day_for_a_late_utc_deal():
+    # B7: created 23:30 UTC on 31 March, which is 00:30 on 1 April in the UK (BST)
+    assert load.uk_minute("2026-03-31T23:30:00Z") == "2026-04-01 00:30"
+
+
+def test_shared_deal_counts_for_both_practices_once_in_totals():
+    d = deals([deal(1, "2026-10-02 09:00", "Completed (ReportSure - Fulfilment Pipeline)", practice="A10001", company="1", amount="100"),
+               deal(1, "2026-10-02 09:00", "Completed (ReportSure - Fulfilment Pipeline)", practice="A10002", company="2", amount="100")])
+    a = figures.activity(d, "2026-10", "2026-11-24", SETTINGS)
+    assert (a["reports"], a["practices"], a["gross"]) == (1, 2, 100)
+
+
+def services_frame(rows):
+    base = {"Service ID": "", "Name": "", "Company": "Test", "Pipeline": "eMR+ Service (Subscription)", "Pipeline Stage": "In Contract (eMR+ Service (Subscription))", "Owner": NV,
+            "CSM Sentiment": NV, "Customer Engagement": NV, "Customer Health Score": NV, "Customer Health Score Status": NV, "Group Pilot": NV, "PCN Pilot Status": NV, "Pilot End Date": NV,
+            load.PILOT_ENTERED: NV, "eMR+ Freemium Usage": NV, "Commercial Model": "eMR+ Subscription", "GP Operating System": NV, "Contract Start Date": NV, "Contract Renewal Date": NV,
+            "Cancellation Notice Date": NV, "Date Churned": NV, "Churn Reason": NV, "Churn Reason Other Detail": NV, "GP ODS Code": "A10001", "Company ID": "1",
+            "Actual Annual Contract Value (ACV)": NV, "Actual MRR Agreed": NV, "Patient List Size": NV, "Contracted Patient List Size": NV, "DD Status": NV, "Contract Renewal": NV}
+    return load.finish_services(pd.DataFrame([{**base, **r} for r in rows]))
+
+
+def test_pum_switch_changes_subscription_and_self_service_only():
+    s = services_frame([{"Service ID": "1", "Company ID": "1", "Commercial Model": "eMR+ Subscription", "Patient List Size": "10000", "Contracted Patient List Size": "9000"},
+                        {"Service ID": "2", "Company ID": "2", "Commercial Model": "GP eMR", "Patient List Size": "5000", "Contracted Patient List Size": "4000"},
+                        {"Service ID": "3", "Company ID": "3", "Commercial Model": "eMR+ Freemium", "Pipeline Stage": "Freemium utilising (eMR+ Service (Freemium & PAYG))",
+                         "Patient List Size": "8000", "Contracted Patient List Size": "1"}])
+    p, c = figures.pum(s), figures.pum(s, True)
+    assert p["total"] == 23000 and c["total"] == 9000 + 4000 + 8000   # B5: Freemium always uses the patient list size
+
+
+def test_subscription_cost_uses_the_settings():
+    from src.cs.rules import sub_cost
+    assert sub_cost(12000, SETTINGS) == round(12000 * 0.1 * 0.95)
+    assert sub_cost(12000, SETTINGS, "SAR only") == round(12000 * 0.04 * 0.95)
+    assert sub_cost(None, SETTINGS) is None
+
+
+def test_profile_is_the_practice_own():
+    d = deals([deal(i, f"2026-{m:02d}-1{i % 9} 10:00", "Completed (ReportSure - Fulfilment Pipeline)", amount="40", rtype="SAR" if i % 2 else "DWP- PIP") for i, m in
+               [(k, 9 + k % 2) for k in range(1, 9)]] + [deal(99, "2026-10-20 10:00", "Rejected (ReportSure - Fulfilment Pipeline)", reason="Duplicate Request")])
+    s = services_frame([{"Service ID": "1", "Patient List Size": "12000", "Contract Start Date": "2026-06-01", "Actual MRR Agreed": "1000", "Actual Annual Contract Value (ACV)": "12000"}])
+    cur = attention.current_services(s)
+    p = practice.profile(d, s, "A10001", "2026-11-24", ["2026-09", "2026-10"], SETTINGS, d["created"].max(), cur)
+    assert p["code"] == "A10001" and p["name"] == "Test Surgery A10001" and p["key"] == "all"
+    assert p["tot"] == [4, 5] and p["rej"] == [0, 1] and p["rejR"] == {"Duplicate Request": 1}
+    assert p["subAll"] == round(12000 * 0.1 * 0.95) and p["cover"]["oct"] == round(160 / 1000 * 100)
+
+
+def test_guarded_hub_refuses_anything_off_the_allowlist():
+    hub = FakeHub({"0-162": {}, "deals": {}}, {}, {}, "1")
+    sales = GuardedHub(hub, "sales")
+    with pytest.raises(PermissionError):
+        sales.call("GET", "/crm/v3/objects/0-162", params={"properties": "hs_name,notes_last_contacted"})   # not on the list
+    with pytest.raises(PermissionError):
+        sales.call("POST", "/crm/v3/objects/contacts/batch/read", json={"inputs": [], "properties": ["email", "date_of_birth"]})   # contacts: name, email, phone only
+    with pytest.raises(PermissionError):
+        sales.allow_stage_props(["hs_v2_date_entered_1", "notes_last_contacted"])                          # only stage dates and times
+    with pytest.raises(PermissionError):
+        sales.call("POST", "/crm/v3/objects/tasks/search", json={"properties": ["hs_task_subject", "hs_attachment_ids"]})   # no attachments
+    with pytest.raises(PermissionError):
+        sales.call("PATCH", "/crm/v3/objects/0-162/1", json={})                                            # never writes
+    with pytest.raises(PermissionError):
+        sales.call("POST", "/crm/v4/associations/0-162/notes/batch/read", json={"inputs": []})             # no notes, emails or files
+    ops = GuardedHub(hub, "ops", {"deal": {"stage": "dealstage"}, "company": {"name": "name"}})
+    with pytest.raises(PermissionError):
+        ops.call("POST", "/crm/v3/objects/deals/search", json={"properties": ["dealname"]})                  # report deal names are not read
+    with pytest.raises(PermissionError):
+        ops.call("POST", "/crm/v3/objects/contacts/batch/read", json={"inputs": [], "properties": ["email"]})   # no contacts from the ops portal
+    sales.call("GET", "/crm/v3/objects/0-162", params={"properties": ",".join(SALES["service"].values()), "associations": "companies"})
+
+
+def made_up_portals():
+    """Two practices, a Lalu Hub deal, a credit note; services in the sales portal."""
+    dl = {"28557963": {"label": "ReportSure - Fulfilment Pipeline", "stages": {"s1": "Completed", "s2": "In progress"}}, "17257209": {"label": "ReportSure - Credit notes", "stages": {"c1": "Completed "}},
+          "P3": {"label": "Lalu Hub - Financial Services", "stages": {"h1": "Completed"}},
+          "28525712": {"label": "ReportSure - Commencement Pipeline", "stages": {"n1": "New Form Submission"}}, "28551239": {"label": "ReportSure - Finance Pipeline", "stages": {"f1": "Invoiced"}},
+          "92726319": {"label": "ReportSure - High Priority Pipeline", "stages": {"u1": "Urgent TPP Processing"}}, "28527533": {"label": "ReportSure - Clinical Pipeline", "stages": {"k1": "Clinician Assigned"}},
+          "999": {"label": "Bupa Case Pipeline", "stages": {"b1": "Open"}}}
+    pls = [{"id": k, "label": v["label"], "stages": [{"id": i, "label": label} for i, label in v["stages"].items()]} for k, v in dl.items()]
+    mk = lambda i, created, stage, pl, amount, co, rt="SAR", fee="Yes": {"properties": {"createdate": created, "dealstage": stage, "pipeline": pl, "amount": amount, "report_type": rt,   # noqa: E731
+                                                                                       "turnaround_time": "864000000", "rejection_reason": None, "fee_paying_deal_": fee, "hs_lastmodifieddate": created},
+                                                                        "assoc": {"companies": [co]}}
+    ds = {"1": mk(1, "2026-09-10T09:00:00.000Z", "s1", "28557963", "40", "c1"), "2": mk(2, "2026-10-10T09:00:00.000Z", "s1", "28557963", "50", "c1"),
+          "3": mk(3, "2026-10-11T09:00:00.000Z", "s2", "28557963", "0", "c2", "DWP- PIP", "No"), "4": mk(4, "2026-10-12T09:00:00.000Z", "c1", "17257209", "-20", "c1"),
+          "5": mk(5, "2026-10-12T09:00:00.000Z", "h1", "P3", "900", "c2"), "6": mk(6, "2026-11-01T09:00:00.000Z", "s2", "28557963", "0", "c2")}
+    oc = {"c1": {"properties": {"name": "Test One (AB1 2CD)", "gp_practice_code": "A10001", "ods_code": None}}, "c2": {"properties": {"name": "Test Two", "gp_practice_code": "A10002", "ods_code": None}}}
+    ops = FakeHub({"deals": ds, "companies": oc},
+                  {"deals": [{"name": "report_type", "label": "Report Type", "options": []}, {"name": "turnaround_time", "label": "Turnaround time"}, {"name": "rejection_reason", "label": "Rejection reason", "options": []},
+                             {"name": "fee_paying_deal_", "label": "Fee Paying Deal?", "options": []}],
+                   "companies": [{"name": "gp_practice_code", "label": "GP Practice Code"}, {"name": "ods_code", "label": "ODS code"}]}, {"deals": pls}, "111")
+    S = SALES["service"]
+    sv = {"s1": {"properties": {S["name"]: "Test One service", S["company"]: "Test One", S["pipeline"]: "SP", S["stage"]: "st1", S["commercial_model"]: "eMR+ Subscription",
+                                S["list_size"]: "12000", S["contract_start"]: "2026-06-01", S["mrr"]: "1000", S["acv"]: "12000"}, "assoc": {"companies": ["sc1"]}},
+          "s2": {"properties": {S["name"]: "Test Two service", S["company"]: "Test Two", S["pipeline"]: "FP", S["stage"]: "st2", S["commercial_model"]: "eMR+ Freemium",
+                                S["list_size"]: "8000", S["freemium_usage"]: "Significantly breaching contract"}, "assoc": {"companies": ["sc2"]}}}
+    sc = {"sc1": {"properties": {"name": "Test One", "partner_organisation_code": "A10001", "current_subscription": "ReportSure – MS – All reports", "hs_lastmodifieddate": "2026-11-01T00:00:00.000Z"}},
+          "sc2": {"properties": {"name": "Test Two", "partner_organisation_code": "A10002", "current_subscription": "ReportSure Freemium", "hs_lastmodifieddate": "2026-11-01T00:00:00.000Z"}}}
+    sc["sc3"] = {"properties": {"name": "Test Three Surgery"}}
+    tk = {"t1": {"properties": {"hs_task_subject": "Test One - eMR+ - Subscription - IN CONTRACT - Month 7 Check-in", "hs_task_body": "Check in.<br>Name: Sam<br>Practice: Test One",
+                                "hs_task_status": "NOT_STARTED", "hs_task_type": "CALL", "hs_task_priority": "HIGH", "hubspot_owner_id": "o1",
+                                "hs_timestamp": "2026-07-01T08:00:00Z", "hs_createdate": "2026-06-20T10:00:00Z", "hs_object_source_detail_1": "UM | In Contract Success Flow",
+                                "hs_lastmodifieddate": "2026-06-20T10:00:00Z"}, "assoc": {"contacts": ["k1"]}},
+          "t2": {"properties": {"hs_task_subject": "Someone else's task", "hs_task_status": "COMPLETED", "hubspot_owner_id": "o2", "hs_createdate": "2026-06-20T10:00:00Z"}}}
+    kc = {"k1": {"properties": {"firstname": "Sam", "lastname": "Staff", "email": "sam@example.nhs.uk", "phone": "01234 000000"}}}
+    cv = {"v1": {"properties": {"dealname": "Test Three Surgery", "pipeline": "CV", "dealstage": "33", "hubspot_owner_id": "o2", "commercial_model": "Subscription",
+                                "dealtype": "Existing Business - Freemium", "amount": "617.9", "createdate": "2026-10-26T10:48:16.576Z", "closedate": "2026-11-26T15:01:03.107Z",
+                                "contract_signed_date": "2026-11-26", "contracted_patient_list_size": "8350", "term_length_years": "2", "days_to_close": "31",
+                                "hs_is_open_count": "0", "hs_deal_stage_probability": "1", "hs_v2_cumulative_time_in_31": "691018504", "hs_v2_date_entered_32": "2026-11-25T08:59:09.649Z",
+                                "hs_v2_date_entered_33": "2026-11-26T15:01:03.107Z"}, "assoc": {"contacts": ["k1"], "companies": ["sc3"]}},
+          "v2": {"properties": {"dealname": "Not a conversion", "pipeline": "default", "dealstage": "x", "createdate": "2026-10-26T10:48:16.576Z"}}}
+    opt = lambda n, o: {"name": n, "label": n, "options": [{"value": k, "label": v} for k, v in o.items()]}   # noqa: E731
+    sales = FakeHub({"0-162": sv, "companies": sc, "tasks": tk, "contacts": kc, "deals": cv}, {"0-162": [{"name": S["pilot_entered"], "label": 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'}]},
+                    {"0-162": [{"id": "SP", "label": "eMR+ Service (Subscription)", "stages": [{"id": "st1", "label": "In Contract"}]},
+                               {"id": "FP", "label": "eMR+ Service (Freemium & PAYG)", "stages": [{"id": "st2", "label": "Freemium utilising"}]}],
+                     "deals": [{"id": "CV", "label": "Conversion (CS) Pipeline", "stages": [{"id": s, "label": label} for s, label in
+                                                                                       (("31", "Confirmed Conversion"), ("32", "Contract Sent"), ("33", "Closed Won"), ("34", "Closed Lost"))]}]},
+                    "222", owners=[{"id": "o1", "firstName": "Casey", "lastName": "Example", "teams": [{"id": "9", "name": "Customer Success", "primary": True}]},
+                            {"id": "o2", "firstName": "Robin", "lastName": "Example", "teams": [{"id": "8", "name": "UM", "primary": True}]}])
+    sales.p["tasks"] = [opt("hs_task_status", {"NOT_STARTED": "Not Started", "COMPLETED": "Completed"}), opt("hs_task_type", {"CALL": "Call"}), opt("hs_task_priority", {"HIGH": "High"})]
+    sales.p["deals"] = [opt("commercial_model", {"Subscription": "ReportSure - MS - All Reports"}), opt("dealtype", {"Existing Business - Freemium": "Existing Business - Freemium"})]
+    return ops, sales
+
+
+def run_sync(rest, ops, sales, now):
+    import src.cs.pull as P
+
+    def guard(m):
+        return GuardedHub(ops, "ops", m)
+    return dashboard_sync.run(rest, lambda r, mode, state, run_id: P.pull(r, mode, dict(state, dashboard="cs_shadow"), run_id, GuardedHub(ops, "ops"), GuardedHub(sales, "sales"), now=now, guard=guard),
+                              lambda r, mode: cs_sync.build(r, mode, "cs_shadow", now=now), lambda ds, tgt: cs_sync.publish(ds, tgt, rest), dashboard="cs_shadow", env={}, now=now, post=lambda t: None)
+
+
+def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)
+    out = run_sync(rest, ops, sales, now)
+    assert out["status"] == "ok", out
+    pub = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    assert {"meta", "overview", "practices", "conversion", "p_A10001", "p_A10002", "_dc", "settings"} <= set(pub)
+    assert pub["meta"]["month"] == "2026-10"
+    assert pub["overview"]["counts_of"]["monthReports"] == 2                    # Lalu Hub's deal is not a report
+    assert pub["overview"]["counts_of"]["net"] == 50 - 20                       # credit note offsets revenue
+    assert pub["p_A10001"]["name"] == "Test One" and pub["p_A10002"]["name"] == "Test Two"
+    assert pub["p_A10001"]["tot"][-1] == 1 and pub["p_A10002"]["tot"][-1] == 1
+    assert pub["p_A10002"]["key"] == "free" and pub["p_A10001"]["key"] == "all"
+    assert all(c["agree"] for c in rest.t["dashboard_sync_runs"][-1]["checks"])
+    assert not any("/contacts" in p or "/notes" in p for _, p, _ in ops.log)
+    assert not any("/notes" in p or "/emails" in p for _, p, _ in sales.log)
+    # Tasks: only those of the HubSpot team Customer Success, with the contact's details; Conversion pipeline: only its own deals
+    tasks = pub["tasks"]["tasks"]
+    assert [t["id"] for t in tasks] == ["t1"] and tasks[0]["practice"] == "Test One" and tasks[0]["email"] == "sam@example.nhs.uk"
+    assert tasks[0]["due"] == "2026-07-01T09:00:00" and tasks[0]["priority"] == "High" and tasks[0]["open"] and tasks[0]["flow"] == "In-contract success flow"
+    dl = pub["pipeline"]["deals"]
+    assert [d["id"] for d in dl] == ["v1"] and dl[0]["stage"] == "Closed Won" and dl[0]["company"] == "Test Three Surgery" and dl[0]["contacts"] == "Sam Staff"
+    assert dl[0]["model"] == "Managed service · All reports" and dl[0]["hConfirmed"] == 191.9 and dl[0]["won"] == "2026-11-26" and dl[0]["sentAt"] == "2026-11-25"
+    assert pub["tasks"]["synced"].startswith("2026-11-24")
+    # a practice that leaves the list loses its profile row on the next run
+    del sales.o["0-162"]["s2"], ops.o["deals"]["3"], ops.o["deals"]["5"], ops.o["deals"]["6"]
+    run_sync(rest, ops, sales, now)
+    pub = {r["name"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    assert "p_A10002" not in pub and "p_A10001" in pub
+
+
+def test_sync_without_settings_publishes_nothing():
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow"}], "dashboard_datasets": []})
+    out = run_sync(rest, ops, sales, datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc))
+    assert out["status"] == "failed" and "settings" in out["error"]
+    assert not [r for r in rest.t.get("dashboard_datasets", []) if r["dashboard"] == "cs_shadow"]
+
+
+def test_no_customer_success_team_in_hubspot_stops_the_run():
+    ops, sales = made_up_portals()
+    for o in sales.own:
+        o["teams"] = []
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow"}], "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}]})
+    out = run_sync(rest, ops, sales, datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc))
+    assert out["status"] == "failed" and "Customer Success" in out["error"]
+    assert not [r for r in rest.t.get("dashboard_datasets", []) if r["dashboard"] == "cs_shadow"]
+
+
+def test_datasets_carry_no_contact_or_patient_fields():
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow"}], "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}]})
+    run_sync(rest, ops, sales, datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc))
+    blob = json.dumps([r["payload"] for r in rest.t["dashboard_datasets"] if r["name"] not in ("tasks", "pipeline")]).lower()   # those two name practice staff
+    for word in ("dealname", "email", "date of birth", "nhs number", "firstname"):
+        assert word not in blob
+
+
+def test_bundle_binder_refuses_design_figures():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    with pytest.raises(AssertionError):
+        cs_bind.check_no_figures({"Main": {"tpl": "<b>1,234</b>", "script": ""}}, ["1,234"])
+    cs_bind.check_no_figures({"Main": {"tpl": "<b>{{tx.reports}}</b>", "script": ""}}, ["1,234"])
+
+
+def test_datasets_period_is_last_complete_month():
+    d = deals([deal(1, "2026-11-02 09:00", "Completed (ReportSure - Fulfilment Pipeline)"), deal(2, "2026-10-02 09:00", "Completed (ReportSure - Fulfilment Pipeline)")])
+    assert datasets.period(d, "2026-11-24")["month"] == "2026-10"
+    d = deals([deal(1, "2026-11-30 23:00", "Completed (ReportSure - Fulfilment Pipeline)")])
+    assert datasets.period(d, "2026-12-01")["month"] == "2026-11"
+
+
+def test_old_open_reports_reach_the_open_figures_and_nothing_else():
+    """A report older than the window that is still in progress counts in the open figures (and the Backlog count); a closed old one is dropped; no monthly figure changes."""
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)
+    base = run_sync(rest, ops, sales, now)
+    assert base["status"] == "ok", base
+    before = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    mk = lambda created, stage: {"properties": {"createdate": created, "dealstage": stage, "pipeline": "28557963", "amount": "0", "report_type": "SAR", "turnaround_time": "864000000",   # noqa: E731
+                                                "rejection_reason": None, "fee_paying_deal_": "Yes", "hs_lastmodifieddate": "2026-11-23T09:00:00.000Z"}, "assoc": {"companies": ["c1"]}}
+    ops.o["deals"]["7"] = mk("2024-03-05T09:00:00.000Z", "s2")   # old and still in progress
+    ops.o["deals"]["8"] = mk("2024-03-06T09:00:00.000Z", "s1")   # old and completed
+    rest.t["dashboard_sync_state"][0]["last_full_at"] = None
+    out = run_sync(rest, ops, sales, now.replace(hour=9))
+    assert out["status"] == "ok", out
+    checks = rest.t["dashboard_sync_runs"][-1]["checks"]
+    assert all(c["agree"] for c in checks) and any(c["name"].startswith("Reports still in progress") and c["hubspot"] == 1 == c["dashboard"] for c in checks)
+    ids = {r["id"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}
+    assert "7" in ids and "8" not in ids
+    after = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
+    assert after["overview"]["counts_of"]["monthReports"] == before["overview"]["counts_of"]["monthReports"]
+    assert after["overview"]["vol"] == before["overview"]["vol"] and after["overview"]["counts_of"]["net"] == before["overview"]["counts_of"]["net"]
+    assert after["p_A10001"]["openN"] == before["p_A10001"]["openN"] + 1 and after["p_A10001"]["tot"] == before["p_A10001"]["tot"]
+    # it closes: the next daily run drops it
+    ops.o["deals"]["7"]["properties"].update(dealstage="s1", hs_lastmodifieddate="2026-11-24T09:30:00.000Z")
+    run_sync(rest, ops, sales, now.replace(hour=10))
+    ids = {r["id"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}
+    assert "7" not in ids
+
+
+def test_only_the_fixed_reportsure_pipelines_are_read_and_stored():
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    ops.o["deals"]["70"] = {"properties": {"createdate": "2026-10-05T09:00:00.000Z", "dealstage": "b1", "pipeline": "999", "amount": "10", "hs_lastmodifieddate": "2026-10-05T09:00:00.000Z"}, "assoc": {"companies": ["c1"]}}
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)
+    assert run_sync(rest, ops, sales, now)["status"] == "ok"
+    snap = lambda: {r["id"]: r["props"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}   # noqa: E731
+    assert "70" not in snap() and "1" in snap() and "5" not in snap()          # Bupa and Lalu Hub are not read
+    # a deal of another pipeline stored by an earlier version is removed by the next daily run
+    rest.t["dashboard_sync_snapshot"].append({"dashboard": "cs_shadow", "kind": "report_deal", "id": "71", "props": {"createdate": "2026-10-05T09:00:00.000Z", "pipeline": "999", "dealstage": "b1"}})
+    assert run_sync(rest, ops, sales, now.replace(hour=9))["status"] == "ok"
+    assert "71" not in snap()
+
+
+def test_a_missing_customer_success_pipeline_stops_the_run():
+    ops, sales = made_up_portals()
+    ops.pl["deals"] = [p for p in ops.pl["deals"] if p["id"] != "28527533"]
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    out = run_sync(rest, ops, sales, datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc))
+    assert out["status"] == "failed" and "28527533" in out["error"]
+
+
+def test_old_process_archived_is_a_closed_stage():
+    from src.cs.rules import bucket
+    assert bucket("Old Process - Archived (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "out"
+    assert bucket("New Form Submission (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "in_progress"

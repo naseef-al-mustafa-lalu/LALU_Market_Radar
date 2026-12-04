@@ -3,13 +3,19 @@
 
     python tools/build_cs_dashboard.py <folder with the .dc.html pages> [<output folder>]
 
-Writes dashboards/cs/index.html (a generic shell, committed) and <output>/_dc.json (default build/cs), the pages with their
-data, which tools/publish_dashboard.py stores in Supabase (dashboard 'cs'). The bundle holds practice revenue, so it is never
-committed. The pages are not rewritten: only fonts, the base greys and the logo are mapped to Atlas's, and their own header
-is hidden inside Atlas (Atlas shows the pages in its second row)."""
+Writes dashboards/cs/index.html (a generic shell, committed) and <output>/_dc.json (default build/cs): the pages WITHOUT data
+(v3.0.0). tools/cs_bind.py takes every figure out of the design pages; the pages read the datasets the CS sync publishes (meta,
+overview, practices, conversion, settings and one p_<CODE> per practice). tools/publish_dashboard.py stores the bundle in Supabase
+(dashboard 'cs', row '_dc'); it is still not committed, as the design is private. Only fonts, the base greys and the logo are
+mapped to Atlas's, and the pages' own header is hidden inside Atlas (Atlas shows the pages in its second row)."""
 import html, json, pathlib, re, sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cs_bind   # noqa: E402,F401  helpers for the design rules
 
 src = pathlib.Path(sys.argv[1]); root = pathlib.Path(__file__).resolve().parent.parent
+if not (src / 'cs_design_bind.py').exists(): sys.exit(f'{src} has no cs_design_bind.py: the private rules that take the figures out of the design travel with the design (release package inputs/cs-mi-dashboard-design)')
+sys.path.insert(0, str(src))
+import cs_design_bind as design   # noqa: E402  private: names the design's own text
 out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else root / 'build' / 'cs'
 out.mkdir(parents=True, exist_ok=True); (root / 'dashboards' / 'cs').mkdir(parents=True, exist_ok=True)
 
@@ -106,7 +112,7 @@ def restructure(name, t):
             t = t[:m.start()] + t[sj:]
             k = t.index('<section aria-label="Search and filters"'); row = t.index('<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">', k); rj = balanced(t, row, 'div')
             t = t[:rj - 6] + dl + t[rj - 6:]
-    if name == 'ExportSar': t = sar_upgrade_page(t, SAR_FIN)
+    if hasattr(design, 'restructure_extra'): t = design.restructure_extra(name, t, src)   # e.g. the SAR only report's second page (private design rules)
     return t
 
 def profile_header(t):
@@ -142,58 +148,6 @@ def profile_header(t):
         '<div class="cs-bar" role="group" aria-label="Filters"><label for="pf-period" class="cs-bl">Period</label>' + period + '<label for="pf-compare" class="cs-bl">vs</label>' + compare + '</div>')
     return t[:i] + new + t[j:]
 
-def sar_finance(src):
-    """The SAR only sample practice's fee figures, from the Revenue & invoicing profile data (the same numbers the profile shows)."""
-    s = (src / 'Finance.dc.html').read_text(); i = s.find('"sar":{"key":"sar"'); seg = s[i:i + 9000]
-    num = lambda k: float(re.search('"' + k + '":(-?[0-9.]+)', seg).group(1))
-    conv = re.search(r'"conv":\{([^}]*)\}', seg).group(1); cv = lambda k: float(re.search('"' + k + '":(-?[0-9.]+)', conv).group(1))
-    return {'gross': num('grossYtd'), 'credit': num('creditYtd'), 'feeN': int(num('ytdFee')), 'n': int(num('ytdN')), 'avg': cv('avgRev'), 'sub': cv('dsub'), 'pct': cv('pct'), 'after': cv('uplift')}
-
-def sar_upgrade_page(t, fin):
-    """SAR only practice report: a second A4 page making the case for an All reports plan, from the figures on page 1."""
-    money = lambda v: ('−' if v < 0 else '') + '£' + format(round(abs(v)), ',')
-    head = re.search(r'<header[\s\S]*?</header>\s*<div style="height: 5px; background: #3FD8C2"></div>', t).group(0)
-    head = re.sub(r'(<span style="font-size: 13px; color: #C9D3E0">)[^<]*(</span>)', r'\1Why an All reports plan would suit you\2', head, count=1)
-    t = t.replace('Page 1 of 1', 'Page 1 of 2')
-    old = 'An All reports plan would cover them: indicative £402 a month, against £252 for SAR only at your list size of 5,030.'
-    assert old in t, 'page 1 plan sentence not found'
-    t = t.replace(old, 'An All reports plan would cover them: indicative ' + money(fin['sub']) + ' a month, or ' + money(fin['after']) + ' after your average report fees, against £252 for SAR only at your list size of 5,030. See page 2.')
-    H2 = 'margin: 0; font-size: 14px; font-weight: 700; color: #1E6B5D'
-    P = 'margin: 0; font-size: 11.5px; line-height: 1.55; color: #2C4A44'
-    tile = lambda lab, big, sub: ('<div style="background: #E9F7F3; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: #1E8A78">' + lab + '</span><span style="font-size: 24px; font-weight: 650; letter-spacing: -0.02em; color: #0B3F38; line-height: 1.1">' + big + '</span><span style="font-size: 11px; color: #3E6159">' + sub + '</span></div>')
-    chip = lambda x, on: '<span style="display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11px; font-weight: 600; ' + ('background: #116A5E; color: #FFFFFF' if on else 'background: #FFFFFF; color: #116A5E; border: 1px solid #9BB8B1') + '">' + x + '</span>'
-    why = lambda title, text: '<div style="display: flex; gap: 10px; align-items: flex-start"><span style="flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; background: #3FD8C2; color: #0B3F38; font-size: 12px; font-weight: 800; display: grid; place-items: center; margin-top: 1px">✓</span><div><p style="margin: 0 0 2px; font-size: 12px; font-weight: 700; color: #0B3F38">' + title + '</p><p style="' + P + '">' + text + '</p></div></div>'
-    page2 = ('<div style="width: 794px; height: 1123px; box-sizing: border-box; background: #FFFFFF; font-family: Montserrat, \'Helvetica Neue\', Arial, sans-serif; color: #17302B; display: flex; flex-direction: column; overflow: hidden">' + head
-      + '<main style="flex: 1 1 auto; padding: 22px 48px 0; display: flex; flex-direction: column; gap: 16px">'
-      + '<section style="display: flex; flex-direction: column; gap: 8px"><h2 style="' + H2 + '; font-size: 16px">You already send us more than SARs</h2>'
-      + '<p style="' + P + '; font-size: 12.5px">Your SAR only plan covers subject access requests. But nearly half of the reports you sent this year were other types: <b>22 of 46</b>. In October, <b>3 of your 4 reports</b> were outside your plan. An All reports plan covers every report type you send, so nothing sits outside it.</p></section>'
-      + '<section style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">'
-      + tile('NOT SAR THIS YEAR', '48%', '22 of the 46 reports you sent') + tile('OUTSIDE YOUR PLAN', '10 reports', 'other report types since 24 March') + tile('IN OCTOBER', '3 of 4', 'reports were not subject access requests') + '</section>'
-      + '<section style="background: #E9F7F3; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px"><h2 style="' + H2 + '">One plan for every report type</h2>'
-      + '<div style="display: flex; flex-wrap: wrap; gap: 6px">' + ''.join(chip(x, x == 'SAR') for x in ['SAR', 'DWP – Health Assessment', 'PIP', 'UC &amp; ESA', 'MoD', 'Insurance', 'Other types']) + '</div>'
-      + '<p style="' + P + '">Today your plan covers SAR (filled). All reports covers every type above, including the MoD and other requests you sent in October.</p></section>'
-      + '<section style="display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px">'
-      + '<div style="background: #E9F7F3; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><h2 style="' + H2 + '">What it would really cost you</h2>'
-      + '<div style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap"><span style="font-size: 30px; font-weight: 700; letter-spacing: -0.02em; color: #0B3F38; line-height: 1">' + money(fin['after'] - 252) + '</span><span style="font-size: 12.5px; font-weight: 600; color: #0B3F38">a month more than SAR only, after your report fees</span></div>'
-      + '<p style="margin: 0; font-size: 11px; color: #3E6159">Before fees the difference would be ' + money(fin['sub'] - 252) + ' a month.</p>'
-      + '<div style="display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; font-size: 11px; color: #2C4A44; border-top: 1px solid #CFEFE8; padding-top: 8px">'
-      + '<span>All reports</span><span>' + money(fin['sub']) + '</span>'
-      + '<span>Less your report fees (average)</span><span style="color: #1E8A78">−' + money(fin['avg']) + '</span>'
-      + '<b>All reports after fees</b><b>' + money(fin['after']) + '</b>'
-      + '<span>SAR only, today</span><span>£252</span></div>'
-      + '<p style="margin: 0; font-size: 10.5px; line-height: 1.5; color: #3E6159">Indicative prices at your list size of 5,030 patients. Fees are this year’s monthly average and will vary with the requests you send.</p></div>'
-      + '<div style="background: #0B3F38; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; color: #FFFFFF"><span style="font-size: 10px; font-weight: 700; letter-spacing: 1.2px; color: #3FD8C2">REPORT FEES PAY TOWARDS IT</span>'
-      + '<p style="margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.02em">' + money(fin['avg']) + ' <span style="font-size: 13px; font-weight: 500; color: #CFEFE8">a month · ' + ('%g' % round(fin['pct'])) + '% of the plan</span></p>'
-      + '<p style="margin: 0; font-size: 12px; line-height: 1.55">On All reports every report fee goes to your practice. Your fee-paying reports earned ' + money(fin['gross'] + fin['credit']) + ' this year after credit notes (' + str(fin['feeN']) + ' of your ' + str(fin['n']) + ' reports), about ' + money(fin['avg']) + ' a month. More fee-paying requests would cover more of the plan.</p></div></section>'
-      + '<section style="display: flex; flex-direction: column; gap: 12px"><h2 style="' + H2 + '">Why practices like yours move</h2>'
-      + why('No deciding what is covered', 'Your team no longer has to check whether a request is a SAR before sending it. Every request goes through ReportSure.')
-      + why('It covers what you already send', 'Since 24 March, 10 of your reports were other report types handled outside your plan. On All reports they would all have been included.')
-      + why('One predictable monthly cost', 'A single plan price instead of managing other report types separately.') + '</section>'
-      + '<section style="margin-top: auto; margin-bottom: 18px; border: 2px solid #3FD8C2; border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px"><div><p style="margin: 0 0 2px; font-size: 13px; font-weight: 700; color: #0B3F38">Next step</p><p style="' + P + '">Talk to your Customer Success manager about moving to an All reports plan. We will take you through the change and when it would start.</p></div></section>'
-      + '</main><footer style="border-top: 2px solid #CFEFE8; padding: 12px 48px 18px; display: flex; justify-content: space-between; gap: 16px; font-size: 11px; color: #1E8A78"><span>Lalu · ReportSure</span><span>Figures from your ReportSure records · prices are indicative · Page 2 of 2</span></footer></div>')
-    return t.rstrip() + '\n' + page2 + '\n'
-
-SAR_FIN = sar_finance(src)
 pages = {}
 for f in sorted(src.glob('*.dc.html')):
     t = f.read_text()
@@ -210,25 +164,15 @@ for f in sorted(src.glob('*.dc.html')):
     # in-page tabs drawn by the page logic: Atlas teal underline, semibold
     if sm: sm_script = re.sub(r"line: on \? '#1F4FB8' : 'transparent', weight: on \? '700' : '500'", "line: on ? '#30B0C0' : 'transparent', weight: on ? '600' : '600'", sm.group(2))
     else: sm_script = ''
-    if f.stem.startswith('Main'):   # Renewals due: renewals and PuM side by side, like the Sales dashboard's PuM won tile
-        sm_script, n = re.subn(r"\{ label: 'Renewals due', value: '(\d+)', sub: '([\d,]+) patients · ", r"{ label: 'Renewals due', pairColor: '#232A42', valueDisplay: 'none', hasValue: false, hasPair: true, p1n: '\1', p1l: 'Renewals', p2n: '\2', p2l: 'PuM', value: '\1', sub: '", sm_script)
-        assert n == 2, 'Renewals due tiles not found'
-        PAIRS = [   # (exact tile text, figure 1 caption, figure 2, figure 2 caption, new line below)
-            ("{ label: 'Services churned', value: '1', sub: '7,044 patients · Sep 1 · 49 so far in 2026'", 'Services', '7,044', 'PuM', 'Sep 1 · 49 so far in 2026'),
-            ("{ label: 'Fee paying', value: '38%', sub: '2,945 reports · 472 not recorded'", 'Fee paying', '2,945', 'Reports', '472 not recorded'),
-            ("{ label: 'Fee paying', value: '38%', sub: '2,945 reports \\u00b7 472 not recorded'", 'Fee paying', '2,945', 'Reports', '472 not recorded'),
-            ("{ label: 'Patients under management', value: '3.74m', sub: '284 companies · 1.50m on subscription (40.1%)'", 'PuM', '284', 'Practices', '1.50m on subscription (40.1%)'),
-            ("{ label: 'Leaving on 31st Jan', value: '46', sub: '501,272 patients · GP eMR Conversion stage'", 'Services', '501,272', 'PuM', 'GP eMR Conversion stage'),
-            ("{ label: 'ACV lost', value: '£116,014', sub: '512,843 patients across 44 churned services'", 'ACV lost', '512,843', 'PuM', 'across 44 churned services'),
-        ]
-        for old, c1, n2, c2, sub in PAIRS:
-            assert sm_script.count(old) == 1, 'tile not found: ' + old[:50]
-            v = re.search(r"value: '([^']*)'", old).group(1); lab = re.search(r"label: '([^']*)'", old).group(1)
-            sm_script = sm_script.replace(old, "{ label: '" + lab + "', pairColor: '" + ('#8A3B00' if lab in ('Leaving on 31st Jan', 'ACV lost') else '#232A42') + "', valueDisplay: 'none', hasValue: false, hasPair: true, p1n: '" + v + "', p1l: '" + c1 + "', p2n: '" + n2 + "', p2l: '" + c2 + "', value: '" + v + "', sub: '" + sub + "'")
+    # (v3.0.0: the Overview's script is replaced by tools/cs_pages/Main.js, which draws paired tiles from the data; the design script's figures are not used)
     pages[f.stem.replace('.dc', '')] = {'title': html.unescape(title), 'tpl': restructure(f.stem.replace('.dc', ''), atlas(body, styles=True)), 'css': atlas(css), 'script': atlas(sm_script), 'props': props}
 assert all(p in pages for p, _ in NAV), 'missing a top-level page'
-data_to = (re.search(r'Data to (\d{1,2} \w{3} \d{4})', pages['Main']['tpl']) or [None, None])[1]
-bundle = {'nav': [{'v': p, 'label': l} for p, l in NAV], 'parent': PARENT, 'pages': pages, 'dataTo': data_to}
+design.bind(pages)
+for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
+    pages[k]['title'] = 'ReportSure practice report – ' + v
+cs_bind.check_no_figures(pages, design.FIGURES)
+data_to = None   # the period and the data date come from the 'meta' dataset of each sync
+bundle = {'nav': [{'v': p, 'label': l} for p, l in NAV], 'parent': PARENT, 'pages': pages, 'dataTo': data_to, 'data': 'datasets', 'version': 2}
 (out / '_dc.json').write_text(json.dumps(bundle, separators=(',', ':')))
 shell = '''<!DOCTYPE html>
 <html lang="en" data-dashboard="cs" data-embedded>
@@ -249,4 +193,4 @@ shell = '''<!DOCTYPE html>
 </html>
 '''
 (root / 'dashboards' / 'cs' / 'index.html').write_text(shell)
-print(f'bundle -> {out / "_dc.json"} ({(out / "_dc.json").stat().st_size:,} bytes, {len(pages)} pages, data to {data_to}); shell -> dashboards/cs/index.html')
+print(f'bundle -> {out / "_dc.json"} ({(out / "_dc.json").stat().st_size:,} bytes, {len(pages)} pages, no data: the pages read the synced datasets); shell -> dashboards/cs/index.html')

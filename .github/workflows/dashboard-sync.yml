@@ -1,4 +1,5 @@
 name: Dashboard sync
+# Sales dashboard first, then the Customer Success dashboard (job cs, straight after, whatever the Sales result).
 # Started by the dashboard-sync-trigger function (a database clock, every 5 minutes, at the days and hours chosen in Atlas › Admin › Dashboards and syncs), or by hand with Run workflow.
 on:
   workflow_dispatch:
@@ -7,11 +8,16 @@ on:
         description: 'full = rebuild the snapshot from scratch (like the Monday run); changes = only what changed since the last run; empty = let the database decide'
         required: false
         default: ''
+      only:
+        description: 'empty = both dashboards in sequence; sales = only the Sales dashboard; cs = only the Customer Success dashboard'
+        required: false
+        default: ''
 
 concurrency: dashboard-sync
 
 jobs:
   sync:
+    if: ${{ inputs.only != 'cs' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -32,3 +38,31 @@ jobs:
           DASHBOARD_SYNC_MODE: ${{ inputs.mode }}
           DASHBOARD_SYNC_PUBLISH: ${{ vars.DASHBOARD_SYNC_PUBLISH || '1' }}   # live; set the repository variable DASHBOARD_SYNC_PUBLISH to 0 to write only the shadow copy
         run: python -m src.dashboard_sync
+
+  cs:
+    # Customer Success dashboard: report deals from the ops portal, services from the sales portal -> every CS dataset -> checks -> publish
+    needs: sync
+    if: ${{ always() && inputs.only != 'sales' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90   # the weekly full read of the report deals takes about 35 to 40 minutes
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Pull, build, check, publish (shadow copy cs_shadow unless CS_SYNC_PUBLISH=1)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          OPS_HUBSPOT_TOKEN: ${{ secrets.OPS_HUBSPOT_TOKEN }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+          CS_SYNC_MODE: ${{ inputs.mode }}
+          CS_SALES_PORTAL_ID: ${{ vars.CS_SALES_PORTAL_ID }}   # optional: only if a token cannot read account details (Open in HubSpot links)
+          CS_OPS_PORTAL_ID: ${{ vars.CS_OPS_PORTAL_ID }}
+          CS_SYNC_PUBLISH: ${{ vars.CS_SYNC_PUBLISH || '0' }}   # shadow until the owner switches it on (repository variable CS_SYNC_PUBLISH = 1)
+        run: |
+          if [ -z "$OPS_HUBSPOT_TOKEN" ]; then echo "::error::OPS_HUBSPOT_TOKEN is not set: the Customer Success sync cannot read the ops portal, so nothing was synced"; exit 1; fi
+          python -m src.cs_sync

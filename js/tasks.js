@@ -1,5 +1,5 @@
-/* Customer Success › Tasks: HubSpot tasks (ops portal) as a list or a board.
-   Data: dashboard_datasets row 'tasks' of dashboard 'cs' (readable by the Customer Success team only), built from a HubSpot
+/* Customer Success › Tasks: The CS team's HubSpot tasks (sales portal) as a list or a board.
+   Data: dashboard_datasets row 'tasks' of dashboard 'cs' (readable by the Customer Success team only), synced from HubSpot by the Customer Success sync (src/cs_sync.py) after the Sales sync; earlier built from a HubSpot
    task export by tools/build_cs_tasks.py. Read-only for now: nothing here changes HubSpot.
    List: choose, reorder and sort columns. Board: group by a field, choose and reorder the lanes, sort the cards.
    Each person's choices are remembered in this browser. */
@@ -42,7 +42,7 @@ async function loadTasks() {
     const { data, error } = await db.from("dashboard_datasets").select("name,payload,updated_at").eq("dashboard", "cs");
     if (error) throw error;
     const row = (data || []).find((r) => r.name === "tasks");
-    TK.all = row ? row.payload.tasks || [] : []; TK.exported = row ? row.payload.exported : ""; TK.loaded = true;
+    TK.all = row ? row.payload.tasks || [] : []; TK.exported = row ? row.payload.exported : ""; TK.synced = row ? row.payload.synced || "" : ""; TK.loaded = true;
     if (!row) TK.error = "No tasks have been published yet.";
   } catch (e) { TK.error = "Could not load tasks: " + (e.message || e); }
   renderTasks();
@@ -165,7 +165,7 @@ function tkDetail(id) {
 function renderTasks(keepPop) {
   const body = document.getElementById("tk-body"); if (!body) return;
   document.querySelectorAll("#tasks-sub [data-tv]").forEach((b) => { const on = b.dataset.tv === tkState.view; b.className = "px-3 py-1 rounded-md " + (on ? "bg-white shadow-sm" : "text-slate-500"); on ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"); });
-  const fr = document.getElementById("tk-fresh"); if (fr) fr.textContent = TK.exported ? "From the HubSpot export of " + new Date(TK.exported).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const fr = document.getElementById("tk-fresh"); if (fr) fr.textContent = TK.synced ? "Synced from HubSpot " + new Date(TK.synced).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : TK.exported ? "From the HubSpot export of " + new Date(TK.exported).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
   if (typeof WS !== "undefined" && WS.biz !== "care") { body.innerHTML = '<div class="tk-card tk-empty"><b>No tasks for ' + tkEsc(BIZ[WS.biz] ? BIZ[WS.biz].name : WS.biz) + ' yet</b><br>Tasks appear here once this product\'s HubSpot tasks are connected.</div>'; if (fr) fr.textContent = ""; return; }   // the task data is Lalu Care's
   if (TK.error) { body.innerHTML = '<div class="tk-card tk-empty">' + tkEsc(TK.error) + "</div>"; return; }
   if (!TK.loaded) return;

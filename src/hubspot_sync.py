@@ -34,10 +34,13 @@ class Hub:
         self.calls = 0   # HubSpot requests made (retries included): the dashboard sync reports it
 
     def call(self, method, path, **kw):
-        for attempt in range(6):
+        for attempt in range(10):
             self.calls += 1
             r = self.s.request(method, BASE + path, timeout=60, **kw)
-            if r.status_code in (429, 500, 502, 503, 504) and attempt < 5:
+            if r.status_code == 429 and attempt < 9:   # rate limit (another job is using the same portal): wait as long as HubSpot asks, else back off up to a minute, about five minutes in all
+                self.sleep(float(r.headers.get("Retry-After") or min(60, 5 * 2 ** attempt)))
+                continue
+            if r.status_code in (500, 502, 503, 504) and attempt < 5:
                 self.sleep(float(r.headers.get("Retry-After") or 2 * (attempt + 1)))
                 continue
             if not r.ok:

@@ -3,6 +3,9 @@
    <sc-if> branches and event bindings (onClick="{{ fn }}"), plus a `class Component extends DCLogic` with renderVals(),
    state and setState(). This file renders those pages unchanged, reading them (and their data) from Supabase
    (table dashboard_datasets, dashboard 'cs', row '_dc') through the signed-in Atlas client of the parent page.
+   From v3.0.0 the pages carry no data: they read the datasets the Customer Success sync publishes (window.CS: meta, overview,
+   practices, conversion, settings) and, for a practice profile or practice report, that practice's own row p_<ODS code>,
+   fetched when the practice is opened. A bundle without "version": 2 (the v2.0.0 mockup) still renders as before.
    Links between pages (<a href="Practices.dc.html">) switch pages in place; Atlas shows the top-level pages in its second row. */
 (function () {
   'use strict';
@@ -154,7 +157,34 @@
       sp.title = live ? 'Live: as of today, ignores the Period filter' : 'A fixed window, not the Period filter';
     });
   }
-  function show(name, fromAtlas) {
+  /* ---------- the open practice (v3.0.0): its own profile row, fetched when it is opened ---------- */
+  const PRACTICE_PAGES = /^(Portfolio|ReportMix|Finance|Account|Export\w*)$/;
+  let SB = null, CODE = (START && START.code) || (() => { try { return localStorage.getItem('csmPractice') || ''; } catch (e) { return ''; } })();
+  const profileCache = {};
+  async function loadPractice(code) {
+    if (!code) return null;
+    if (profileCache[code]) return profileCache[code];
+    const { data, error } = await SB.from('dashboard_datasets').select('name,payload').eq('dashboard', DASHBOARD).eq('name', 'p_' + code);
+    if (error) throw error;
+    const row = (data || []).find((r) => r.name === 'p_' + code);
+    if (row) profileCache[code] = row.payload;
+    return row ? row.payload : null;
+  }
+  window.__csPractice = function (code) { CODE = code; try { localStorage.setItem('csmPractice', code); } catch (e) { /* private mode */ } };
+  const V2 = () => BUNDLE && BUNDLE.version >= 2;
+  const EXPORT_OF = { free: 'ExportFreemium', payg: 'ExportPayg', all: 'Export', sar: 'ExportSar', none: 'Export' };
+  async function show(name, fromAtlas) {
+    if (V2() && PRACTICE_PAGES.test(name)) {
+      if (!CODE) { name = 'Practices'; }
+      else if (!window.CS.profile || window.CS.profile.code !== CODE) {
+        status('<span class="dx-spin" aria-hidden="true"></span> Loading the practice…');
+        let p = null; try { p = await loadPractice(CODE); } catch (e) { status('Could not load the practice: ' + (e.message || e), 'err'); return; }
+        if (!p) { status('No data for practice ' + CODE.replace(/</g, '&lt;') + ' in the last sync.', 'err'); name = 'Practices'; } else { window.CS.profile = p; status(''); }
+      }
+    }
+    showNow(name, fromAtlas);
+  }
+  function showNow(name, fromAtlas) {
     const def = BUNDLE.pages[name]; if (!def) return;
     if (current && current.componentWillUnmount) try { current.componentWillUnmount(); } catch (e) { console.error(e); }
     page = name; current = null; root.innerHTML = '';
@@ -168,7 +198,7 @@
     const top = BUNDLE.nav.find((t) => t.v === name) ? name : (BUNDLE.parent[name] || BUNDLE.nav[0].v);
     if (SOLO) { postHeight(); return; }
     post({ type: 'view', tabs: BUNDLE.nav, tab: top });
-    if (!fromAtlas) post({ type: 'params', params: name === BUNDLE.nav[0].v ? {} : { tab: name } });
+    if (!fromAtlas) post({ type: 'params', params: name === BUNDLE.nav[0].v ? {} : (V2() && PRACTICE_PAGES.test(name) && CODE ? { tab: name, code: CODE } : { tab: name }) });
   }
 
   /* ---------- report pages (Export*.dc.html) → A4 PDF download ---------- */
@@ -185,8 +215,9 @@
     + '@page{size:A4;margin:0}@media print{body{background:#fff}header{display:none}main{padding:0;gap:0}main img{width:210mm;height:297mm;box-shadow:none;break-after:page}}';
   function reportTab(w, title, body) { w.document.open(); w.document.write('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>' + title.replace(/</g, '&lt;') + '</title><style>' + TAB_CSS + '</style></head><body>' + body + '</body></html>'); w.document.close(); }
   async function exportPdf(name, win) {
+    if (V2() && window.CS.profile) name = EXPORT_OF[window.CS.profile.key] || name;   // the practice's own report type, from its plan
     const def = BUNDLE.pages[name]; if (!def) return;
-    const title = def.title || name, file = title.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf', esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const title = (def.title || name) + (V2() && window.CS.profile ? ' – ' + window.CS.profile.name + ', ' + ((window.CS.meta || {}).monthLabel || '') : ''), file = title.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf', esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
     if (win) reportTab(win, title, '<header><h1>' + esc(title) + '</h1></header><div class="wait">Preparing the report…</div>');
     status('<span class="dx-spin" aria-hidden="true"></span> Making the PDF…');
     let box = null, st = null;
@@ -268,19 +299,30 @@
     if (e.data.type === 'section-click' && !SOLO) { const nav = sectionNav(), b = nav && nav.querySelectorAll('button, a')[e.data.i]; if (b) b.click(); return; }
     if (e.data.type === 'sample-set' && !SOLO) { const sel = root.querySelector('.cs-sample-src select'); if (sel) { sel.value = e.data.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } return; }
     if (e.data.type === 'section' && SOLO) { SECTION = e.data.id; applySolo(); window.scrollTo(0, 0); return; }
-    const p = e.data.params; if ((e.data.type === 'merge-params' || e.data.type === 'set-params') && p) show(p.tab && BUNDLE.pages[p.tab] ? p.tab : BUNDLE.nav[0].v, true);
+    const p = e.data.params; if ((e.data.type === 'merge-params' || e.data.type === 'set-params') && p) { if (p.code) CODE = String(p.code); show(p.tab && BUNDLE.pages[p.tab] ? p.tab : BUNDLE.nav[0].v, true); }
   });
 
   async function load() {
     status('<span class="dx-spin" aria-hidden="true"></span> Loading dashboard…');
     let sb = null; try { sb = window.parent !== window && window.parent.atlasDb; } catch (e) { sb = null; }   // Atlas's signed-in client (same origin only)
     if (!sb) { status('Open this dashboard from <b>Atlas → Dashboards</b>. It reads its data with your Atlas sign-in.', 'err'); return; }
-    const { data, error } = await sb.from('dashboard_datasets').select('name,payload,updated_at').eq('dashboard', DASHBOARD);
+    SB = sb;
+    // every dataset but the per-practice rows (p_<code>: fetched one at a time when a practice is opened)
+    const { data, error } = await sb.from('dashboard_datasets').select('name,payload,updated_at').eq('dashboard', DASHBOARD).not('name', 'like', 'p\\_%');
     if (error) { status('Could not load the dashboard: ' + (error.message || error), 'err'); return; }
     const row = (data || []).find((r) => r.name === '_dc');
     if (!row) { status('This dashboard has not been published yet.', 'err'); return; }
-    BUNDLE = row.payload; root = $('dash-root'); wire(); status('');
-    if (!SOLO) post({ type: 'ready', updated: BUNDLE.dataTo || row.updated_at });
+    BUNDLE = row.payload; root = $('dash-root');
+    const ds = {}; (data || []).forEach((r) => { if (r.name !== '_dc') ds[r.name] = r.payload; });
+    window.CS = { meta: ds.meta || {}, overview: ds.overview || {}, practices: ds.practices || [], conversion: ds.conversion || {}, settings: ds.settings || {}, profile: null, canEditSettings: false };
+    if (V2() && !ds.meta && !SOLO) { status('The Customer Success data has not been synced yet. It appears after the next Customer Success sync.', 'err'); return; }
+    try { const a = await sb.rpc('my_access'); window.CS.canEditSettings = !!(a && a.data && a.data.admin); } catch (e) { /* read-only */ }
+    window.__csSaveSettings = async function (value) {   // admins only (the database checks): the next sync builds with these settings
+      try { const r = await sb.rpc('cs_save_settings', { p_value: value }); if (r.error) return { error: r.error.message || String(r.error) }; window.CS.settings = value; return { ok: true }; }
+      catch (e) { return { error: String(e.message || e) }; }
+    };
+    wire(); status('');
+    if (!SOLO) post({ type: 'ready', updated: V2() ? (window.CS.meta.dataTo || row.updated_at) : (BUNDLE.dataTo || row.updated_at) });
     show(START && START.tab && BUNDLE.pages[START.tab] ? START.tab : BUNDLE.nav[0].v, true);
     if (SOLO && window.ResizeObserver) new ResizeObserver(postHeight).observe(root);
   }
