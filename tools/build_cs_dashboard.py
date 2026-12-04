@@ -168,6 +168,25 @@ for f in sorted(src.glob('*.dc.html')):
     pages[f.stem.replace('.dc', '')] = {'title': html.unescape(title), 'tpl': restructure(f.stem.replace('.dc', ''), atlas(body, styles=True)), 'css': atlas(css), 'script': atlas(sm_script), 'props': props}
 assert all(p in pages for p, _ in NAV), 'missing a top-level page'
 design.bind(pages)
+# The freemium profile's Fee-paying share tile reads like the Overview's Fee paying tile: the percentage, then the number of fee-paying reports beside it (profile field feeYes).
+_num = "font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; color: {{k.pairColor}}"
+_cap = 'font-size: 11px; font-weight: 600; color: #6B7689'
+_pair = ('<template data-sc="if" value="{{k.hasPair}}"><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end">'
+         '<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="' + _num + '">{{k.p1n}}</span><span style="' + _cap + '">{{k.p1l}}</span></div>'
+         '<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; border-left: 1px solid #E3E8EF"><span style="' + _num + '">{{k.p2n}}</span><span style="' + _cap + '">{{k.p2l}}</span></div>'
+         '</div></template>')
+_pt = pages['Portfolio']
+_at = _pt['tpl'].index('list="{{kpis}}"')
+_m = re.compile(r'<div style="(font-family: Montserrat[^"]*line-height: 1\.15[^"]*)">\{\{k\.value\}\}</div>').search(_pt['tpl'], _at)
+assert _m and _m.start() - _at < 2000, 'Portfolio tile value line not found'
+_pt['tpl'] = _pt['tpl'][:_m.start()] + _pair + '<div style="' + _m.group(1) + '; display: {{k.valueDisplay}}">{{k.value}}</div>' + _pt['tpl'][_m.end():]
+_tile = re.compile(r"var tile = function \(label, value, sub, badge, color\) \{ return \{ label: label, value: value, sub: sub, badge: badge \|\| 'Period', color: color \|\| '#232A42' \}; \};")
+assert len(_tile.findall(_pt['script'])) == 1, 'Portfolio tile helper not found'
+_pt['script'] = _tile.sub(lambda m: "var tile = function (label, value, sub, badge, color) { return { label: label, value: value, sub: sub, badge: badge || 'Period', color: color || '#232A42', hasPair: false, valueDisplay: 'block', pairColor: color || '#232A42' }; };\n  "
+                          "var pairTile = function (t, a, al, b, bl) { t.hasPair = true; t.valueDisplay = 'none'; t.p1n = a; t.p1l = al; t.p2n = b; t.p2l = bl; return t; };", _pt['script'], 1)
+_fee = re.compile(r"tile\('Fee-paying share', feeO \+ '%', ('Minimum '[^;]*?), 'Period', '#8A3B00'\)")
+assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile not found'
+_pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)

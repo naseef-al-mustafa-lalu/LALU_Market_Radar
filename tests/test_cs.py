@@ -97,6 +97,7 @@ def test_profile_is_the_practice_own():
     cur = attention.current_services(s)
     p = practice.profile(d, s, "A10001", "2026-11-24", ["2026-09", "2026-10"], SETTINGS, d["created"].max(), cur)
     assert p["code"] == "A10001" and p["name"] == "Test Surgery A10001" and p["key"] == "all"
+    assert p["feeYes"] == [4, 5]      # the fee-paying reports of each month, shown beside the share on a freemium profile
     assert p["tot"] == [4, 5] and p["rej"] == [0, 1] and p["rejR"] == {"Duplicate Request": 1}
     assert p["subAll"] == round(12000 * 0.1 * 0.95) and p["cover"]["oct"] == round(160 / 1000 * 100)
 

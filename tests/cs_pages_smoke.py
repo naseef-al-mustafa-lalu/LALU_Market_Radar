@@ -121,6 +121,17 @@ def main():
                     check(False, f"{code} practice report ({exp})")
                 if code in samples:
                     pg.screenshot(path=str(SHOTS / f"cs_{code}_{exp}.png"))
+            free = [c for c in samples + others if DATA["p_" + c]["key"] == "free"][:3]    # a freemium practice's Fee-paying share tile: the percentage, then the fee-paying reports beside it, as on the Overview
+            oi = M["months"].index(M["month"])
+            for code in free:
+                prof = DATA["p_" + code]; t = go(pg, fr, {"tab": "Portfolio", "code": code})
+                tile = fr.evaluate("() => { const l = [...document.querySelectorAll('#dash-root span')].find(e => e.textContent.trim() === 'Fee-paying share'); return l ? l.closest('div[style*=\"flex-direction: column\"]').innerText : ''; }")
+                check(f"{prof['fee'][oi]}%" in tile and "Fee paying" in tile and "Reports" in tile and f"{prof['feeYes'][oi]:,}" in tile, f"{code} Fee-paying share tile shows {prof['fee'][oi]}% and {prof['feeYes'][oi]} fee-paying reports")
+            check(bool(free), "a freemium practice was checked for the paired Fee-paying share tile")
+            for code, exp in (("Y00445", "ExportFreemium"), ("N82117", "Export")):
+                if code in codes:
+                    rt = go(pg, fr, {"tab": exp, "code": code}, raw=True)
+                    check("Source: HubSpot report records" not in rt and "no patient information" in rt.lower(), f"{code} report footer has no Source line")
             check(not errs, "no console errors" + ("" if not errs else ": " + " | ".join(errs[:5])))
             check(all(len(x) for x in [others]), f"{len(others)} other practices opened on all four tabs and their report")
             # Settings: saved through the database function, for the next sync
