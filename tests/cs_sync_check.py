@@ -50,14 +50,18 @@ def stages(labels):
     for st in labels:
         p = pipeline(st)
         pls.setdefault(p, {})[hid(st)] = st[:len(st) - len(p) - 2]
-    return [{"id": hid("P" + p), "label": p, "stages": [{"id": i, "label": label} for i, label in s.items()]} for p, s in pls.items()]
+    from src.cs.props import CS_PIPELINES
+    real = {v: k for k, v in CS_PIPELINES.items()}
+    for name in real:
+        pls.setdefault(name, {})
+    return [{"id": real.get(p) or hid("P" + p), "label": p, "stages": [{"id": i, "label": label} for i, label in s.items()]} for p, s in pls.items()]
 
 
 def main():
     d = pd.read_csv(R + "1_report-deals_cs-mi-dashboard-data.csv", dtype=str, keep_default_na=False)
     deals, ocos = {}, {}
     for _, r in d.iterrows():
-        x = deals.setdefault(r["Deal ID"], {"properties": {"createdate": iso(r["Create Date"]), "dealstage": hid(r["Deal Stage"]), "pipeline": hid("P" + pipeline(r["Deal Stage"])),
+        x = deals.setdefault(r["Deal ID"], {"properties": {"createdate": iso(r["Create Date"]), "dealstage": hid(r["Deal Stage"]), "pipeline": {v: k for k, v in __import__("src.cs.props", fromlist=["x"]).CS_PIPELINES.items()}.get(pipeline(r["Deal Stage"])) or hid("P" + pipeline(r["Deal Stage"])),
                                                             "amount": None if r["Amount"] == NV else r["Amount"], "report_type": None if r["Report Type"] == NV else r["Report Type"],
                                                             "turnaround_time": ms(r["Turnaround time"]), "rejection_reason": None if r["Rejection reason"] == NV else r["Rejection reason"],
                                                             "fee_paying_deal_": None if r["Fee Paying Deal? "] == NV else r["Fee Paying Deal? "], "hs_lastmodifieddate": iso(r["Create Date"])},

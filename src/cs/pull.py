@@ -1,7 +1,7 @@
 """HubSpot -> dashboard_sync_snapshot for the Customer Success dashboard (kinds: report_deal and ops_company from the ops portal; service and
 company from the sales portal; meta: labels, pipelines and HubSpot's own counts for the checks).
 
-Report deals: those in every deal pipeline of the ops portal except the Lalu Hub ones (owner rule), created in the last 13 months (from the first day of the month 12 months back), plus every report still in progress whatever its age (read separately each run). Full run (Mondays, UK): every one, by search windows of creation date that stay
+Report deals: those in the six fixed ReportSure pipelines of the ops portal (CS_PIPELINES; nothing else is read or stored), created in the last 13 months (from the first day of the month 12 months back), plus every report still in progress whatever its age (read separately each run). Full run (Mondays, UK): every one, by search windows of creation date that stay
 under HubSpot's 10,000-result limit, and the snapshot drops what HubSpot no longer has. Daily run: what changed since the last cut minus an hour;
 then the stored count of each pipeline is compared with HubSpot's own total and a pipeline that differs is reconciled by creation month: only the months whose counts differ are compared by ID
 (IDs only; details are fetched just for deals the copy lacks), with a call budget and one attempt per run. The Monday full run is the weekly safety net.
@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from ..hubspot_sync import chunks
 from .rules import bucket, pipeline as stage_pipeline
-from .props import CONV_ENUMS, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
+from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
 from .work import CONV_PIPELINE, CONV_STAGES
 
 SEARCH_LIMIT = 9500
@@ -405,7 +405,13 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     if guard:
         hub_ops = guard(P)
     d_pl, d_st = pipelines(hub_ops, "deals")
-    keep_pl = sorted(i for i, label in d_pl.items() if not label.strip().startswith("Lalu Hub"))
+    missing = sorted(i for i in CS_PIPELINES if i not in d_pl)
+    if missing:
+        raise RuntimeError(f"{len(missing)} of the {len(CS_PIPELINES)} Customer Success pipelines are not in the HubSpot account any more (ids {', '.join(missing)}); stop and update Atlas before syncing")
+    keep_pl = sorted(CS_PIPELINES)
+    renamed = [f"{i}: now '{d_pl[i].strip()}'" for i in keep_pl if d_pl[i].strip() != CS_PIPELINES[i]]
+    if renamed:
+        notes.append("Customer Success pipeline renamed in HubSpot (" + "; ".join(renamed) + "); the figures read them by ID, but the stage rules go by name: check them")
     s_pl, s_st = pipelines(hub_sales, "0-162")
     labels = {"deal_stages": d_st, "deal_pipelines": {i: d_pl[i] for i in keep_pl}, "stages": s_st, "pipelines": s_pl,
               "options": {**options(hub_ops, "deals", [P["deal"][r] for r in ENUM_ROLES["deal"]]),
@@ -455,15 +461,20 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     else:
         # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
         start_ms, end_ms = _ms(start), _ms(now) + 60000
-        per_pipeline, old = {}, []
+        per_pipeline, old, gone = {}, [], []
         for r in stored_slim(rest, dashboard, P):
             t = _iso_ms(r["created"]) if r["created"] else None
-            if t is not None and t < start_ms:
+            if r["pipe"] not in CS_PIPELINES:
+                gone.append(r["id"])   # a pipeline that is not Customer Success's (read by an earlier version): out of the copy
+            elif t is not None and t < start_ms:
                 if str(r["id"]) not in open_ids:
                     old.append(r["id"])
             else:
                 per_pipeline.setdefault(r["pipe"], {})[r["id"]] = t if t is not None else end_ms
         lap("first stored read (counts)")
+        if gone:
+            rest.delete_in("dashboard_sync_snapshot", "id", gone, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+            notes.append(f"{len(gone)} report deals of pipelines that are not Customer Success's removed from the snapshot")
         if old:
             rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
             notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")

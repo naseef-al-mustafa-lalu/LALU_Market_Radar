@@ -67,7 +67,7 @@ def bucket(stage, pipe):
         return "credit"
     if pipe.startswith("Lalu Hub"):
         return "hub"
-    if name.startswith(("Cancelled", "Archived")) and pipe != FINANCE:
+    if name.startswith(("Cancelled", "Archived", "Old Process")) and pipe != FINANCE:   # "Old Process - Archived" is a closed stage of the old Commencement process
         return "out"
     if "High Priority" in pipe and name in ("Handed back", "To be handed back"):
         return "out"

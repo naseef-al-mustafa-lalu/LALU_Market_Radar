@@ -17,6 +17,9 @@ so the whole release can be rolled back to the v2.0.0 state (branch `backup/pre-
 - Admin › Dashboards and syncs › Sync log lists the Sales and Customer Success runs.
 - The ops portal is read only by construction: its client refuses every call but a read (GET, search, batch read) before any request leaves the process, on top of the
   allowlists; a test fails if the ops token is used anywhere else or any write call appears in the CS code.
+- Only the six ReportSure pipelines are Customer Success's (Fulfilment, Commencement, Finance, High Priority, Clinical, Credit notes), fixed by ID in `src/cs/props.py`
+  (`CS_PIPELINES`): no other pipeline is read or stored, and a new pipeline is added only by a release of Atlas. The run stops with a clear error if one of the six is gone
+  from HubSpot. "Old Process - Archived" is a closed stage.
 - Report deals are kept for the last 13 months (from the first day of the month 12 months back), plus every report still in progress whatever its age (read separately each run;
   new stages count as open). Older closed reports are dropped. The open figures and the Backlog count see the old open reports; no monthly or year-to-date figure does.
   A new check compares the old open reports with HubSpot's own count; the per-pipeline checks count the window only.

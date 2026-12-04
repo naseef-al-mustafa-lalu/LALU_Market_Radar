@@ -48,10 +48,13 @@ def finish_deals(d):
     return d
 
 
-def load_deals_export(path):
-    """Report 1 (CS MI dashboard data, ops portal)."""
-    d = pd.read_csv(path, dtype=str, keep_default_na=False)
-    return finish_deals(d)
+def load_deals_export(path, only_cs=False):
+    """Report 1 (CS MI dashboard data, ops portal). only_cs: just the fixed Customer Success pipelines (what the sync reads)."""
+    d = finish_deals(pd.read_csv(path, dtype=str, keep_default_na=False))
+    if only_cs:
+        from .props import CS_PIPELINES
+        d = d[d["pipe"].isin(CS_PIPELINES.values())]
+    return d
 
 
 def finish_services(s):

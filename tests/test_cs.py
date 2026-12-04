@@ -126,15 +126,18 @@ def test_guarded_hub_refuses_anything_off_the_allowlist():
 
 def made_up_portals():
     """Two practices, a Lalu Hub deal, a credit note; services in the sales portal."""
-    dl = {"P1": {"label": "ReportSure - Fulfilment Pipeline", "stages": {"s1": "Completed", "s2": "In progress"}}, "P2": {"label": "ReportSure - Credit notes", "stages": {"c1": "Completed "}},
-          "P3": {"label": "Lalu Hub - Financial Services", "stages": {"h1": "Completed"}}}
+    dl = {"28557963": {"label": "ReportSure - Fulfilment Pipeline", "stages": {"s1": "Completed", "s2": "In progress"}}, "17257209": {"label": "ReportSure - Credit notes", "stages": {"c1": "Completed "}},
+          "P3": {"label": "Lalu Hub - Financial Services", "stages": {"h1": "Completed"}},
+          "28525712": {"label": "ReportSure - Commencement Pipeline", "stages": {"n1": "New Form Submission"}}, "28551239": {"label": "ReportSure - Finance Pipeline", "stages": {"f1": "Invoiced"}},
+          "92726319": {"label": "ReportSure - High Priority Pipeline", "stages": {"u1": "Urgent TPP Processing"}}, "28527533": {"label": "ReportSure - Clinical Pipeline", "stages": {"k1": "Clinician Assigned"}},
+          "999": {"label": "Bupa Case Pipeline", "stages": {"b1": "Open"}}}
     pls = [{"id": k, "label": v["label"], "stages": [{"id": i, "label": label} for i, label in v["stages"].items()]} for k, v in dl.items()]
     mk = lambda i, created, stage, pl, amount, co, rt="SAR", fee="Yes": {"properties": {"createdate": created, "dealstage": stage, "pipeline": pl, "amount": amount, "report_type": rt,   # noqa: E731
                                                                                        "turnaround_time": "864000000", "rejection_reason": None, "fee_paying_deal_": fee, "hs_lastmodifieddate": created},
                                                                         "assoc": {"companies": [co]}}
-    ds = {"1": mk(1, "2026-09-10T09:00:00.000Z", "s1", "P1", "40", "c1"), "2": mk(2, "2026-10-10T09:00:00.000Z", "s1", "P1", "50", "c1"),
-          "3": mk(3, "2026-10-11T09:00:00.000Z", "s2", "P1", "0", "c2", "DWP- PIP", "No"), "4": mk(4, "2026-10-12T09:00:00.000Z", "c1", "P2", "-20", "c1"),
-          "5": mk(5, "2026-10-12T09:00:00.000Z", "h1", "P3", "900", "c2"), "6": mk(6, "2026-11-01T09:00:00.000Z", "s2", "P1", "0", "c2")}
+    ds = {"1": mk(1, "2026-09-10T09:00:00.000Z", "s1", "28557963", "40", "c1"), "2": mk(2, "2026-10-10T09:00:00.000Z", "s1", "28557963", "50", "c1"),
+          "3": mk(3, "2026-10-11T09:00:00.000Z", "s2", "28557963", "0", "c2", "DWP- PIP", "No"), "4": mk(4, "2026-10-12T09:00:00.000Z", "c1", "17257209", "-20", "c1"),
+          "5": mk(5, "2026-10-12T09:00:00.000Z", "h1", "P3", "900", "c2"), "6": mk(6, "2026-11-01T09:00:00.000Z", "s2", "28557963", "0", "c2")}
     oc = {"c1": {"properties": {"name": "Test One (AB1 2CD)", "gp_practice_code": "A10001", "ods_code": None}}, "c2": {"properties": {"name": "Test Two", "gp_practice_code": "A10002", "ods_code": None}}}
     ops = FakeHub({"deals": ds, "companies": oc},
                   {"deals": [{"name": "report_type", "label": "Report Type", "options": []}, {"name": "turnaround_time", "label": "Turnaround time"}, {"name": "rejection_reason", "label": "Rejection reason", "options": []},
@@ -266,7 +269,7 @@ def test_old_open_reports_reach_the_open_figures_and_nothing_else():
     base = run_sync(rest, ops, sales, now)
     assert base["status"] == "ok", base
     before = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
-    mk = lambda created, stage: {"properties": {"createdate": created, "dealstage": stage, "pipeline": "P1", "amount": "0", "report_type": "SAR", "turnaround_time": "864000000",   # noqa: E731
+    mk = lambda created, stage: {"properties": {"createdate": created, "dealstage": stage, "pipeline": "28557963", "amount": "0", "report_type": "SAR", "turnaround_time": "864000000",   # noqa: E731
                                                 "rejection_reason": None, "fee_paying_deal_": "Yes", "hs_lastmodifieddate": "2026-11-23T09:00:00.000Z"}, "assoc": {"companies": ["c1"]}}
     ops.o["deals"]["7"] = mk("2024-03-05T09:00:00.000Z", "s2")   # old and still in progress
     ops.o["deals"]["8"] = mk("2024-03-06T09:00:00.000Z", "s1")   # old and completed
@@ -286,3 +289,33 @@ def test_old_open_reports_reach_the_open_figures_and_nothing_else():
     run_sync(rest, ops, sales, now.replace(hour=10))
     ids = {r["id"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}
     assert "7" not in ids
+
+
+def test_only_the_fixed_reportsure_pipelines_are_read_and_stored():
+    ops, sales = made_up_portals()
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    ops.o["deals"]["70"] = {"properties": {"createdate": "2026-10-05T09:00:00.000Z", "dealstage": "b1", "pipeline": "999", "amount": "10", "hs_lastmodifieddate": "2026-10-05T09:00:00.000Z"}, "assoc": {"companies": ["c1"]}}
+    now = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)
+    assert run_sync(rest, ops, sales, now)["status"] == "ok"
+    snap = lambda: {r["id"]: r["props"] for r in rest.t["dashboard_sync_snapshot"] if r["dashboard"] == "cs_shadow" and r["kind"] == "report_deal"}   # noqa: E731
+    assert "70" not in snap() and "1" in snap() and "5" not in snap()          # Bupa and Lalu Hub are not read
+    # a deal of another pipeline stored by an earlier version is removed by the next daily run
+    rest.t["dashboard_sync_snapshot"].append({"dashboard": "cs_shadow", "kind": "report_deal", "id": "71", "props": {"createdate": "2026-10-05T09:00:00.000Z", "pipeline": "999", "dealstage": "b1"}})
+    assert run_sync(rest, ops, sales, now.replace(hour=9))["status"] == "ok"
+    assert "71" not in snap()
+
+
+def test_a_missing_customer_success_pipeline_stops_the_run():
+    ops, sales = made_up_portals()
+    ops.pl["deals"] = [p for p in ops.pl["deals"] if p["id"] != "28527533"]
+    rest = FakeRest({"dashboard_sync_state": [{"dashboard": "cs_shadow", "last_cut": None, "last_full_at": None}],
+                     "dashboard_datasets": [{"dashboard": "cs", "name": "settings", "version": 1, "payload": SETTINGS}, {"dashboard": "cs", "name": "_dc", "version": 1, "payload": {"pages": {}, "version": 2}}]})
+    out = run_sync(rest, ops, sales, datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc))
+    assert out["status"] == "failed" and "28527533" in out["error"]
+
+
+def test_old_process_archived_is_a_closed_stage():
+    from src.cs.rules import bucket
+    assert bucket("Old Process - Archived (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "out"
+    assert bucket("New Form Submission (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "in_progress"

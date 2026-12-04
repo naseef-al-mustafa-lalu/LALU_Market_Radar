@@ -30,6 +30,11 @@ SALES = {
 }
 SALES_PILOT_STAGE_LABEL = 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'   # checked against the label of hs_v2_date_entered_2551571663 each run
 
+# The report pipelines of Lalu Care Customer Success: fixed. A new pipeline is added here (a release of Atlas), never picked up by itself. Everything else in the ops portal
+# (Lalu Hub, Access, Bupa, OMEG, Medi2cert, Client Services, Primary Care Services, eMR+ and so on) is not Customer Success and is neither read nor stored.
+CS_PIPELINES = {"28557963": "ReportSure - Fulfilment Pipeline", "28525712": "ReportSure - Commencement Pipeline", "28551239": "ReportSure - Finance Pipeline",
+                "92726319": "ReportSure - High Priority Pipeline", "28527533": "ReportSure - Clinical Pipeline", "17257209": "ReportSure - Credit notes"}
+
 OPS_LABELS = {
     "deal": {"create_date": ("createdate", None), "stage": ("dealstage", None), "pipeline": ("pipeline", None), "amount": ("amount", None), "modified": ("hs_lastmodifieddate", None), "merged": ("hs_merged_object_ids", None),   # the deals merged into this one: a merge is seen on the surviving deal
              "report_type": (None, "Report Type"), "turnaround": (None, "Turnaround time"), "rejection_reason": (None, "Rejection reason"), "fee_paying": (None, "Fee Paying Deal?")},
