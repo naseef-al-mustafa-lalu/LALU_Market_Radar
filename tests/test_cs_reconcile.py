@@ -229,3 +229,12 @@ def test_the_slim_read_gives_the_same_counts_and_companies_as_the_full_read():
 def test_a_pipeline_name_with_a_trailing_space_still_matches_its_stages():
     ids = PL.open_stage_ids({"s1": "Qualified (Client Services - Sales)"}, {"P1": "Client Services - Sales "}, ["P1"])
     assert ids == ["s1"]
+
+
+def test_a_record_repeated_by_paged_search_is_stored_once():
+    from tests.cs_fakes import FakeRest as TableRest
+    rest = TableRest({"dashboard_sync_snapshot": []})
+    rows = [("1", {"hs_lastmodifieddate": "a", "v": 1}), ("2", {"v": 2}), ("1", {"hs_lastmodifieddate": "b", "v": 3})]
+    n = PL.store(rest, "cs", "report_deal", rows, 1, NOW)
+    got = {r["id"]: r["props"]["v"] for r in rest.t["dashboard_sync_snapshot"]}
+    assert n == 2 and got == {"1": 3, "2": 2}    # the later copy wins and nothing is written twice in one batch

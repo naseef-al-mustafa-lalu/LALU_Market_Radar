@@ -200,6 +200,8 @@ def keep(rec, links=None):
 
 
 def store(rest, dashboard, kind, rows, run_id, now):
+    # a record can come back twice from HubSpot's paged search when it is changed while the pages are read; Postgres refuses one upsert that names a row twice, so the last copy of each id is kept
+    rows = list({i: (i, p) for i, p in rows}.values())
     out = [{"dashboard": dashboard, "kind": kind, "id": i, "props": p, "modified_at": p.get("hs_lastmodifieddate"), "seen_run": run_id, "updated_at": now.isoformat()} for i, p in rows]
     if out:
         rest.upsert("dashboard_sync_snapshot", out, "dashboard,kind,id", batch=300)
@@ -445,7 +447,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     if open_old_total != len(open_old):
         notes.append(f"older open report deals: read {len(open_old):,} but HubSpot counts {open_old_total:,} (search lag; the next run reads them again)")
     open_ids = {str(r["id"]) for r in open_old}
-    recs = recs + [r for r in open_old if str(r["id"]) not in {str(x["id"]) for x in recs}]
+    recs = list({str(r["id"]): r for r in recs + open_old}.values())   # one copy of each record (paged search can repeat one that changed meanwhile)
     lap("report deals read")
     links = assoc(hub_ops, "deals", "companies", {str(r["id"]) for r in recs})
     rows = [keep(r, {"companies": links.get(str(r["id"]), [])}) for r in recs]
