@@ -1,8 +1,6 @@
 name: HubSpot sync
 on:
-  schedule:
-    - cron: '30 8 * * *'   # 08:30 UTC daily, after the market radar run
-  workflow_dispatch:
+  workflow_dispatch:   # started by the database clock (job-clock, every 5 minutes), not by GitHub's schedule
 
 concurrency: hubspot-sync
 

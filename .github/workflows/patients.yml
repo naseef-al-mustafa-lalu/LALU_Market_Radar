@@ -2,9 +2,7 @@ name: Monthly patient counts
 # Runs on a SELF-HOSTED runner (office/home network): NHS Digital blocks cloud datacentres.
 # If the machine is off, the run waits (up to 24h) until the runner comes online.
 on:
-  schedule:
-    - cron: '0 9 * * 1'   # every Monday; safe to repeat, picks up each new monthly publication
-  workflow_dispatch:
+  workflow_dispatch:   # started by the database clock (job-clock, every 5 minutes), not by GitHub's schedule
     inputs:
       gp_reg_url:
         description: 'Optional direct link to gp-reg-pat-prac-all.csv (overrides auto-discovery)'
