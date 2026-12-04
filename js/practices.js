@@ -78,13 +78,22 @@ function renderBranchHits(list) {
 const siteDetails = b => `<div class="text-sm py-1"><div class="font-semibold">${esc(b.branch_name)} <span class="font-mono text-xs text-slate-500">${esc(b.branch_code)}</span></div>
   <div class="text-xs text-slate-500">${[b.address, b.town, b.county, b.postcode].filter(Boolean).map(esc).join(", ")}</div>
   <div class="text-xs text-slate-500">${[b.opened ? "Opened " + esc(fmtDate(b.opened)) : "", b.phone ? esc(b.phone) : "", branchRes(b) === "hosted" ? "Listed by " + esc(b.parent_name || b.parent_code) : ""].filter(Boolean).join(" · ")}${(branchAlso.get(b.practice_code) || []).some(x => x.matched_branch_code === b.branch_code) ? `<div>Also listed by ${[...new Set((branchAlso.get(b.practice_code) || []).filter(x => x.matched_branch_code === b.branch_code).map(x => esc(x.parent_name || x.parent_code)))].join(", ")}</div>` : ""}</div></div>`;
+// A practice that merged in and carries on as a site of its successor is in ODS twice: under its old practice code and under a new branch code at the same address.
+// The practice card lists that site once (the merged practice, with the branch code noted), not as two sites.
+const sitePost = s => String(s || "").replace(/\s+/g, "").toUpperCase(), siteName = s => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const sameSite = (k, b) => { const x = siteName(k.practice_name), y = siteName(b.branch_name), short = x.length < y.length ? x : y, long = x.length < y.length ? y : x;
+  return !!sitePost(k.postcode) && sitePost(k.postcode) === sitePost(b.postcode) && (x === y || (short.length >= 8 && long.includes(short))); };
+function siteView(code) {
+  const kids = absorbedBy(code), twin = new Map();
+  const list = (branchesByParent.get(code) || []).filter(b => { const k = kids.find(k => !twin.has(k.ods_code) && sameSite(k, b)); if (k) twin.set(k.ods_code, b); return !k; });
+  return { list, kids, twin };
+}
 function branchSection(p) {
-  const list = branchesByParent.get(p.ods_code), also = branchAlso.get(p.ods_code);
+  const { list: sites, kids, twin } = siteView(p.ods_code), list = sites.length ? sites : null, also = branchAlso.get(p.ods_code);
   const dupes = also ? `<div class="mt-2 text-xs text-slate-500">Also listed in ODS by ${[...new Set(also.map(b => b.parent_name || b.parent_code))].map(esc).join(", ")}${also.some(b => b.match_status === "probable") ? " (some matches are probable, not confirmed)" : ""}. These repeat this practice or one of its sites, so they are not counted again.</div>` : "";
-  const kids = absorbedBy(p.ods_code);
   if (!list && !also && !kids.length) return "";
   const n = (list || []).length + kids.length;
-  const merged = kids.map(k => `<div class="text-sm py-1"><div class="font-semibold"><a href="#" data-open="${esc(k.ods_code)}" class="hover:underline">${esc(k.practice_name)}</a> <span class="font-mono text-xs text-slate-500">${esc(k.ods_code)}</span> ${chip("Merged" + (k.merged_at ? " " + fmtDate(k.merged_at) : ""), "bg-indigo-100 text-indigo-800", "Its patients are counted in this practice's list")}</div><div class="text-xs text-slate-500">${[k.address, k.town, k.postcode].filter(Boolean).map(esc).join(", ")}</div></div>`).join("");
+  const merged = kids.map(k => `<div class="text-sm py-1"><div class="font-semibold"><a href="#" data-open="${esc(k.ods_code)}" class="hover:underline">${esc(k.practice_name)}</a> <span class="font-mono text-xs text-slate-500">${esc(k.ods_code)}</span> ${chip("Merged" + (k.merged_at ? " " + fmtDate(k.merged_at) : ""), "bg-indigo-100 text-indigo-800", "Its patients are counted in this practice's list")}</div><div class="text-xs text-slate-500">${[k.address, k.town, k.postcode].filter(Boolean).map(esc).join(", ")}</div>${twin.has(k.ods_code) ? `<div class="text-xs text-slate-500">The same site is listed in ODS as branch <span class="font-mono">${esc(twin.get(k.ods_code).branch_code)}</span>${twin.get(k.ods_code).opened ? ", opened " + esc(fmtDate(twin.get(k.ods_code).opened)) : ""}</div>` : ""}</div>`).join("");
   return `<details class="branch-card group border-t border-slate-100 pt-3"><summary class="flex items-center gap-2 cursor-pointer list-none select-none"><svg class="w-3 h-3 text-slate-400 transition-transform group-open:rotate-90" viewBox="0 0 20 20" fill="currentColor"><path d="M7 4l6 6-6 6z"/></svg><h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Branch sites</h4><span class="text-[11px] font-semibold bg-slate-100 text-slate-600 rounded-full px-2 py-0.5">${n || "0"} ${n === 1 ? "site" : "sites"}</span></summary><div class="mt-2">${(list || []).map(siteDetails).join("") + merged + dupes}</div></details>`;
 }
 function renderChips() {
