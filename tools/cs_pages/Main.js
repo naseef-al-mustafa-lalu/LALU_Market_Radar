@@ -5,6 +5,7 @@ var TYPE_COL = { 'SAR': '#1F4FB8', 'PIP': '#F0A04B', 'Insurance': '#2A9D8F', 'UC
 var MODEL_COL = { 'eMR+ Freemium': '#7F9BD8', 'eMR+ Subscription': '#1F4FB8', 'Not recorded': '#B8C0C9' };
 var REASON_TONE = { 'Notice date soon': ['#FBE7D5', '#8A3B00'], 'Notice date passed': ['#FBE7D5', '#8A3B00'], 'Renewal due': ['#E6EDFB', '#163A87'], 'Volume drop': ['#E6EDFB', '#163A87'], 'Backlog': ['#EEF2F6', '#3D4752'],
   'Breaching freemium': ['#F3E8FF', '#5B21B6'], 'Pilot ending': ['#E3F4EE', '#0F5B45'], 'Pilot overdue': ['#E3F4EE', '#0F5B45'], 'CSM sentiment At-Risk': ['#FDE2E1', '#8F1D1A'], 'Leaving on 31st Jan': ['#FDE2E1', '#8F1D1A'], 'Health status At-Risk': ['#FDE2E1', '#8F1D1A'] };
+var MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];   // by month number: en-GB short names are not stable ('Sept'), which printed "undefined"
 var FILTER_OF = { notice: ['Notice date soon', 'Notice date passed'], drop: ['Volume drop'], backlog: ['Backlog'], breach: ['Breaching freemium'], pilot: ['Pilot ending', 'Pilot overdue'], sentiment: ['CSM sentiment At-Risk'] };
 var MONTH_FULL = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
 function fmt(n) { return Number(n || 0).toLocaleString('en-GB'); }
@@ -44,12 +45,12 @@ renderVals() {
   const cmMax = maxOf((O.churnModels || []).map(function (s) { return s[1]; })), modMax = maxOf((O.models || []).map(function (s) { return s[1]; })), crMax = maxOf((O.churn || []).map(function (s) { return s[1]; }));
   const typeMax = maxOf((O.types || []).map(function (t) { return t[1] + t[2] + t[3]; }));
   const cm = (O.churnMonths || []), peak = cm.reduce(function (a, m) { return m[1] > a[1] ? m : a; }, ['', -1]);
-  const pastBy = C.renewalPastBy || {}, pastKeys = Object.keys(pastBy).sort().reverse(), pastTxt = pastKeys.slice(0, 4).map(function (k) { return pastBy[k] + ' in ' + MONTH_FULL[new Date(k + '-01T00:00:00').toLocaleString('en-GB', { month: 'short' })]; }).join(', ');
+  const pastBy = C.renewalPastBy || {}, pastKeys = Object.keys(pastBy).sort().reverse(), pastTxt = pastKeys.slice(0, 4).map(function (k) { return pastBy[k] + ' in ' + MONTH_NAMES[Number(k.slice(5, 7)) - 1] + (Number(k.slice(0, 4)) !== Number(M.year) ? ' ' + k.slice(0, 4) : ''); }).join(', ');
   const lastM = lab[lab.length - 1] || '';
   return __sortTables(this, {
     tx: {
       lastSync: 'Last sync ' + (M.todayLabel || ''), period: M.monthLabel || '', quarter: M.quarter || '', pumCos: fmt((O.pum || {}).companies),
-      monthReports: fmt(C.monthReports), monthChg: (O.kpis && O.kpis[0] ? (O.kpis[0].sub.match(/\(([^)]*)\)/) || ['', ''])[1] : ''), gross: gbp(C.gross || 0), credit: 'Credit notes ' + gbp(C.credit || 0),
+      curShort: M.monthShort ? M.monthShort[M.monthShort.length - 1] : '', prevLabel: 'vs ' + (M.prevShort || ''), monthReports: fmt(C.monthReports), monthChg: (O.kpis && O.kpis[0] ? (O.kpis[0].sub.match(/\(([^)]*)\)/) || ['', ''])[1] : ''), gross: gbp(C.gross || 0), credit: 'Credit notes ' + gbp(C.credit || 0),
       net: 'Net ' + gbp(C.net || 0), grossPrev: (M.prevShort || '') + ' gross ' + gbp(C.grossPrev || 0),
       noType: 'Click a report type to see which practices send it. ' + fmt(C.noType) + ' ' + (M.monthName || '') + ' reports have no report type recorded.',
       hsStatus: 'Customer Health Score status · ' + fmt(C.services) + ' services', atRisk: fmt(C.atRiskStatus), notScored: fmt(C.notScored), scored: 'Customer Health Score · ' + fmt(C.scored) + ' scored',
@@ -147,7 +148,7 @@ renderVals() {
     chartLabel: 'Reports submitted by month, ' + MONTH_FULL[lab[0]] + ' to ' + MONTH_FULL[lastM] + ' ' + (M.year || '') + ', stacked by report type: ' + typeSeries.filter(function (t) { return !hidden[t[0]]; }).map(function (t) { return t[0]; }).join(', '),
     counts: (O.counts || []).map(function (c) { return { go: drill('Overview · Needs attention', 'Needs attention = ' + c.fl, { fl: c.fl }), label: c.label, sub: c.sub, n: c.n }; }),
     attention: attnRows.slice(0, 10).map(function (r) { const t = REASON_TONE[r.why] || ['#EEF2F6', '#3D4752']; return Object.assign({ bg: t[0], fg: t[1], go: drill('Overview · Practices needing attention', 'Needs attention = ' + r.why, { fl: r.why }) }, r); }),
-    attnFilters: [['all', 'All'], ['notice', 'Notice date'], ['drop', 'Volume drop'], ['backlog', 'Backlog'], ['breach', 'Breaching freemium'], ['pilot', 'Pilot'], ['sentiment', 'CSM sentiment']].map(function (f) { const on = self.state.attn === f[0]; return { label: f[1], on: on, pressed: on ? 'true' : 'false', pick: function () { self.setState({ attn: f[0] }); } }; }),
+    attnFilters: [['all', 'All'], ['notice', 'Notice date soon'], ['drop', 'Volume drop'], ['backlog', 'Backlog'], ['breach', 'Breaching freemium'], ['pilot', 'Pilot'], ['sentiment', 'CSM sentiment']].map(function (f) { const on = self.state.attn === f[0]; return { label: f[1], on: on, pressed: on ? 'true' : 'false', border: on ? '#30B0C0' : '#E3E8EF', bg: on ? '#E3F4F7' : '#FFFFFF', fg: on ? '#116B78' : '#3D4752', weight: on ? '600' : '400', pick: function () { self.setState({ attn: f[0] }); } }; }),
     top: O.top || [],
     types: (O.types || []).map(function (t) {
       const n = t[1] + t[2] + t[3]; const c = t[4] ? Math.round((n - t[4]) / t[4] * 100) : 0; const w = function (v) { return (v / typeMax * 100).toFixed(1) + '%'; };

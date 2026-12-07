@@ -117,3 +117,70 @@ def fit_month_chart(tpl, title="Reports submitted by month"):
     if n != 2:
         raise AssertionError("the monthly chart's two 10-column grids were not found")
     return out + rest
+
+
+_ATTN_PILL = re.compile(r'(<button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px;[^>]*>(?:All|Notice date soon|Volume drop|Backlog|Breaching freemium|Pilot|CSM sentiment)</button>\s*){7}')
+
+
+def wire_attention_filters(tpl):
+    """The Overview's seven 'Practices needing attention' pills were static design buttons with no handler: the script built the filter but nothing called it.
+    They become one loop over attnFilters (label, pressed, colours, pick)."""
+    new = ('<template data-sc="for" list="{{attnFilters}}" as="f"><button type="button" aria-pressed="{{f.pressed}}" onClick="{{f.pick}}" '
+           'style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid {{f.border}}; background: {{f.bg}}; color: {{f.fg}}; font: inherit; font-size: 13px; font-weight: {{f.weight}}; cursor: pointer">{{f.label}}</button></template>\n')
+    out, n = _ATTN_PILL.subn(lambda m: new, tpl, count=1)
+    if n != 1:
+        raise AssertionError("the seven attention pills were not found")
+    return out
+
+
+def label_report_type_columns(tpl):
+    """The report-type mix header said 'Oct' and 'vs Sep' whatever the period; the figures are the period month and its change on the month before."""
+    old = '<span style="text-align: right">Oct</span><span style="text-align: right">vs Sep</span>'
+    if tpl.count(old) != 1:
+        raise AssertionError("the report-type mix column headers were not found")
+    return tpl.replace(old, '<span style="text-align: right">{{tx.curShort}}</span><span style="text-align: right">{{tx.prevLabel}}</span>')
+
+
+_CSV_LINK = re.compile(r'<a href="https://app\.hubspot\.com" class="cs-dl"( style="[^"]*")>Download table \(CSV\)</a>')
+_CSV_TAIL = "showMoreRows: function () { self.setState({ limit: st.limit + 25 }); }"
+_CSV_CODE = r"""showMoreRows: function () { self.setState({ limit: st.limit + 25 }); },
+    downloadCsv: function () {
+      const cell = function (v) { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const month = CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '';
+      const head = ['Practice', 'Code', 'Reports (' + month + ')', 'Reports (' + (CSM.prevShort || 'previous month') + ')', 'Change', 'Fee paying %', 'Avg turnaround (days)', 'Open now', 'Amount (' + month + ')', 'Commercial model', 'Service stage', 'CSM sentiment', 'Needs attention'];
+      const lines = [head].concat(rows.map(function (r) {
+        return [r.n, r.c, r.o, r.s, r.s ? Math.round((r.o - r.s) / r.s * 100) + '%' : '', r.f, r.t === undefined ? '' : r.t.toFixed(1), r.op, r.a, r.m, r.st, r.se, (r.fl || []).join('; ')];
+      })).map(function (l) { return l.map(cell).join(','); });
+      const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'practices-' + (CSM.month || 'table') + '.csv';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    }"""
+
+
+def wire_practice_csv(tpl, script):
+    """'Download table (CSV)' was a link to app.hubspot.com, so it sent the dashboard to HubSpot and downloaded nothing. It now saves the table as it stands (every practice
+    the search and filters leave, in the chosen order, not only the rows shown)."""
+    if len(_CSV_LINK.findall(tpl)) != 1 or script.count(_CSV_TAIL) != 1:
+        raise AssertionError("the practice table's download link or its row loader was not found")
+    tpl = _CSV_LINK.sub(lambda m: '<button type="button" class="cs-dl" onClick="{{downloadCsv}}"' + m.group(1).replace('text-decoration: none', 'text-decoration: none; cursor: pointer; font-family: inherit') + '>Download table (CSV)</button>', tpl)
+    return tpl, script.replace(_CSV_TAIL, _CSV_CODE)
+
+
+PROFILE_FIXES = {
+    "Portfolio": [("Math.round(P.comp[o] / oct * 100) + '% of submitted", "(oct ? Math.round(P.comp[o] / oct * 100) : 0) + '% of submitted"),
+                  ("(P.rej[o] / oct * 100).toFixed(1) + '% of submitted", "(oct ? P.rej[o] / oct * 100 : 0).toFixed(1) + '% of submitted")],   # a practice with no reports this month showed NaN%
+    "Account": [("P.notice + (dn !== null && dn < 60", "(P.notice || '\\u2013') + (dn !== null && dn < 60"),                                   # no notice date printed "null"
+                ("tile('Contract renewal', P.renewal,", "tile('Contract renewal', P.renewal || '\\u2013',")],
+    "Finance": [("cv.contract + ' \\u00b7 ' + cv.nonfee + '% non-fee (limit 40%)'", "cv.contract + ' \\u00b7 ' + (cv.nonfee === null || cv.nonfee === undefined ? '\\u2013' : cv.nonfee + '%') + ' non-fee (limit 40%)'")],   # no non-fee share printed "null%"
+}
+
+
+def fix_profile_figures(pages):
+    """Empty values on a practice profile printed NaN% (no reports this month), 'null' (no notice or renewal date) and 'null%' (no non-fee share). Each becomes a dash or 0%."""
+    for page, pairs in PROFILE_FIXES.items():
+        s = pages[page]["script"]
+        for old, new in pairs:
+            if s.count(old) != 1:
+                raise AssertionError("profile script text not found once in " + page + ": " + old[:50])
+            s = s.replace(old, new)
+        pages[page]["script"] = s

@@ -331,3 +331,39 @@ def test_month_chart_takes_any_number_of_months():
     assert out.count("repeat(10") == 1 and out.count("grid-auto-flow: column") == 2   # the two chart grids change, an earlier grid does not
     with pytest.raises(AssertionError):
         cs_bind.fit_month_chart("<h2>Reports submitted by month</h2>" + grid)
+
+
+def test_overview_pills_report_columns_and_csv_are_wired():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    pill = '<button type="button" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #E3E8EF; background: #FFFFFF; color: #3D4752; font: inherit; font-size: 13px">%s</button>\n'
+    pills = "".join(pill % n for n in ("All", "Notice date soon", "Volume drop", "Backlog", "Breaching freemium", "Pilot", "CSM sentiment"))
+    out = cs_bind.wire_attention_filters("<div>" + pills + '<a href="Settings.dc.html">Edit reasons</a></div>')
+    assert "{{attnFilters}}" in out and "{{f.pick}}" in out and "Volume drop" not in out and "Edit reasons" in out
+    with pytest.raises(AssertionError):
+        cs_bind.wire_attention_filters("<div></div>")
+    hdr = '<span style="text-align: right">Oct</span><span style="text-align: right">vs Sep</span>'
+    assert "{{tx.curShort}}" in cs_bind.label_report_type_columns(hdr) and "Sep" not in cs_bind.label_report_type_columns(hdr)
+    with pytest.raises(AssertionError):
+        cs_bind.label_report_type_columns("<p></p>")
+    link = '<a href="https://app.hubspot.com" class="cs-dl" style="height: 44px; text-decoration: none">Download table (CSV)</a>'
+    tail = "showMoreRows: function () { self.setState({ limit: st.limit + 25 }); }"
+    tpl, script = cs_bind.wire_practice_csv("<div>" + link + "</div>", "x = { " + tail + " }")
+    assert "app.hubspot.com" not in tpl and "{{downloadCsv}}" in tpl and "downloadCsv: function" in script and "Blob" in script
+    with pytest.raises(AssertionError):
+        cs_bind.wire_practice_csv("<div></div>", "")
+
+
+def test_overview_names_every_month_in_the_past_renewals_note():
+    main = (pathlib.Path(__file__).resolve().parent.parent / "tools" / "cs_pages" / "Main.js").read_text()
+    assert "MONTH_NAMES[Number(k.slice(5, 7)) - 1]" in main and "toLocaleString('en-GB', { month: 'short' })" not in main   # en-GB says 'Sept', which printed "undefined"
+
+
+def test_profile_empty_values_read_as_dashes():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    pages = {pg: {"script": " ".join(old for old, _ in pairs)} for pg, pairs in cs_bind.PROFILE_FIXES.items()}
+    cs_bind.fix_profile_figures(pages)
+    assert "(oct ?" in pages["Portfolio"]["script"] and "P.notice ||" in pages["Account"]["script"] and "cv.nonfee === null" in pages["Finance"]["script"]
+    with pytest.raises(AssertionError):
+        cs_bind.fix_profile_figures({"Portfolio": {"script": ""}, "Account": {"script": ""}, "Finance": {"script": ""}})
