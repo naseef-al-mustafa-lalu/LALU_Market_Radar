@@ -182,14 +182,9 @@ with sync_playwright() as p:
     assert "List size signed for" in ct and "line item" in ct and "9,500" in ct and "13,000" in ct and "+3,500 (+36.8%)" in ct and "Renew in HubSpot" not in ct, ct      # contract basis against today's NHS figure, tier moved
     pg.keyboard.press("Escape"); pg.evaluate("document.getElementById('f-drift').value = 'tier'; document.getElementById('f-drift').dispatchEvent(new Event('change'))")
     assert pg.locator("#rows tr").count() == 1 and "Test Surgery 4" in pg.inner_text("#rows"), pg.inner_text("#rows")      # customers whose size tier moved since the contract
-    assert "Contract review due" in ct and "9,500 patients signed for" in pg.evaluate("[...document.querySelectorAll('#dr-body [title]')].map(e => e.title).join('|')"), ct      # 5%+ over the signed (line item) size, more than 3 months after signing
-    ex = pg.evaluate("""(() => { const p = byOds.get('A10004'), keep = p.hubspot_contract_terms.closed, r = [];
-      const at = d => { p.hubspot_contract_terms.closed = d; const e = expansionFlag(p); return e && e.due; };
-      const ago = m => { const d = new Date(); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0, 10); };
-      r.push(at(ago(1)), at(ago(4))); p.total_patients = 9700; r.push(expansionFlag(p) === null); p.total_patients = 13000; p.hubspot_contract_terms.closed = keep; return r; })()""")
-    assert ex == [False, True, True], ex      # waiting inside the 3 months, due after, and no flag under 5%
-    pg.evaluate("document.getElementById('f-drift').value = 'expand'; document.getElementById('f-drift').dispatchEvent(new Event('change'))")
-    assert pg.locator("#rows tr").count() == 1 and "Test Surgery 4" in pg.inner_text("#rows"), pg.inner_text("#rows")
+    assert "Reviewed in Customer Success" in ct and "Contract review due" not in ct and "expansionFlag" not in pg.content(), ct      # 5%+ over the signed size: the review is Customer Success's, with a link
+    assert pg.evaluate("tabAllowed('csexpansion')") is False and pg.locator(".cs-exp-link").count() == 0      # the commercial team reads the note; only the Customer Success team gets the link
+    assert pg.evaluate("document.querySelector('#f-drift').innerHTML.includes('value=\"expand\"')") is False, "the old expansion filter is gone"
     pg.evaluate("document.getElementById('f-drift').value = ''; document.getElementById('f-drift').dispatchEvent(new Event('change'))")
     pg.click("#rows tr:has-text(\"Test Surgery 1\")"); pg.wait_for_selector("#drawer:not(.translate-x-full)")
     pg.keyboard.press("Escape"); pg.click("#rows tr:has-text('Test Surgery 5')"); pg.wait_for_selector("#dr-body [data-rg]", state="visible"); pg.wait_for_function("document.querySelector('#dr-body').innerText.includes('referral group')")

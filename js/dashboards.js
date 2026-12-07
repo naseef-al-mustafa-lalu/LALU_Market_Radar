@@ -6,8 +6,8 @@ const DASHBOARDS = [
   { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and every practice's profile, synced from HubSpot after the Sales dashboard", src: "dashboards/cs/index.html" },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
-const DB_ALIAS = { cspractices: "Practices", csconversion: "Conversion" };
-const CS_TAB_OF = { Practices: "cspractices", Conversion: "csconversion" };
+const DB_ALIAS = { cspractices: "Practices", csconversion: "Conversion", csexpansion: "Expansion" };
+const CS_TAB_OF = { Practices: "cspractices", Conversion: "csconversion", Expansion: "csexpansion" };
 let dbFollowing = false; const dbPending = {}, dbSections = {};
 let convSub = (() => { try { return localStorage.getItem("atlas.conv") || "pipeline"; } catch (e) { return "pipeline"; } })();   // Conversion: pipeline (Atlas page) or freemium (dashboard frame)
 function dbAliasOn(tab) { return !!DB_ALIAS[tab] && !(tab === "csconversion" && convSub === "pipeline"); }

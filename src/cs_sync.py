@@ -101,7 +101,10 @@ def build(rest, mode, dashboard, now=None):
     st = settings(rest)
     d, s, co, lab, controls = tables(rest, dashboard)
     today = now.astimezone(UK).strftime("%Y-%m-%d")
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {})
+    # Expansion review reads the practice figures Atlas holds (NHS list size, signed size, contracted value) and the size tiers of the pricing settings, so both parts of Atlas agree
+    atlas = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,total_patients,hubspot_customer,hubspot_contracted_arr,hubspot_contract_terms,hubspot_list_size,hubspot_contract_start", order="ods_code", params={"hubspot_customer": "eq.true"})}
+    tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers)
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, dashboard, "cs_task"), lab)])}

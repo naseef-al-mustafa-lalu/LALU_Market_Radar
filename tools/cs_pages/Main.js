@@ -38,7 +38,7 @@ renderVals() {
     M = Object.assign({}, M, SEL.meta);
   }
   const selShort = SEL ? SEL.meta.selShort : (M.monthShort ? M.monthShort[M.monthShort.length - 1] : '');
-  const periodOpts = (MOS.months || []).slice().reverse().map(function (m) { return { v: m, l: MOBY[m].meta.monthLabel, sel: m === selM }; });
+  const periodOpts = (MOS.months || []).slice(-13).reverse().map(function (m) { return { v: m, l: MOBY[m].meta.monthLabel, sel: m === selM }; });
   const onPeriod = function (e) { CS.month = e.target.value; self.setState({ month: e.target.value }); };
   const drill = function (from, label, f) { return function () { try { window.localStorage.setItem('csmDrill', JSON.stringify({ from: from, label: label, f: f })); } catch (e) {} }; };
   const HE = 'Overview · Customer health';

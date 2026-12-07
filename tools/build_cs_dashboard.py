@@ -187,6 +187,11 @@ _pt['script'] = _tile.sub(lambda m: "var tile = function (label, value, sub, bad
 _fee = re.compile(r"tile\('Fee-paying share', feeO \+ '%', ('Minimum '[^;]*?), 'Period', '#8A3B00'\)")
 assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile not found'
 _pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
+pages['Settings']['tpl'], pages['Settings']['script'] = cs_bind.add_expansion_settings(pages['Settings']['tpl'], pages['Settings']['script'])   # Expansion review thresholds
+pages['Account']['tpl'], pages['Account']['script'] = cs_bind.add_expansion_to_account(pages['Account']['tpl'], pages['Account']['script'])   # contract size and expansion block on the profile
+_cp = pathlib.Path(__file__).resolve().parent / 'cs_pages'
+pages['Expansion'] = cs_bind.expansion_page(pages['Conversion']['tpl'], (_cp / 'Expansion.html').read_text(), (_cp / 'Expansion.js').read_text(), (_cp / 'Main.js').read_text())
+NAV.append(('Expansion', 'Expansion'))   # a page of its own, after Freemium conversion
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
 pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart

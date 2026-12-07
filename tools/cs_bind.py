@@ -251,3 +251,74 @@ def month_aware_practices(script):
         raise AssertionError("the All practices script was not found as expected")
     script = script.replace(_PRACTICES_HEAD, _PRACTICES_HEAD + _PRACTICES_MONTH, 1)
     return script.replace("chgL: chg === null ?", "chgL: NOPREV ? '\u2013' : chg === null ?", 1)
+
+
+def expansion_page(conversion_tpl, html, script, main_script):
+    """The Expansion page: the page chrome of the Conversion page (its header, which Atlas hides when the dashboard is embedded), the page's own template and its logic with
+    the sorting helpers the other pages carry."""
+    head = conversion_tpl[:conversion_tpl.index("<main")]
+    i, j = main_script.index("function __sv"), main_script.index("class Component")
+    if "/*SORT_HELPERS*/" not in script:
+        raise AssertionError("Expansion.js has no helper marker")
+    return {"title": "Expansion", "tpl": head + html + "</div>\n", "css": "\nbody{margin:0;background:#EEF2F6}\na{color:#1F4FB8}a:hover{color:#163A87}\n", "script": script.replace("/*SORT_HELPERS*/", main_script[i:j]), "props": {}}
+
+
+_ACCOUNT_AFTER = '</template>\n</section>\n<template data-sc="if" value="{{isSub}}"'
+_ACCOUNT_SECTION = """</template>
+</section>
+<template data-sc="if" value="{{hasExpansion}}"><section aria-label="Contract size and expansion" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Contract size and expansion</h2><span style="font-size: 12px; color: #6B7689">{{exNote}}</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px">
+<template data-sc="for" list="{{exRows}}" as="r" hint-placeholder-count="6"><div style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><span style="font-size: 12px; font-weight: 600; color: #475467">{{r.label}}</span><span style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 18px; font-weight: 650; color: {{r.color}}">{{r.value}}<span style="display: {{r.chipDisplay}}; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{r.chipBg}}; color: {{r.chipFg}}">{{r.chip}}</span></span></div></template>
+</div>
+</section></template>
+""" + '<template data-sc="if" value="{{isSub}}"'
+_ACCOUNT_SCRIPT_AT = "if (k === 'all' || k === 'sar') { var dn ="
+_ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
+  if ((k === 'all' || k === 'sar') && P.expansion) {
+    var exX = P.expansion, exFd = function (s) { if (!s) return ''; var q = String(s).slice(0, 10).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return Number(q[2]) + ' ' + m[Number(q[1]) - 1] + ' ' + q[0]; };
+    var exRow = function (label, value, chip, bg, fg, color) { return { label: label, value: value, chip: chip || '', chipDisplay: chip ? 'inline-flex' : 'none', chipBg: bg || '#EEF2F6', chipFg: fg || '#3D4752', color: color || '#232A42' }; };
+    var exSt = exX.status === 'due' ? exRow('Expansion review', 'Contract review due', '', '', '', '#8F1D1A') : exX.status === 'waiting' ? exRow('Expansion review', 'Over ' + exX.pctLimit + '%, review from ' + exFd(exX.from), '', '', '', '#8A3B00')
+      : exX.status === 'under' ? exRow('Expansion review', 'Under ' + exX.pctLimit + '%') : exRow('Expansion review', 'No contracted list size');
+    v.hasExpansion = true;
+    v.exNote = 'List sizes from the won deal and the NHS ODS list · review raised ' + exX.months + ' months after the contract start' + (exX.start ? ' (' + exFd(exX.start) + ')' : '');
+    v.exRows = [exRow('Contracted list size (won deal)', exX.base ? Number(exX.base).toLocaleString('en-GB') : 'not set', exX.tierBase, '#E6EDFB', '#163A87'),
+      exRow('List size now (NHS)', exX.now ? Number(exX.now).toLocaleString('en-GB') : 'not set', exX.tierNow, '#E6EDFB', '#163A87'),
+      exRow('Change since', exX.diff === null || exX.diff === undefined ? '–' : (exX.diff > 0 ? '+' : exX.diff < 0 ? '−' : '') + Math.abs(exX.diff).toLocaleString('en-GB') + ' (' + (exX.pct > 0 ? '+' : '') + exX.pct + '%)', exX.tierMoved ? exX.tierBase + ' → ' + exX.tierNow : '', '#FBE7D5', '#8A3B00', exX.pct >= exX.pctLimit ? '#8A3B00' : '#232A42'),
+      exSt, exRow('Contracted ARR', exX.arr ? '£' + Math.round(exX.arr).toLocaleString('en-GB') : '–'), exRow('Estimated extra a year', exX.uplift ? '£' + Math.round(exX.uplift).toLocaleString('en-GB') : '–')];
+  }
+  if (k === 'all' || k === 'sar') { var dn ="""
+
+
+def add_expansion_to_account(tpl, script):
+    """The practice profile's Account & health tab: the contract size and expansion block (contracted size, size now, change, review status, contracted ARR)."""
+    if tpl.count(_ACCOUNT_AFTER) != 1 or script.count(_ACCOUNT_SCRIPT_AT) != 1:
+        raise AssertionError("the Account tab anchors were not found once")
+    return tpl.replace(_ACCOUNT_AFTER, _ACCOUNT_SECTION, 1), script.replace(_ACCOUNT_SCRIPT_AT, _ACCOUNT_SCRIPT, 1)
+
+
+_SET_STATE = "minShare: 60, review: 8, mx: [], tasks: [] }"
+_SET_SAVE = "minShare: st.minShare, review: st.review, mx: st.mx, tasks: st.tasks })"
+_SET_VALS = "reviewWeeks: st.review, setReview:"
+_SET_SECTION_AT = '<section id="stages"'
+_SET_SECTION = """<section id="expansion" aria-labelledby="h-expansion" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<h2 id="h-expansion" style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Expansion review</h2>
+<p style="margin: 0; font-size: 14px; color: #3D4752">A subscription customer is flagged for a contract review when the NHS list is above the size it signed for by this much, once the waiting months since the contract start have passed. The Expansion page and each practice’s Account &amp; health tab use these.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 32px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Growth to flag<input type="number" min="0" step="0.5" value="{{expandPct}}" onChange="{{setExpandPct}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% above the signed size</span></label>
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Wait after the contract starts<input type="number" min="0" step="1" value="{{expandMonths}}" onChange="{{setExpandMonths}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">months</span></label>
+</div>
+</section>
+
+"""
+
+
+def add_expansion_settings(tpl, script):
+    """Settings: the Expansion review thresholds (percent above the signed size, months to wait), saved with the other settings under 'expand'."""
+    if tpl.count(_SET_SECTION_AT) != 1 or any(script.count(x) != 1 for x in (_SET_STATE, _SET_SAVE, _SET_VALS)):
+        raise AssertionError("the Settings anchors were not found once")
+    script = script.replace(_SET_STATE, "minShare: 60, review: 8, expand: { pct: 5, months: 3 }, mx: [], tasks: [] }", 1)
+    script = script.replace(_SET_SAVE, "minShare: st.minShare, review: st.review, expand: st.expand, mx: st.mx, tasks: st.tasks })", 1)
+    script = script.replace(_SET_VALS, "expandPct: (st.expand || {}).pct, setExpandPct: function (e) { self.setState({ expand: Object.assign({}, st.expand, { pct: parseFloat(e.target.value) || 0 }) }); }, "
+                            "expandMonths: (st.expand || {}).months, setExpandMonths: function (e) { self.setState({ expand: Object.assign({}, st.expand, { months: parseInt(e.target.value, 10) || 0 }) }); }, " + _SET_VALS, 1)
+    return tpl.replace(_SET_SECTION_AT, _SET_SECTION + _SET_SECTION_AT, 1), script

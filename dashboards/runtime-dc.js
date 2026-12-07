@@ -314,7 +314,7 @@
     if (!row) { status('This dashboard has not been published yet.', 'err'); return; }
     BUNDLE = row.payload; root = $('dash-root');
     const ds = {}; (data || []).forEach((r) => { if (r.name !== '_dc') ds[r.name] = r.payload; });
-    window.CS = { meta: ds.meta || {}, overview: ds.overview || {}, practices: ds.practices || [], conversion: ds.conversion || {}, settings: ds.settings || {}, monthly: ds.monthly || {}, month: null, profile: null, canEditSettings: false };
+    window.CS = { meta: ds.meta || {}, overview: ds.overview || {}, practices: ds.practices || [], conversion: ds.conversion || {}, settings: ds.settings || {}, monthly: ds.monthly || {}, expansion: ds.expansion || {}, month: null, profile: null, canEditSettings: false };
     if (V2() && !ds.meta && !SOLO) { status('The Customer Success data has not been synced yet. It appears after the next Customer Success sync.', 'err'); return; }
     try { const a = await sb.rpc('my_access'); window.CS.canEditSettings = !!(a && a.data && a.data.admin); } catch (e) { /* read-only */ }
     window.__csSaveSettings = async function (value) {   // admins only (the database checks): the next sync builds with these settings

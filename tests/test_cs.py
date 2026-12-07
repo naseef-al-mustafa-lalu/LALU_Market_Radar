@@ -198,6 +198,7 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert pub["meta"]["month"] == "2026-10"
     mo = pub["monthly"]["by"]["2026-10"]                                       # the Period dropdown's figures for the latest month agree with the overview
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
+    assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
     assert pub["overview"]["top"] == [t for t in pub["overview"]["top"] if t["code"] != "No code"] and "topOther" in pub["overview"]
     assert pub["overview"]["counts_of"]["monthReports"] == 2                    # Lalu Hub's deal is not a report
@@ -405,8 +406,57 @@ def test_period_dropdown_other_senders_and_month_aware_practices_are_wired():
 def test_monthly_figures_cover_every_month_with_a_comparison_where_there_is_one():
     from src.cs import datasets
     rows = [deal(i, f"2026-{m:02d}-10 09:00", "Completed (ReportSure - Fulfilment Pipeline)", practice=("A10001" if i % 2 else None), company=str(1 + i % 2)) for i, m in enumerate([9, 10, 10, 11], 1)]
+    rows.append(deal(9, "2024-01-10 09:00", "New Form Submission (ReportSure - Commencement Pipeline)", practice="A10001"))   # an old report still open: not a month of the window
     d = deals(rows)
     s = pd.DataFrame()
     assert datasets.top_senders(figures.reports(d), "2026-10", "2026-09")[0]["code"] == "No code"        # reports with no practice code are listed apart
     assert all(t["code"] != "No code" for t in datasets.top_practices(d, None, figures.reports(d), "2026-10", "2026-09", SETTINGS))
     assert s.empty
+
+
+def _svc(model="eMR+ Subscription", stage="In Contract", start="2026-01-15", acv=15574.0):
+    return pd.Series({"Service ID": "s1", "Commercial Model": model, "stage": stage, "acv": acv, "Contract Start Date _d": pd.Timestamp(start), "Contract Renewal Date _d": pd.Timestamp("2027-01-14"),
+                      "Cancellation Notice Date _d": pd.NaT, "CSM Sentiment": "Healthy"})
+
+
+TIERS = [{"tier": 1, "threshold": 25000, "route": "practice"}, {"tier": 2, "threshold": 15000, "route": "practice"}, {"tier": 3, "threshold": 0, "route": "practice"}]
+
+
+def _gp(now=28329, contracted=25957, **kw):
+    return {"ods_code": "A10001", "total_patients": now, "hubspot_customer": True, "hubspot_contracted_arr": 15574.0, "hubspot_contract_terms": {"contracted": contracted}, "hubspot_list_size": None} | kw
+
+
+def test_expansion_review_follows_the_signed_size_the_waiting_months_and_the_tiers():
+    from src.cs import expansion
+    prm = expansion.params(SETTINGS)
+    assert prm == {"pct": 5.0, "months": 3}                                      # the defaults until the settings carry their own
+    r = expansion.build({"A10001": _svc()}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
+    row = r["rows"][0]
+    assert row["pct"] == 9.1 and row["diff"] == 2372 and row["tb"] == "T1" and row["tn"] == "T1" and row["status"] == "due" and row["from"] == "2026-04-15"   # the pasted example: +2,372 (+9.1%)
+    assert row["uplift"] and row["uplift"] > 0 and r["counts"]["due"] == 1 and r["counts"]["over"] == 1
+    atlas_date = expansion.build({"A10001": _svc(start="2026-01-15")}, {"A10001": _gp(hubspot_contract_start="2026-11-01")}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert atlas_date["status"] == "waiting" and atlas_date["from"] == "2027-02-01"        # Atlas's contract start wins over the service's own date
+    young = expansion.build({"A10001": _svc(start="2026-11-01")}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert young["status"] == "waiting" and young["from"] == "2027-02-01"        # raised only 3 months after the contract start
+    assert expansion.build({"A10001": _svc()}, {"A10001": _gp(now=26000)}, TIERS, SETTINGS, "2026-12-07", {})["rows"] == []   # under 5%
+    moved = expansion.build({"A10001": _svc()}, {"A10001": _gp(now=26500, contracted=14000)}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert moved["moved"] and (moved["tb"], moved["tn"]) == ("T3", "T1")
+    custom = dict(SETTINGS, expand={"pct": 10, "months": 6})
+    assert expansion.build({"A10001": _svc()}, {"A10001": _gp()}, TIERS, custom, "2026-12-07", {})["rows"] == []            # 9.1% is under a 10% setting
+
+
+def test_expansion_leaves_out_pilots_freemium_and_customers_without_a_contracted_size():
+    from src.cs import expansion
+    for svc in (_svc(stage="Within 90 day Pilot"), _svc(model="eMR+ Freemium", stage="Freemium utilising"), _svc(stage="Churned")):
+        assert expansion.build({"A10001": svc}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["counts"]["customers"] == 0
+    r = expansion.build({"A10001": _svc()}, {"A10001": _gp(contracted=None, hubspot_list_size=20000)}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
+    assert r["rows"] == [] and r["gaps"][0][1] == "Test One" and r["counts"]["gaps"] == 1                                     # the company's list size is not a contracted figure
+
+
+def test_renewed_service_left_live_beside_the_current_one_is_listed_apart():
+    from src.cs import attention
+    live = pd.DataFrame({"Service ID": ["1", "2", "3", "4"], "Company ID": ["c1", "c1", "c2", "c2"], "Company": ["A", "A", "B", "B"], "Name": ["a old", "a now", "b one", "b two"],
+                         "Commercial Model": ["", "eMR+ Subscription", "", ""], "acv": [3720.0, 3720.0, 100.0, 100.0],
+                         "Contract Start Date _d": pd.to_datetime(["2025-08-12", "2026-08-12", "2025-01-01", "2025-02-01"])})
+    pairs = attention.renewal_leftovers(live)
+    assert [(o["Service ID"], c["Service ID"]) for o, c in pairs] == [("1", "2")]      # company B has no current service marked: left to the 'Commercial model missing' check

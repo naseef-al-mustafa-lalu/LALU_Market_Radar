@@ -160,7 +160,7 @@ function stateFromUrl() {
 window.addEventListener("popstate", () => { if (!$("app").classList.contains("hidden")) { const open = stateFromUrl(); applyFilters(); renderNetworks(); showTab(currentTab, true); if (open && byOds.get(open)) openDrawer(byOds.get(open)); else closeDrawer(); } });
 
 /* ---------- tabs ---------- */
-const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "dashboards", "cspractices", "csconversion", "tasks", "data", "admin", "settings"]; let currentTab = "dashboards";
+const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "dashboards", "cspractices", "csconversion", "csexpansion", "tasks", "data", "admin", "settings"]; let currentTab = "dashboards";
 const SUBNAV = { networks: "net-kinds", revenue: "rev-sub", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
 window.addEventListener("resize", () => { if (!$("subnav").classList.contains("hidden")) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px"; });
 let lastPage = "dashboards";   // the page to go back to when leaving Admin
@@ -174,7 +174,7 @@ function showTab(which, fromUrl) {
   navActive(which);     // nav.js: highlights the menu item and its group
   const strip = SUBNAV[which] || "page-sub"; $("subnav").classList.remove("hidden");      // the second row is always there (no page jump); pages without sub tabs show their name
   for (const id of Object.values(SUBNAV).concat("page-sub", "cs-sub")) $(id).classList.toggle("hidden", id !== strip);
-  if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices" }[which] || "";
+  if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices", csexpansion: "Expansion" }[which] || "";
   if (strip) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px";
   if (which === "revenue") { renderRevenue(); if (revSub === "pum") renderPum(); }
   if (which === "audiences") loadAudiences();

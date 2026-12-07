@@ -15,14 +15,8 @@ function sizeDrift(p) {
   const pct = (now - base) / base, tb = tierOfSize(base), tn = tierOfSize(now);
   return { base, now, diff: now - base, pct, tb, tn, tierChanged: tb !== tn };
 }
-// Expansion review flag: a customer whose NHS list is 5% or more above the size they signed for (the Lalu Care line item's quantity, else the company's list size).
-// It can only be raised 3 months after the latest closed-won deal; a practice that crosses 5% earlier shows as waiting until then. Resolving it (an expansion deal closing) comes later.
-const EXPAND_PCT = 0.05, EXPAND_WAIT_MONTHS = 3;
-function expansionFlag(p) {
-  const d = sizeDrift(p); if (!d || d.pct < EXPAND_PCT) return null;
-  const t = p.hubspot_contract_terms || {}, signed = t.closed ? new Date(t.closed + "T00:00:00") : null, from = signed ? new Date(signed.getFullYear(), signed.getMonth() + EXPAND_WAIT_MONTHS, signed.getDate()) : null;
-  return { ...d, signed: t.closed || null, from, due: !from || from <= new Date() };
-}
+// Customers 5% or more over the size they signed for are reviewed in Customer Success › Expansion (one definition: the CS sync reads the same list size, signed size, contract start and contracted value).
+const EXPAND_PCT = 0.05;
 /* Tier picker: several tiers can be ticked. The choice lives in the hidden #f-tier as "Tier 1,Tier 3", and the same picker is drawn in the Filters panel and on the map. */
 let tierOpts = [];
 function renderTierMs() {
@@ -40,7 +34,7 @@ function matchPractice(p, f, hits) {
   return (f.st === "all" || f.st === "nongp" || (f.st === "merged" ? !!p.merged_into : f.st === "closed" ? isClosed(p) && !p.merged_into : !p.merged_into && (isClosed(p) ? f.closed : p.status === "Active"))) && netMatch(p, f.net) && (!f.tier || f.tier.split(",").includes(tier(p))) &&
     (!f.sw || p.clinical_software === f.sw) && (!f.hs || (f.hs === "missing" ? !p.hubspot_company_id && p.status === "Active" && p.total_patients > 0 : hsState(p) === f.hs)) &&
     (!f.cqc || (f.cqc === "None" ? !p.cqc_rating : p.cqc_rating === f.cqc)) && (!f.icb || p.icb_name === f.icb) && (!f.country || (p.country || "England") === f.country) && (!f.size || (f.size === "yes") === (p.total_patients > 0)) &&
-    (!f.drift || (f.drift === "expand" ? !!(expansionFlag(p) || {}).due : (d => d && d.tierChanged)(sizeDrift(p)))) && (!f.sig || signalCodes.has(p.ods_code)) && (!f.grp || p.group_size > 1) &&
+    (!f.drift || (d => d && d.tierChanged)(sizeDrift(p))) && (!f.sig || signalCodes.has(p.ods_code)) && (!f.grp || p.group_size > 1) &&
     (!f.q || [p.practice_name, p.ods_code, p.pcn_name, p.manager_name, p.postcode, p.group_name, p.gp_federation, p.town].some(v => (v || "").toLowerCase().includes(f.q)) || !!(hits && hits.has(p.ods_code)));
 }
 function applyFilters() {
@@ -178,13 +172,12 @@ function driftRows(p) {      // what the customer signed for against today's NHS
   return (t.contracted ? "" : kv(`List size signed for <span class='text-slate-400'>(${src})</span>`, `<span class="font-mono">${d.base.toLocaleString()}</span> ${chip(d.tb.replace("Tier ", "T"), TIER_CLS[d.tb] || "")}`)) +
     kv("Change since", `${flag}<span class="font-mono ${d.pct >= EXPAND_PCT ? "text-amber-700 font-semibold" : ""}">${sign}${Math.abs(d.diff).toLocaleString()} (${sign}${pct}%)</span>`);
 }
-function expandRows(p) {      // the expansion review flag as one row; the detail is in the tooltip
-  const e = expansionFlag(p); if (!e) return "";
-  const pct = Math.round(e.pct * 1000) / 10, when = e.from ? fmtDate(e.from.toISOString().slice(0, 10)) : "";
-  const tip = `The list is ${pct}% (+${e.diff.toLocaleString()}) above the ${e.base.toLocaleString()} patients signed for.` + (e.tierChanged ? ` The size tier has moved from ${e.tb} to ${e.tn}.` : "") +
-    (e.due ? (e.signed ? "" : " No signed date is on file, so the 3-month wait could not be checked.") + " Customer Success can review the contract for an expansion." : ` A contract review can be raised from ${when}, 3 months after the contract was signed (${fmtDate(e.signed)}).`);
-  return kv("Expansion review", `<span title="${esc(tip)}">${e.due ? chip("Contract review due", "bg-red-100 text-red-800") : chip("Over 5%, review from " + when, "bg-amber-100 text-amber-800")}</span>`);
+function expandRows(p) {      // the expansion review lives in Customer Success: 5%+ over the signed size gets a link there
+  const d = sizeDrift(p); if (!d || d.pct < EXPAND_PCT) return "";
+  const tip = "Reviewed by Customer Success, which owns the contract review and its timing";
+  return kv("Expansion review", typeof tabAllowed === "function" && tabAllowed("csexpansion") ? `<button type="button" class="cs-exp-link text-lalu-teal-700 font-semibold hover:underline" title="${tip}">Reviewed in Customer Success › Expansion</button>` : `<span title="${tip}">Reviewed in Customer Success › Expansion</span>`);
 }
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest(".cs-exp-link")) { const x = $("dr-close"); if (x) x.click(); showTab("csexpansion"); } });
 function contractSection(p) {
   const c = Number(p.hubspot_contracted_arr), est = Number(p.est_arr), end = p.hubspot_contract_end, days = end ? Math.round((new Date(end) - Date.now()) / 864e5) : null;
   const renew = end ? esc(fmtDate(end)) + " " + (days < 0 ? chip("Past renewal date", "bg-red-100 text-red-800") : days <= 90 ? chip("Renews in " + days + " days", "bg-amber-100 text-amber-800") : "") : "";
