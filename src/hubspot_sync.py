@@ -1037,9 +1037,13 @@ def disqualified_leads(hub, contact_ids, rf_out=None):
             links[str(r["from"]["id"])] = [str(t["toObjectId"]) for t in r.get("to", [])]
     leads = read_objects(hub, "leads", [i for v in links.values() for i in v], LEAD_DQ_PROPS)
     out = {}
+    on_lead = {}   # lead id -> the contacts on it, so a contact's lead-mates (other contacts on the same lead) can be offered as the target contact
+    for cid, lids in links.items():
+        for i in lids:
+            on_lead.setdefault(i, []).append(cid)
     for cid, lids in links.items():
         if rf_out is not None:   # the Re-engagement rules' fields for every contact that has a lead, kept apart so the contact state rows stay as they were
-            rf_out[cid] = reengage_fields([leads[i] for i in lids if i in leads])
+            rf_out[cid] = reengage_fields([leads[i] for i in lids if i in leads]) | {"hs_re_mates": sorted({m for i in lids if i in leads and (leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES or leads[i].get("reengage_returned_date")) for m in on_lead.get(i, []) if m != cid}) or None}
         best = sorted(((leads[i].get("hs_lastmodifieddate") or "", leads[i]) for i in lids if i in leads and leads[i].get("hs_lead_disqualification_reason")), key=lambda x: x[0], reverse=True)
         unq = any(leads[i].get("hs_pipeline_stage") in UNQUALIFIED_LEAD_STAGES for i in lids if i in leads)
         reeng = any(leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES or leads[i].get("reengage_returned_date") for i in lids if i in leads)   # a lead paused in a Re-engage stage, or one that has come back from it (a returned date is set), holds the contact back
@@ -1100,7 +1104,7 @@ def sync_contact_state(rest, hub, now):
         done += int(rest.rpc("apply_contact_state", {"items": ch}) or 0)
     re_rows = 0
     if rf:   # the Re-engagement rules' fields (stage, reason, latest date, returned date, excluded); a contact with no lead is cleared. Skipped when the lead read failed, so the last good values stay.
-        blank = {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": False}
+        blank = {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": False, "hs_re_mates": None}
         items = [{"contact_urn": r["contact_urn"]} | rf.get(str(r["hubspot_contact_id"]), blank) for r in mine if str(r["hubspot_contact_id"]) in props]
         for ch in chunks(items, 1000):
             re_rows += int(rest.rpc("apply_reengage_state", {"items": ch}) or 0)

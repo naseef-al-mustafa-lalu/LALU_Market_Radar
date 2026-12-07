@@ -2590,3 +2590,15 @@ def test_reengage_fields_follow_the_rules_of_7_dec():
     # an old reason on a lead that has since returned does not exclude it
     assert f([L(stage="2248591600", reengage_returned_date="2026-12-04", hs_lead_disqualification_reason="Not a Good Fit")])["hs_re_excl"] is False
     assert f([L(stage="2248591603", hs_lead_disqualification_reason="BAD_TIMING")]) == {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": False}
+
+
+def test_disqualified_leads_offer_the_other_contacts_on_a_lead():
+    from src import hubspot_sync as hsy
+    class Hub:
+        def call(self, method, path, **kw):
+            if path.endswith("/contacts/leads/batch/read"):
+                return {"results": [{"from": {"id": "1"}, "to": [{"toObjectId": 10}]}, {"from": {"id": "2"}, "to": [{"toObjectId": 10}]}, {"from": {"id": "3"}, "to": [{"toObjectId": 11}]}]}
+            return {"results": [{"id": "10", "properties": {"hs_pipeline_stage": "6526947542", "reengage_date": "2026-12-20", "reengage_reason": "Stale Contact"}}, {"id": "11", "properties": {"hs_pipeline_stage": "6526947542"}}]}
+    rf = {}
+    hsy.disqualified_leads(Hub(), ["1", "2", "3"], rf)
+    assert rf["1"]["hs_re_mates"] == ["2"] and rf["2"]["hs_re_mates"] == ["1"] and rf["3"]["hs_re_mates"] is None
