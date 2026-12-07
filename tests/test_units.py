@@ -355,6 +355,8 @@ def test_hubspot_contracted_arr_and_pipeline():
            "new": {"hs_pipeline_stage": svc["s1"]["hs_pipeline_stage"], "actual_annual_contract_value__acv_": "3720", "contract_start_date": "2026-08-12", "current_subscription": "eMR+ Subscription"}}
     t2 = hsy.revenue_fields(["w"], deals, ["old", "new"], two, True, "eMR Plus")
     assert t2["hubspot_contracted_arr"] == 3720.0 and t2["hubspot_contract_start"] == "2026-08-12"      # the renewed Service and its successor carry the same ACV: counted once, from the current subscription
+    both = {"old": dict(two["old"], current_subscription="eMR+ Subscription", hs_pipeline_stage="2551571666"), "new": dict(two["new"], hs_pipeline_stage="2551571664")}
+    assert hsy.revenue_fields(["w"], deals, ["old", "new"], both, True, "eMR Plus")["hubspot_contracted_arr"] == 3720.0      # both carry the current-subscription value: the Renewed one is the old Service
     two["old"]["current_subscription"] = ""; two["new"]["current_subscription"] = ""
     assert hsy.revenue_fields(["w"], deals, ["old", "new"], two, True, "eMR Plus")["hubspot_contracted_arr"] == 7440.0   # no current marker anywhere: all live Services count as before
     g = hsy.revenue_fields(["w"], deals, [], {}, True, "eMR Plus")                  # no Service: fall back to the won deal, flagged
