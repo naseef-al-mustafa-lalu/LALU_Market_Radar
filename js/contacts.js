@@ -144,7 +144,7 @@ const CT_PAUSE_NOTE = () => ctSrvRe.paused ? '<div class="mb-3 rounded-xl border
 // Re-engagement state labels (set by private.re_state on the server): Due, Not due until [date], With owner since [date], Awaiting re-engage date, Needs reason; a Stale Contact or No Decision-making Power lead with no other contact at the practice reads "Needs a new contact".
 const ctReLabel = c => c.re_state === "due" && c.re_target && c.re_target.none ? "Needs a new contact" : c.re_label;
 const ctReCls = c => c.re_state === "due" ? (c.re_returned ? "bg-violet-100 text-violet-800" : "bg-sky-100 text-sky-800") : c.re_state === "needs_reason" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800";
-const ctTarget = c => !c.re_target ? '<span class="text-slate-300">–</span>' : c.re_target.none ? '<span class="text-slate-500">No other contact at the practice</span>' : `<div class="font-medium text-slate-800">${esc(c.re_target.name || "")}</div><div class="text-slate-500">${esc(c.re_target.job_title || "")}</div>`;
+const ctTarget = c => !c.re_target ? '<span class="text-slate-300">–</span>' : c.re_target.none ? '<span class="text-slate-500">No other contact at the practice</span>' : `<div class="font-medium text-slate-800">${esc(c.re_target.name || "")}</div><div class="text-slate-500">${esc(c.re_target.job_title || "")}${c.re_target.self ? " · the contact on the lead" : ""}</div>`;
 const ctDue = c => !!c.hs_reengage_date && String(c.hs_reengage_date).slice(0, 10) <= new Date().toISOString().slice(0, 10);
 const ctChip = ([l, cls], tip = "") => chip(l, cls, tip);
 const ctOptions = (items, cur, all) => `<option value="">${all}</option>` + items.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`).join("");
