@@ -367,3 +367,13 @@ def test_profile_empty_values_read_as_dashes():
     assert "(oct ?" in pages["Portfolio"]["script"] and "P.notice ||" in pages["Account"]["script"] and "cv.nonfee === null" in pages["Finance"]["script"]
     with pytest.raises(AssertionError):
         cs_bind.fix_profile_figures({"Portfolio": {"script": ""}, "Account": {"script": ""}, "Finance": {"script": ""}})
+
+
+def test_notice_date_after_renewal_date_is_a_data_quality_issue():
+    import pandas as pd
+    from src.cs import attention
+    live = pd.DataFrame({"Service ID": ["1", "2", "3"], "Company": ["A", "B", ""], "Name": ["a", "b", "c"],
+                         "Cancellation Notice Date _d": pd.to_datetime(["2027-08-07", "2026-10-01", None]),
+                         "Contract Renewal Date _d": pd.to_datetime(["2026-12-16", "2026-12-16", "2026-12-16"])})
+    rows = attention.notice_after_renewal(live)
+    assert len(rows) == 1 and rows[0][0] == "1" and "7 Aug 2027" in rows[0][2] and "16 Dec 2026" in rows[0][2]   # only the service whose notice date is after its renewal date

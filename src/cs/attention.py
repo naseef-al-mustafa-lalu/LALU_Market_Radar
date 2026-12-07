@@ -52,6 +52,14 @@ def needs_attention(d, s, today, month, prev, settings, cur=None):
     return {k: v for k, v in out.items() if on.get(SETTING_OF[k], True)}
 
 
+def notice_after_renewal(live):
+    """Live services whose cancellation notice date falls after the contract renewal date (a data entry slip in HubSpot; the notice has to come first)."""
+    bad = live[live["Cancellation Notice Date _d"].notna() & live["Contract Renewal Date _d"].notna() & (live["Cancellation Notice Date _d"] > live["Contract Renewal Date _d"])]
+    return [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"],
+             "Notice date %s is after the renewal date %s" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), r["Contract Renewal Date _d"].strftime("%-d %b %Y")), 1, "Service", 2)
+            for _, r in bad.iterrows()]
+
+
 def data_quality(d, s, companies, today, year):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
@@ -64,6 +72,7 @@ def data_quality(d, s, companies, today, year):
     late = s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)]
     out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
                                 for _, r in late.iterrows()]
+    out["Notice date after renewal date"] = notice_after_renewal(live)
     acv = s[s["acv"].notna() & (s["acv"] > 0) & ~nocode(s["GP ODS Code"])]
     dup = acv[acv.duplicated(["GP ODS Code", "acv"], keep=False)]
     out["Duplicate ACV"] = [(g.iloc[0]["Service ID"], g.iloc[0]["Company"], "%d services on %s carry the same ACV (£%s)" % (len(g), k[0], format(k[1], ",.2f")), len(g), "Service", 2)
