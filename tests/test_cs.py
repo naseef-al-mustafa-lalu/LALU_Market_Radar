@@ -198,6 +198,7 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert pub["meta"]["month"] == "2026-10"
     mo = pub["monthly"]["by"]["2026-10"]                                       # the Period dropdown's figures for the latest month agree with the overview
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
+    assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
     assert pub["overview"]["top"] == [t for t in pub["overview"]["top"] if t["code"] != "No code"] and "topOther" in pub["overview"]
     assert pub["overview"]["counts_of"]["monthReports"] == 2                    # Lalu Hub's deal is not a report
@@ -405,6 +406,7 @@ def test_period_dropdown_other_senders_and_month_aware_practices_are_wired():
 def test_monthly_figures_cover_every_month_with_a_comparison_where_there_is_one():
     from src.cs import datasets
     rows = [deal(i, f"2026-{m:02d}-10 09:00", "Completed (ReportSure - Fulfilment Pipeline)", practice=("A10001" if i % 2 else None), company=str(1 + i % 2)) for i, m in enumerate([9, 10, 10, 11], 1)]
+    rows.append(deal(9, "2024-01-10 09:00", "New Form Submission (ReportSure - Commencement Pipeline)", practice="A10001"))   # an old report still open: not a month of the window
     d = deals(rows)
     s = pd.DataFrame()
     assert datasets.top_senders(figures.reports(d), "2026-10", "2026-09")[0]["code"] == "No code"        # reports with no practice code are listed apart

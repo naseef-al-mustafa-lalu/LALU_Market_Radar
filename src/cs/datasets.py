@@ -253,7 +253,8 @@ def monthly(d, s, P, settings):
     the window has no comparison."""
     rep = figures.reports(d)
     today = P["today"]
-    months = sorted({m for m in rep["month"] if m and m <= today[:7]})
+    first = (pd.Timestamp(today[:7] + "-01") - pd.DateOffset(months=12)).strftime("%Y-%m")   # the window is 13 months; reports still open from before it would add months of a handful of rows
+    months = sorted({m for m in rep["month"] if m and first <= m <= today[:7]})
     ty_names = [("Health Assessment" if g == "DWP – Health Assessment" else g) for g in TYPE_ORDER]
     out = {}
     for i, m in enumerate(months):
