@@ -1003,13 +1003,32 @@ def contact_state(props, urn, now, dq=None, lost=None):
             "hs_lost_reason": (lost or {}).get("reason"), "hs_lost_at": (lost or {}).get("at"), "hs_lost_deal": (lost or {}).get("deal"), "hs_lost_kind": (lost or {}).get("kind")}
 
 
-LEAD_DQ_PROPS = ["hs_lead_disqualification_reason", "hs_lead_disqualification_note", "disqualified_lead_reengagement_date", "reengage_returned_date", "hs_lastmodifieddate", "hs_pipeline_stage"]
+LEAD_DQ_PROPS = ["hs_lead_disqualification_reason", "hs_lead_disqualification_note", "disqualified_lead_reengagement_date", "reengage_reason", "reengage_date", "reengage_returned_date", "hs_lastmodifieddate", "hs_pipeline_stage"]
 NO_REASON = "No reason recorded"
 REENGAGE_LEAD_STAGES = {"6464758005", "6526947542", "5777377501"}   # Re-engage: MQL, Prospecting, Strategic Business Development (the lead is paused until its Re-engage Date)
 UNQUALIFIED_LEAD_STAGES = {"2248591603", "unqualified-stage-id"}   # the lead stages HubSpot list 3428 (Campaign Exclusion) treats as disqualified
 
 
-def disqualified_leads(hub, contact_ids):
+EXCLUDED_DQ = {"NOT_A_GOOD_FIT", "Not a Good Fit", "Unsubscribed", "Churned Customer", "Engaged With Another Contact at Practice", "Practice Closed/Merged"}   # a lead disqualified for one of these takes its contact out of re-engagement for good
+
+
+def reengage_fields(leads):
+    """What the Re-engagement rules need from one contact's leads: the stage ('re' = a lead in a Re-engage stage, 'ret' = a lead that has come back to a working stage, else None), the Re-engage Reason and
+    the LATEST Re-engage Date across the contact's Re-engage leads (so no lead is contacted early), the latest returned date, and whether any lead is Excluded (spec 30 Nov / 7 Dec 2026)."""
+    re_leads = [l for l in leads if l.get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES]
+    back = [l for l in leads if l.get("reengage_returned_date") and l.get("hs_pipeline_stage") not in REENGAGE_LEAD_STAGES]
+    excl = any(l.get("hs_lead_disqualification_reason") in EXCLUDED_DQ for l in leads if l.get("hs_pipeline_stage") not in REENGAGE_LEAD_STAGES and not l.get("reengage_returned_date"))
+    returned = max((_date(l.get("reengage_returned_date")) or "" for l in leads), default="") or None
+    if re_leads:
+        top = max(re_leads, key=lambda l: _date(l.get("reengage_date")) or "")
+        return {"hs_re_stage": "re", "hs_re_reason": top.get("reengage_reason") or None, "hs_re_date": _date(top.get("reengage_date")), "hs_re_returned": returned, "hs_re_excl": excl}
+    if back:
+        top = max(back, key=lambda l: _date(l.get("reengage_returned_date")) or "")
+        return {"hs_re_stage": "ret", "hs_re_reason": top.get("reengage_reason") or None, "hs_re_date": _date(top.get("reengage_date")), "hs_re_returned": returned, "hs_re_excl": excl}
+    return {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": excl}
+
+
+def disqualified_leads(hub, contact_ids, rf_out=None):
     """{contact id: {reason, note, at, reengage}} from each contact's most recently changed lead that carries a Disqualification Reason (a Lead property, not a Contact one)."""
     links = {}
     for ch in chunks(sorted(set(contact_ids)), 1000):
@@ -1018,7 +1037,13 @@ def disqualified_leads(hub, contact_ids):
             links[str(r["from"]["id"])] = [str(t["toObjectId"]) for t in r.get("to", [])]
     leads = read_objects(hub, "leads", [i for v in links.values() for i in v], LEAD_DQ_PROPS)
     out = {}
+    on_lead = {}   # lead id -> the contacts on it, so a contact's lead-mates (other contacts on the same lead) can be offered as the target contact
     for cid, lids in links.items():
+        for i in lids:
+            on_lead.setdefault(i, []).append(cid)
+    for cid, lids in links.items():
+        if rf_out is not None:   # the Re-engagement rules' fields for every contact that has a lead, kept apart so the contact state rows stay as they were
+            rf_out[cid] = reengage_fields([leads[i] for i in lids if i in leads]) | {"hs_re_mates": sorted({m for i in lids if i in leads and (leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES or leads[i].get("reengage_returned_date")) for m in on_lead.get(i, []) if m != cid}) or None}
         best = sorted(((leads[i].get("hs_lastmodifieddate") or "", leads[i]) for i in lids if i in leads and leads[i].get("hs_lead_disqualification_reason")), key=lambda x: x[0], reverse=True)
         unq = any(leads[i].get("hs_pipeline_stage") in UNQUALIFIED_LEAD_STAGES for i in lids if i in leads)
         reeng = any(leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES or leads[i].get("reengage_returned_date") for i in lids if i in leads)   # a lead paused in a Re-engage stage, or one that has come back from it (a returned date is set), holds the contact back
@@ -1062,8 +1087,9 @@ def sync_contact_state(rest, hub, now):
     """Copy what HubSpot knows about each of Atlas's HubSpot-linked contacts (lifecycle, sequence, bounce, unsubscribe, owner, NeverBounce) onto the contact, in batches of 100 reads."""
     mine = [r for r in rest.select_all("contacts", "contact_urn,hubspot_contact_id", order="contact_urn", params={"hubspot_contact_id": "not.is.null"}) if r.get("hubspot_contact_id")]
     props = read_objects(hub, "contacts", [r["hubspot_contact_id"] for r in mine], CONTACT_STATE_PROPS)
+    rf = {}
     try:   # disqualified leads for the Re-engagement view; a failure (for example a missing lead scope) must not stop the rest
-        dq = disqualified_leads(hub, [r["hubspot_contact_id"] for r in mine])
+        dq = disqualified_leads(hub, [r["hubspot_contact_id"] for r in mine], rf)
     except Exception as e:  # noqa: BLE001
         dq = {}
         print("Disqualified leads skipped:", e)
@@ -1076,6 +1102,12 @@ def sync_contact_state(rest, hub, now):
     done = 0
     for ch in chunks(rows, 1000):
         done += int(rest.rpc("apply_contact_state", {"items": ch}) or 0)
+    re_rows = 0
+    if rf:   # the Re-engagement rules' fields (stage, reason, latest date, returned date, excluded); a contact with no lead is cleared. Skipped when the lead read failed, so the last good values stay.
+        blank = {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": False, "hs_re_mates": None}
+        items = [{"contact_urn": r["contact_urn"]} | rf.get(str(r["hubspot_contact_id"]), blank) for r in mine if str(r["hubspot_contact_id"]) in props]
+        for ch in chunks(items, 1000):
+            re_rows += int(rest.rpc("apply_reengage_state", {"items": ch}) or 0)
     exits = 0
     try:   # an audience member enrolled in a sequence who has since left it: record when and why on the member
         by_hs = {str(r["hubspot_contact_id"]): row for r, row in zip(mine, rows) if row.get("hs_seq_exit") and row.get("hs_seq_ended_at")}
@@ -1086,7 +1118,7 @@ def sync_contact_state(rest, hub, now):
                 exits += 1
     except Exception as e:  # noqa: BLE001
         print("Sequence exits skipped:", e)
-    return {"contact_states": done, "contact_states_missing": len(mine) - len(rows), "sequence_exits_recorded": exits}
+    return {"contact_states": done, "contact_states_missing": len(mine) - len(rows), "reengage_states": re_rows, "sequence_exits_recorded": exits}
 
 
 FED_LABELS = {"federation", "member practice"}                  # practice -> federation / federation -> practice
