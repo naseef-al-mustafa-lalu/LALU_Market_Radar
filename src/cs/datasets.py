@@ -180,6 +180,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv):
     att_rows = attention_rows(d, s, attn, cur, P, settings)
     # top practices by reports this month
     top = top_practices(d, mrows, rep, month, prev, settings)
+    top_other = top_senders(rep, month, prev)
     # report types (this month: fee / non-fee / not recorded, the month before's total, revenue)
     prev_type = rep[rep["month"] == prev].drop_duplicates("Deal ID")["type_group"].value_counts()
     types = sorted([[g, *a["type_fee"].get(g, [0, 0, 0]), int(prev_type.get(g, 0)), a["type_revenue"].get(g, 0)] for g in TYPE_ORDER if g in a["type_fee"] or g in prev_type],
@@ -231,7 +232,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv):
             "typeSeries": type_series, "vol": vol, "renewMonths": renew_months, "renewSent": renew_sent, "renewals": renewals,
             "fu": [usage.get("Adering to contact", usage.get("Adhering to contract", 0)), sli, sig, usage.get("No longer sending", 0)],
             "fuTotal": sum(v for k, v in usage.items() if k != NV),
-            "counts": count_rows, "attention": att_rows, "flagged": len({(r["code"], r["why"]) for r in att_rows}), "top": top, "types": types, "scores": scores, "sentiment": sentiment,
+            "counts": count_rows, "attention": att_rows, "flagged": len({(r["code"], r["why"]) for r in att_rows}), "top": top, "topOther": top_other, "types": types, "scores": scores, "sentiment": sentiment,
             "engagement": engagement, "pilots": pilots, "outcomes": outcomes, "churnMonths": churn_months, "churnModels": sorted(ch["by_model"].items(), key=lambda x: (x[0] == "Not recorded", -x[1])),
             "churnRecent": churn_recent, "models": models, "churn": sorted(ch["by_reason"].items(), key=lambda x: -x[1]), "gaps": gaps, "dq": dq_rows, "pum": pum_rows,
             "counts_of": {"reports": a["reports"], "services": hl["services"], "renewals": sv["renewals"], "inPilot": pl["in_pilot"], "churnedYear": sv["churned_year"],
@@ -244,6 +245,63 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv):
                           "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
 
 
+def monthly(d, s, P, settings):
+    """Month by month figures for the Period dropdown: every month of the sync window (13 months, the current one to date), each with what the Period tiles, the
+    report-type mix, the top senders and the All practices columns show for it. The 'Today' tiles do not change with the month. A month with no earlier month in
+    the window has no comparison."""
+    rep = figures.reports(d)
+    today = P["today"]
+    months = sorted({m for m in rep["month"] if m and m <= today[:7]})
+    ty_names = [("Health Assessment" if g == "DWP – Health Assessment" else g) for g in TYPE_ORDER]
+    out = {}
+    for i, m in enumerate(months):
+        prev = months[i - 1] if i and months[i - 1] == (pd.Timestamp(m + "-01") - pd.DateOffset(months=1)).strftime("%Y-%m") else None
+        out[m] = _month(d, s, rep, m, prev, today, settings, partial=(m == today[:7]), ty_names=ty_names)
+    return {"months": months, "tyNames": ty_names, "by": out}
+
+
+def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
+    a = figures.activity(d, m, today, settings)
+    ap = figures.activity(d, prev, today, settings) if prev else None
+    sv = figures.services(s, today, m)
+    svp = figures.services(s, today, prev) if prev else None
+    year = int(m[:4])
+    short, pshort = MON[int(m[5:]) - 1], (MON[int(prev[5:]) - 1] if prev else "")
+    name = MONTH_NAME[int(m[5:]) - 1]
+    vs = lambda txt: txt if prev else "No earlier month in the data"   # noqa: E731
+    churn_m = s[s["Date Churned _d"].dt.strftime("%Y-%m") == m]
+    to_date = f" (to {pd.Timestamp(today).day} {short})" if partial else ""
+    reports = {"label": "Reports submitted", "value": n(a["reports"]), "sub": vs(f"{pshort} {n(ap['reports']) if ap else ''} ({sgn_pct(a['reports'], ap['reports']) if ap else ''})"), "badge": "Period"}
+    fee = {"label": "Fee paying", "pair": [f"{a['fee_pct_all']}%", "Fee paying", n(a["fee_yes"]), "Reports"], "value": f"{a['fee_pct_all']}%", "sub": f"{n(a['fee_blank'])} not recorded", "badge": "Period"}
+    tat = {"label": "Avg turnaround", "value": f"{a['turnaround_days']} days", "sub": f"Fee {a['tat_fee']} · non-fee {a['tat_nonfee']}", "badge": "Period"}
+    net = {"label": "Net revenue", "value": gbp(a["net"]), "sub": f"After {gbp(a['credit_notes'])} credit notes", "badge": "Period"}
+    kpis = [reports,
+            {"label": "Practices sending", "value": n(a["practices"]), "sub": vs(f"At least 1 report · {pshort} {n(ap['practices']) if ap else ''}"), "badge": "Period"},
+            fee, tat, net,
+            {"label": "Services churned", "pair": [n(sv["churned_month"]), "Services", n(half_up(churn_m["pls"].fillna(0).sum())), "PuM"], "value": n(sv["churned_month"]),
+             "sub": vs(f"{pshort} {svp['churned_month'] if svp else ''}") + f" · {sv['churned_year']} so far in {year}", "badge": "Period"}]
+    report_kpis = [reports,
+                   {"label": "Gross amount", "value": gbp(a["gross"]), "sub": vs(f"{pshort} {gbp(ap['gross']) if ap else ''} ({sgn_pct(a['gross'], ap['gross']) if ap else ''})"), "badge": "Period"},
+                   {"label": "Net after credit notes", "value": gbp(a["net"]), "sub": f"Credit notes {gbp(a['credit_notes'])}", "badge": "Period"},
+                   fee, tat,
+                   {"label": "Rejected", "value": n(a["rejected"]), "sub": f"{round(100 * a['rejected'] / a['reports'], 1) if a['reports'] else 0}% of submitted", "badge": "Period"},
+                   {"label": "Average report amount", "value": gbp(a["avg_amount"] or 0, 2),
+                    "sub": "Per fee-paying report · " + vs(f"{pshort} {gbp(ap['avg_amount'] or 0, 2) if ap else ''}") + f" · median {gbp(a['median_amount'] or 0)}", "badge": "Period"}]
+    prev_type = rep[rep["month"] == prev].drop_duplicates("Deal ID")["type_group"].value_counts() if prev else pd.Series(dtype=int)
+    types = sorted([[g, *a["type_fee"].get(g, [0, 0, 0]), int(prev_type.get(g, 0)), a["type_revenue"].get(g, 0)] for g in TYPE_ORDER if g in a["type_fee"] or g in prev_type],
+                   key=lambda r: -(r[1] + r[2] + r[3]))
+    byp = rep[(rep["month"] == m) & (rep["practice"] != "")].drop_duplicates(["Deal ID", "practice"])
+    pm = {}
+    for c, g in byp.groupby("practice"):
+        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER})]
+        pm[c] = row
+    return {"meta": {"monthLabel": f"{name} {year}" + to_date, "monthName": name, "prevShort": pshort, "prevName": MONTH_NAME[int(prev[5:]) - 1] if prev else "", "selShort": short, "partial": partial, "prev": prev},
+            "kpis": kpis, "reportKpis": report_kpis, "types": types,
+            "top": top_practices(d, None, rep, m, prev, settings), "topOther": top_senders(rep, m, prev), "pm": pm,
+            "c": {"monthReports": a["reports"], "monthReportsPrev": ap["reports"] if ap else 0, "gross": a["gross"], "grossPrev": ap["gross"] if ap else 0, "credit": a["credit_notes"], "net": a["net"],
+                  "noType": a["type_mix"].get("Not recorded", 0), "practices": a["practices"], "feePct": a["fee_pct_all"], "tat": a["turnaround_days"]}}
+
+
 def pum_companies(s):
     """Companies per PuM product row (each company once per row)."""
     x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
@@ -254,21 +312,32 @@ def pum_companies(s):
 
 
 def top_practices(d, mrows, rep, month, prev, settings, k=6):
-    """The practices that sent the most reports this month (a deal with no practice code is grouped by its company)."""
-    key = lambda r: r["practice"] if r["practice"] else "co:" + str(r["Company ID"])   # noqa: E731
-    rr = rep.copy()
-    rr["k"] = [key(r) for _, r in rr[["practice", "Company ID"]].iterrows()]
+    """The practices that sent the most reports this month: a company is a practice when its deals carry a GP practice code. Reports with no code come from other senders
+    (a company named Patient, PIP assessment providers, insurers), listed apart by top_senders so they do not stand in for practices."""
+    rr = rep[rep["practice"] != ""]
     m = rr[rr["month"] == month]
-    cnt = m.groupby("k")["Deal ID"].nunique().sort_values(ascending=False)
+    cnt = m.groupby("practice")["Deal ID"].nunique().sort_values(ascending=False)
     out = []
     for kk in list(cnt.index[:k]):
-        x = m[m["k"] == kk].drop_duplicates("Deal ID")
-        allr = rr[rr["k"] == kk].drop_duplicates("Deal ID")
-        nm = practice.clean_name(x["Company name"].value_counts().index[0])
-        out.append({"name": nm, "code": kk if not kk.startswith("co:") else "No code", "oct": len(x), "sep": int((allr["month"] == prev).sum()),
-                    "fee": f"{pct(int((x['fee'] == 'Yes').sum()), len(x))}%", "tat": f"{figures.avg_tat(x)} days" if figures.avg_tat(x) is not None else "–",
-                    "open": int((x["bucket"] == "in_progress").sum()), "rev": gbp(x["amount"][x["amount"] >= 0].sum())})
+        x = m[m["practice"] == kk].drop_duplicates("Deal ID")
+        allr = rr[rr["practice"] == kk].drop_duplicates("Deal ID")
+        out.append(_sender_row(x, allr, prev, kk))
     return out
+
+
+def top_senders(rep, month, prev, k=6):
+    """Companies with no GP practice code that sent the most reports this month, grouped by company."""
+    rr = rep[rep["practice"] == ""]
+    m = rr[rr["month"] == month]
+    cnt = m.groupby("Company ID")["Deal ID"].nunique().sort_values(ascending=False)
+    return [_sender_row(m[m["Company ID"] == kk].drop_duplicates("Deal ID"), rr[rr["Company ID"] == kk].drop_duplicates("Deal ID"), prev, "No code") for kk in list(cnt.index[:k])]
+
+
+def _sender_row(x, allr, prev, code):
+    nm = practice.clean_name(x["Company name"].value_counts().index[0])
+    return {"name": nm, "code": code, "oct": len(x), "sep": int((allr["month"] == prev).sum()),
+            "fee": f"{pct(int((x['fee'] == 'Yes').sum()), len(x))}%", "tat": f"{figures.avg_tat(x)} days" if figures.avg_tat(x) is not None else "–",
+            "open": int((x["bucket"] == "in_progress").sum()), "rev": gbp(x["amount"][x["amount"] >= 0].sum())}
 
 
 FL_ORDER = ["Notice date soon", "Notice date passed", "CSM sentiment At-Risk", "Renewal due", "Breaching freemium", "Pilot ending", "Pilot overdue", "Leaving on 31st Jan", "Health status At-Risk", "Volume drop", "Backlog"]   # a practice's own reasons: service ones first
@@ -420,6 +489,7 @@ def build(d, s, companies, today, settings, portals):
     out = {"meta": P}
     out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv)
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
+    out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
     out["conversion"] = conversion_page(d, s, conv, fu, P, settings)
     for row in out["practices"]:

@@ -77,6 +77,10 @@ def checks(d, s, co, out, lab, controls):
     a = figures.activity(d, M["month"], M["today"], {**out.get("_settings", {})}) if out.get("_settings") else None
     if a:
         add("Reports this period (overview = engine)", a["reports"], O["counts_of"]["monthReports"])
+    mo = out.get("monthly", {}).get("by", {}).get(M["month"])
+    if mo is not None:
+        add("Reports in the latest month of the monthly figures = overview", O["counts_of"]["monthReports"], mo["c"]["monthReports"])
+        add("Net revenue in the latest month of the monthly figures = overview", O["counts_of"]["net"], mo["c"]["net"])
     add("Reports by month = sum of report types", sum(O["vol"]), sum(sum(t[1]) for t in O["typeSeries"]))
     pu = O["pum"]
     add("PuM = sum of products (patient list size)", pu["total"]["patient"], sum(pu["patient"].values()))
