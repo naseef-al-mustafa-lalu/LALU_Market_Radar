@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import attention, figures, practice
+from . import attention, expansion, figures, practice
 from .rules import BREACH_SIG, NOTICE_STAGE, NV, PILOT, half_up, pct
 
 TYPE_ORDER = ["SAR", "PIP", "Insurance", "UC & ESA", "DWP – Health Assessment", "Patient Reports", "MoD", "Legal, Court & Police", "Occupational Health", "Other", "Not recorded"]
@@ -66,7 +66,7 @@ def _short_stage(st):
     return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
 
 
-def overview(d, s, companies, P, settings, portals, cur, attn, conv):
+def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()):
     today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
     t = pd.Timestamp(today)
     a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
@@ -206,6 +206,8 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv):
                      "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
     models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
     dq = attention.data_quality(d, s, companies, today, year)
+    if exp_gaps:
+        dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
     SALES_COMPANY = ("Model with no live service", "Freemium inactive")   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
     url = lambda o, rid, issue: (f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}" if o == "Service"   # noqa: E731
                                  else f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}")
@@ -478,7 +480,7 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -487,8 +489,10 @@ def build(d, s, companies, today, settings, portals):
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv)
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
+    exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"])
+    out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
     out["conversion"] = conversion_page(d, s, conv, fu, P, settings)
@@ -497,5 +501,7 @@ def build(d, s, companies, today, settings, portals):
         p = practice.profile(d, s, c, today, P["months"], settings, data_end, cur, name=row["n"])
         p["report"] = practice.report_figures(d, s, p, settings)
         p["flags"] = row.get("fl", [])
+        if c in exp["by"]:
+            p["expansion"] = {k: v for k, v in exp["by"][c].items() if k != "gap"} | {"pctLimit": exp["params"]["pct"], "months": exp["params"]["months"]}
         out["p_" + c] = p
     return out

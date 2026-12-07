@@ -410,3 +410,40 @@ def test_monthly_figures_cover_every_month_with_a_comparison_where_there_is_one(
     assert datasets.top_senders(figures.reports(d), "2026-10", "2026-09")[0]["code"] == "No code"        # reports with no practice code are listed apart
     assert all(t["code"] != "No code" for t in datasets.top_practices(d, None, figures.reports(d), "2026-10", "2026-09", SETTINGS))
     assert s.empty
+
+
+def _svc(model="eMR+ Subscription", stage="In Contract", start="2026-01-15", acv=15574.0):
+    return pd.Series({"Service ID": "s1", "Commercial Model": model, "stage": stage, "acv": acv, "Contract Start Date _d": pd.Timestamp(start), "Contract Renewal Date _d": pd.Timestamp("2027-01-14"),
+                      "Cancellation Notice Date _d": pd.NaT, "CSM Sentiment": "Healthy"})
+
+
+TIERS = [{"tier": 1, "threshold": 25000, "route": "practice"}, {"tier": 2, "threshold": 15000, "route": "practice"}, {"tier": 3, "threshold": 0, "route": "practice"}]
+
+
+def _gp(now=28329, contracted=25957, **kw):
+    return {"ods_code": "A10001", "total_patients": now, "hubspot_customer": True, "hubspot_contracted_arr": 15574.0, "hubspot_contract_terms": {"contracted": contracted}, "hubspot_list_size": None} | kw
+
+
+def test_expansion_review_follows_the_signed_size_the_waiting_months_and_the_tiers():
+    from src.cs import expansion
+    prm = expansion.params(SETTINGS)
+    assert prm == {"pct": 5.0, "months": 3}                                      # the defaults until the settings carry their own
+    r = expansion.build({"A10001": _svc()}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
+    row = r["rows"][0]
+    assert row["pct"] == 9.1 and row["diff"] == 2372 and row["tb"] == "T1" and row["tn"] == "T1" and row["status"] == "due" and row["from"] == "2026-04-15"   # the pasted example: +2,372 (+9.1%)
+    assert row["uplift"] and row["uplift"] > 0 and r["counts"]["due"] == 1 and r["counts"]["over"] == 1
+    young = expansion.build({"A10001": _svc(start="2026-11-01")}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert young["status"] == "waiting" and young["from"] == "2027-02-01"        # raised only 3 months after the contract start
+    assert expansion.build({"A10001": _svc()}, {"A10001": _gp(now=26000)}, TIERS, SETTINGS, "2026-12-07", {})["rows"] == []   # under 5%
+    moved = expansion.build({"A10001": _svc()}, {"A10001": _gp(now=26500, contracted=14000)}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert moved["moved"] and (moved["tb"], moved["tn"]) == ("T3", "T1")
+    custom = dict(SETTINGS, expand={"pct": 10, "months": 6})
+    assert expansion.build({"A10001": _svc()}, {"A10001": _gp()}, TIERS, custom, "2026-12-07", {})["rows"] == []            # 9.1% is under a 10% setting
+
+
+def test_expansion_leaves_out_pilots_freemium_and_customers_without_a_contracted_size():
+    from src.cs import expansion
+    for svc in (_svc(stage="Within 90 day Pilot"), _svc(model="eMR+ Freemium", stage="Freemium utilising"), _svc(stage="Churned")):
+        assert expansion.build({"A10001": svc}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["counts"]["customers"] == 0
+    r = expansion.build({"A10001": _svc()}, {"A10001": _gp(contracted=None, hubspot_list_size=20000)}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
+    assert r["rows"] == [] and r["gaps"][0][1] == "Test One" and r["counts"]["gaps"] == 1                                     # the company's list size is not a contracted figure
