@@ -113,6 +113,7 @@ def classify(companies, contact_ids, contacts, deal_ids, deals):
 SERVICE_OBJECT = "0-162"
 # Service pipeline stages that are a live paying contract: In Contract, In contract, Renewal Period, Renewed, Within 4 weeks of Cancellation Notice Date. Pilots, freemium and churned/ceased stages are not contracted ARR.
 LIVE_SERVICE_STAGES = {"2551571664", "4743369939", "4743369940", "2551571666", "2551571665"}
+RENEWED_SERVICE_STAGE = "2551571666"   # a Service that has been renewed: its successor is the current one (both were seen with the same ACV and the same current-subscription value)
 PIPELINE_SALES, PIPELINE_CONVERSION, PIPELINE_RENEWALS = "default", "2298660077", "3784347852"   # new business | freemium -> ReportSure conversion (Freemium was discontinued) | renewals
 PIPELINE_WON = {PIPELINE_SALES, PIPELINE_CONVERSION}   # closed-won deals in these are contracted revenue
 
@@ -700,6 +701,7 @@ def lifecycle_fields(companies, deal_ids, deals, service_ids, services, line_qty
 def revenue_fields(deal_ids, deals, service_ids, services, customer, model, line_qty=None):
     """Contracted ARR (live Service ACV, else closed-won deal amounts flagged 'deal') and the open deal pipeline for one practice."""
     live = [services[s] for s in service_ids if services.get(s, {}).get("hs_pipeline_stage") in LIVE_SERVICE_STAGES]
+    live = [sv for sv in live if sv.get("hs_pipeline_stage") != RENEWED_SERVICE_STAGE] or live   # the old Service of a renewal ("Renewed") stays live beside its successor, often with the same current-subscription value
     live = [sv for sv in live if sv.get("current_subscription")] or live   # a renewed contract leaves the old Service in a live stage beside the current one, with the same ACV: only the current subscription counts (summing both doubled the ARR of 15 customers)
     acv = sum(_num(sv.get("actual_annual_contract_value__acv_")) or 0 for sv in live)
     starts, ends = [d for d in (_date(sv.get("contract_start_date")) for sv in live) if d], [d for d in (_date(sv.get("contract_end_date")) for sv in live) if d]
