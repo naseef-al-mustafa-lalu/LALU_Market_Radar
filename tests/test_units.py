@@ -2571,3 +2571,22 @@ def test_marketing_optin_covers_every_source_by_default_and_leaves_only_opt_outs
     assert (dry["candidates"], dry["to_subscribe"], dry["already_subscribed"], dry["left_alone_opted_out"]) == (5, 3, 1, 1) and not sent      # a dry run writes nothing
     done = mo.run(Rest(), Hub(), apply=True, report=False)
     assert sorted(sent) == ["a@x.nhs.net", "b@x.nhs.net", "c@x.nhs.net"] and done["subscribed_now"] == 3      # HubSpot-sourced, Oscar and Apollo alike; the opted-out and already subscribed are not written
+
+
+def test_reengage_fields_follow_the_rules_of_7_dec():
+    L = lambda **k: {"hs_pipeline_stage": k.pop("stage", "x")} | k
+    from src import hubspot_sync as hsy
+    f = hsy.reengage_fields
+    # a contact with two Re-engage leads uses the LATER date (no lead is contacted early), and that lead's reason
+    two = f([L(stage="6526947542", reengage_date="2026-12-10", reengage_reason="Bad Timing"), L(stage="6464758005", reengage_date="2027-04-01", reengage_reason="Budget Constraints")])
+    assert two["hs_re_stage"] == "re" and two["hs_re_date"] == "2027-04-01" and two["hs_re_reason"] == "Budget Constraints" and two["hs_re_excl"] is False
+    # a lead that came back to Attempting (Albany House Surgery): returned, with its returned date
+    back = f([L(stage="2248591600", reengage_returned_date="2026-12-04", reengage_date="2026-12-04", reengage_reason="No Response / Ghosted")])
+    assert back["hs_re_stage"] == "ret" and back["hs_re_returned"] == "2026-12-04" and back["hs_re_reason"] == "No Response / Ghosted"
+    # any Excluded lead excludes the contact, even when another lead is in Re-engage
+    ex = f([L(stage="6526947542", reengage_date="2026-12-10", reengage_reason="Bad Timing"), L(stage="2248591603", hs_lead_disqualification_reason="NOT_A_GOOD_FIT")])
+    assert ex["hs_re_excl"] is True and ex["hs_re_stage"] == "re"
+    assert f([L(stage="2248591603", hs_lead_disqualification_reason="Unsubscribed")])["hs_re_excl"] is True
+    # an old reason on a lead that has since returned does not exclude it
+    assert f([L(stage="2248591600", reengage_returned_date="2026-12-04", hs_lead_disqualification_reason="Not a Good Fit")])["hs_re_excl"] is False
+    assert f([L(stage="2248591603", hs_lead_disqualification_reason="BAD_TIMING")]) == {"hs_re_stage": None, "hs_re_reason": None, "hs_re_date": None, "hs_re_returned": None, "hs_re_excl": False}

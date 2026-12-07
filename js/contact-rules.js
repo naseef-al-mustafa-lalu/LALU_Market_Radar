@@ -77,4 +77,6 @@ const ctDqIn = c => !!c.hs_dq_reason && ctDqOn(c.hs_dq_reason);
 const ctReReasons = c => [c.hs_dq_reason, c.hs_lost_reason].filter(Boolean);   // every reason that puts the contact in Re-engagement
 const ctDqLabel = v => CT_DQ[v] || v;
 const ctDqOn = v => ctRules.dq && ctRules.dq[v] !== undefined ? !!ctRules.dq[v] : !CT_DQ_OFF.has(v);
-const ctRuleLabel = id => (CT_RULES.find(r => r[0] === id) || [id, id])[1];
+// Held-back reasons the Re-engagement rules add on the server (not switchable in Settings): the state of the lead or deal, not a suppression rule.
+const CT_RE_RULES = { re_not_due: "Not due yet: the Re-engage Date has not been reached", re_awaiting: "Awaiting its Re-engage Date: HubSpot sets it at switch-over", re_needs_reason: "Needs a reason: the Re-engage Reason is missing, or not mapped yet", re_returned: "Returned to its owner: kept out of audiences and exports until the owner-task question is answered", paused: "Re-engagement campaigns are paused until go-live" };
+const ctRuleLabel = id => CT_RE_RULES[id] || (CT_RULES.find(r => r[0] === id) || [id, id])[1];
