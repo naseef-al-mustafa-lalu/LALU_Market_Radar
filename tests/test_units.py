@@ -351,6 +351,12 @@ def test_hubspot_contracted_arr_and_pipeline():
                  "hubspot_pipeline": None, "hubspot_conversion_pipeline": 500.0, "hubspot_renewal_pipeline": 700.0, "hubspot_contract_terms": None}
     nz = hsy.revenue_fields(["w"], deals, ["s1"], {"s1": {"hs_pipeline_stage": svc["s1"]["hs_pipeline_stage"], "contract_start_date": "2025-03-01"}}, True, "eMR Plus")
     assert nz["hubspot_contracted_src"] == "deal" and nz["hubspot_contract_start"] == "2025-03-01"   # a live Service's start is kept when the value comes from the won deal (one date for both parts of Atlas)
+    two = {"old": {"hs_pipeline_stage": svc["s1"]["hs_pipeline_stage"], "actual_annual_contract_value__acv_": "3720", "contract_start_date": "2025-08-12", "current_subscription": ""},
+           "new": {"hs_pipeline_stage": svc["s1"]["hs_pipeline_stage"], "actual_annual_contract_value__acv_": "3720", "contract_start_date": "2026-08-12", "current_subscription": "eMR+ Subscription"}}
+    t2 = hsy.revenue_fields(["w"], deals, ["old", "new"], two, True, "eMR Plus")
+    assert t2["hubspot_contracted_arr"] == 3720.0 and t2["hubspot_contract_start"] == "2026-08-12"      # the renewed Service and its successor carry the same ACV: counted once, from the current subscription
+    two["old"]["current_subscription"] = ""; two["new"]["current_subscription"] = ""
+    assert hsy.revenue_fields(["w"], deals, ["old", "new"], two, True, "eMR Plus")["hubspot_contracted_arr"] == 7440.0   # no current marker anywhere: all live Services count as before
     g = hsy.revenue_fields(["w"], deals, [], {}, True, "eMR Plus")                  # no Service: fall back to the won deal, flagged
     assert g["hubspot_contracted_arr"] == 900.0 and g["hubspot_contracted_src"] == "deal"
     deals["w"].update(size_discount="0.05", speed_discount="0.05", term_length_discount="0.025", referral_discount="0.02", total_discount="0.145", term_length_years="2",

@@ -700,6 +700,7 @@ def lifecycle_fields(companies, deal_ids, deals, service_ids, services, line_qty
 def revenue_fields(deal_ids, deals, service_ids, services, customer, model, line_qty=None):
     """Contracted ARR (live Service ACV, else closed-won deal amounts flagged 'deal') and the open deal pipeline for one practice."""
     live = [services[s] for s in service_ids if services.get(s, {}).get("hs_pipeline_stage") in LIVE_SERVICE_STAGES]
+    live = [sv for sv in live if sv.get("current_subscription")] or live   # a renewed contract leaves the old Service in a live stage beside the current one, with the same ACV: only the current subscription counts (summing both doubled the ARR of 15 customers)
     acv = sum(_num(sv.get("actual_annual_contract_value__acv_")) or 0 for sv in live)
     starts, ends = [d for d in (_date(sv.get("contract_start_date")) for sv in live) if d], [d for d in (_date(sv.get("contract_end_date")) for sv in live) if d]
     won = sum(_num(deals[d].get("amount")) or 0 for d in deal_ids if d in deals and deals[d].get("hs_is_closed_won") == "true" and deals[d].get("pipeline") in PIPELINE_WON)
