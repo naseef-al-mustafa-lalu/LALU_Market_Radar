@@ -189,6 +189,8 @@ assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile n
 _pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
+pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart
+pages['Practices']['script'] = cs_bind.month_aware_practices(pages['Practices']['script'])   # All practices follows the chosen month
 pages['Main']['tpl'] = cs_bind.wire_attention_filters(cs_bind.label_report_type_columns(pages['Main']['tpl']))   # the attention pills filter the list; the type-mix header names the period
 pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Overview's monthly chart takes any number of months (Nov wrapped under Jan, Dec would too)
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():

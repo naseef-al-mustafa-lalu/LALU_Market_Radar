@@ -196,6 +196,10 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     pub = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
     assert {"meta", "overview", "practices", "conversion", "p_A10001", "p_A10002", "_dc", "settings"} <= set(pub)
     assert pub["meta"]["month"] == "2026-10"
+    mo = pub["monthly"]["by"]["2026-10"]                                       # the Period dropdown's figures for the latest month agree with the overview
+    assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
+    assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
+    assert pub["overview"]["top"] == [t for t in pub["overview"]["top"] if t["code"] != "No code"] and "topOther" in pub["overview"]
     assert pub["overview"]["counts_of"]["monthReports"] == 2                    # Lalu Hub's deal is not a report
     assert pub["overview"]["counts_of"]["net"] == 50 - 20                       # credit note offsets revenue
     assert pub["p_A10001"]["name"] == "Test One" and pub["p_A10002"]["name"] == "Test Two"
@@ -377,3 +381,32 @@ def test_notice_date_after_renewal_date_is_a_data_quality_issue():
                          "Contract Renewal Date _d": pd.to_datetime(["2026-12-16", "2026-12-16", "2026-12-16"])})
     rows = attention.notice_after_renewal(live)
     assert len(rows) == 1 and rows[0][0] == "1" and "7 Aug 2027" in rows[0][2] and "16 Dec 2026" in rows[0][2]   # only the service whose notice date is after its renewal date
+
+
+def test_period_dropdown_other_senders_and_month_aware_practices_are_wired():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    sel = '<select id="ov-period" style="height: 36px"><option>{{tx.period}}</option></select>'
+    out = cs_bind.bind_period_select("<label>" + sel + "</label>")
+    assert "{{periodOpts}}" in out and "{{onPeriod}}" in out and 'value="{{selectedPeriod}}"' in out and "{{tx.period}}" not in out
+    with pytest.raises(AssertionError):
+        cs_bind.bind_period_select("<div></div>")
+    card = '<section aria-label="Practices by volume"><table><tfoot><tr></tr></tfoot></table></div></section>'
+    tpl = '<template data-sc="if" value="{{tReports}}">' + card.replace("</table></div>", "</table>\n</div>") + "</template>"
+    out = cs_bind.add_other_senders(tpl)
+    assert out.index("Practices by volume") < out.index('aria-label="Other senders"') < out.rindex("</template>") and "{{topOther}}" in out
+    head = "renderVals() {\n  const self = this;\n  const st = this.state;"
+    script = cs_bind.month_aware_practices("x\n" + head + "\n  y; chgL: chg === null ? 1 : 2")
+    assert "window.CS.month" in script and "var PRACTICES" in script and "chgL: NOPREV ?" in script
+    with pytest.raises(AssertionError):
+        cs_bind.month_aware_practices("nothing")
+
+
+def test_monthly_figures_cover_every_month_with_a_comparison_where_there_is_one():
+    from src.cs import datasets
+    rows = [deal(i, f"2026-{m:02d}-10 09:00", "Completed (ReportSure - Fulfilment Pipeline)", practice=("A10001" if i % 2 else None), company=str(1 + i % 2)) for i, m in enumerate([9, 10, 10, 11], 1)]
+    d = deals(rows)
+    s = pd.DataFrame()
+    assert datasets.top_senders(figures.reports(d), "2026-10", "2026-09")[0]["code"] == "No code"        # reports with no practice code are listed apart
+    assert all(t["code"] != "No code" for t in datasets.top_practices(d, None, figures.reports(d), "2026-10", "2026-09", SETTINGS))
+    assert s.empty

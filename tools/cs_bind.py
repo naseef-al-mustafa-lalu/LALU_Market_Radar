@@ -184,3 +184,70 @@ def fix_profile_figures(pages):
                 raise AssertionError("profile script text not found once in " + page + ": " + old[:50])
             s = s.replace(old, new)
         pages[page]["script"] = s
+
+
+_PERIOD_SELECT = re.compile(r'(<select id="ov-period") (style="[^"]*")><option>\{\{tx\.period\}\}</option></select>')
+
+
+def bind_period_select(tpl):
+    """The Overview's Period dropdown held one option, the latest month. It lists every month of the sync window (periodOpts) and switches the page to the month chosen."""
+    new = lambda m: m.group(1) + ' value="{{selectedPeriod}}" onChange="{{onPeriod}}" ' + m.group(2) + '><template data-sc="for" list="{{periodOpts}}" as="o" hint-placeholder-count="13"><option value="{{o.v}}">{{o.l}}</option></template></select>'   # noqa: E731
+    out, n = _PERIOD_SELECT.subn(new, tpl, count=1)
+    if n != 1:
+        raise AssertionError("the Overview's Period dropdown was not found")
+    return out
+
+
+_TOP_END = re.compile(r'(<tfoot>.*?</tfoot>\s*</table>\s*</div>\s*</section>)(\s*</template>)', re.S)
+_OTHER = """
+<template data-sc="if" value="{{hasTopOther}}"><section aria-label="Other senders" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Other senders</h2>
+<p style="margin: 0; font-size: 13px; color: #5B6678">{{tx.otherNote}}</p>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 760px">
+<thead><tr style="text-align: left; color: #5B6678; font-size: 12px"><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF">Sender</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">{{tx.curShort}}</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">{{tx.prevLabel}}</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">Fee paying</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">Avg turnaround</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">In progress</th><th scope="col" style="padding: 8px 12px; border-bottom: 1px solid #E3E8EF; text-align: right">Amount</th></tr></thead>
+<tbody><template data-sc="for" list="{{topOther}}" as="t" hint-placeholder-count="6"><tr>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{t.name}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{t.oct}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{t.sep}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{t.fee}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{t.tat}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{t.open}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{t.rev}}</td>
+</tr></template></tbody></table></div>
+</section></template>"""
+
+
+def add_other_senders(tpl):
+    """Practices by volume lists practices only; reports with no GP practice code (a company named Patient, PIP providers, insurers) get their own card under it."""
+    at = tpl.index('aria-label="Practices by volume"')
+    m = _TOP_END.search(tpl, at)
+    if not m:
+        raise AssertionError("the Practices by volume card was not found")
+    return tpl[:m.end(1)] + _OTHER + tpl[m.start(2):]
+
+
+_PRACTICES_HEAD = "renderVals() {\n  const self = this;\n  const st = this.state;"
+_PRACTICES_MONTH = """
+  // The month chosen in the Overview's Period dropdown (window.CS.month): its reports, fee share, turnaround, amount and report types replace the latest month's.
+  var MOm = (window.CS && window.CS.monthly) || {}, SELm = window.CS && window.CS.month && (MOm.by || {})[window.CS.month] || null;
+  if (SELm && window.CS.month === (window.CS.meta || {}).month) SELm = null;
+  var NOPREV = !!SELm && !SELm.meta.prev;
+  var CSM = SELm ? Object.assign({}, window.CS.meta, SELm.meta, { monthShort: ((window.CS.meta || {}).monthShort || []).slice(0, -1).concat([SELm.meta.selShort]) }) : (window.CS && window.CS.meta) || {};
+  var PRACTICES = (window.CS && window.CS.practices) || [];
+  if (SELm) {
+    var PMP = SELm.meta.prev && MOm.by[SELm.meta.prev] ? MOm.by[SELm.meta.prev].pm : {};
+    PRACTICES = PRACTICES.map(function (r) {
+      var x = SELm.pm[r.c], y = PMP[r.c], n = Object.assign({}, r, { o: x ? x[0] : 0, s: y ? y[0] : 0, a: x ? x[3] : 0 });
+      delete n.f; delete n.t; delete n.ty;
+      if (x) { n.f = x[1]; if (x[2] !== null && x[2] !== undefined) n.t = x[2]; n.ty = x[4].map(function (i) { return MOm.tyNames[i]; }).sort(); }
+      return n;
+    });
+  }"""
+
+
+def month_aware_practices(script):
+    """All practices follows the Overview's Period dropdown: its monthly columns come from the monthly figures of the month chosen."""
+    if script.count(_PRACTICES_HEAD) != 1 or script.count("chgL: chg === null ?") != 1:
+        raise AssertionError("the All practices script was not found as expected")
+    script = script.replace(_PRACTICES_HEAD, _PRACTICES_HEAD + _PRACTICES_MONTH, 1)
+    return script.replace("chgL: chg === null ?", "chgL: NOPREV ? '\u2013' : chg === null ?", 1)
