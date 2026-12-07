@@ -320,3 +320,14 @@ def test_old_process_archived_is_a_closed_stage():
     from src.cs.rules import bucket
     assert bucket("Old Process - Archived (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "out"
     assert bucket("New Form Submission (ReportSure - Commencement Pipeline)", "ReportSure - Commencement Pipeline") == "in_progress"
+
+
+def test_month_chart_takes_any_number_of_months():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    grid = "display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px"
+    tpl = "<p>other: " + grid + "</p><h2>Reports submitted by month, all practices</h2><div style=\"" + grid + "\"></div><div style=\"" + grid + "\"></div>"
+    out = cs_bind.fit_month_chart(tpl)
+    assert out.count("repeat(10") == 1 and out.count("grid-auto-flow: column") == 2   # the two chart grids change, an earlier grid does not
+    with pytest.raises(AssertionError):
+        cs_bind.fit_month_chart("<h2>Reports submitted by month</h2>" + grid)
