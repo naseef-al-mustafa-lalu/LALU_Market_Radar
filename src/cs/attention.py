@@ -60,6 +60,19 @@ def notice_after_renewal(live):
             for _, r in bad.iterrows()]
 
 
+def renewal_leftovers(live):
+    """Live services with no Commercial Model that sit beside a current service (one with a Commercial Model) of the same company: the old Service a renewal left in a live
+    stage when it created a new one. A renewal should extend the existing Service. -> [(old Service row, the current Service row)]"""
+    out = []
+    for _, g in live[~live["Company ID"].isin(["", NV])].groupby("Company ID"):
+        cur = g[~g["Commercial Model"].isin(["", NV])]
+        old = g[g["Commercial Model"].isin(["", NV])]
+        if len(cur) and len(old):
+            c = cur.sort_values("Contract Start Date _d").iloc[-1]
+            out += [(r, c) for _, r in old.iterrows()]
+    return out
+
+
 def data_quality(d, s, companies, today, year):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
@@ -67,8 +80,13 @@ def data_quality(d, s, companies, today, year):
     live = s[s["live"]]
     out = {}
     out["No company linked"] = [(r["Service ID"], r["Name"], "Service has no associated company, so no ODS code to link its reports", 1, "Service", 2) for _, r in s[nocode(s["Company ID"])].iterrows()]
+    left = renewal_leftovers(live)
+    leftover_ids = {r["Service ID"] for r, _ in left}
     out["Commercial model missing"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "No Commercial Model on a live service", 1, "Service", 3)
-                                       for _, r in live[nocode(live["Commercial Model"])].iterrows()]
+                                       for _, r in live[nocode(live["Commercial Model"])].iterrows() if r["Service ID"] not in leftover_ids]
+    out["Renewed service still live"] = [(o["Service ID"], o["Company"] if o["Company"] not in ("", NV) else o["Name"],
+                                          "Still in a live stage beside the current service (%s)%s: a renewal should extend the existing Service" % (c["Name"], ", both at £%s ACV" % format(o["acv"], ",.2f") if pd.notna(o["acv"]) and o["acv"] == c["acv"] else ""), 1, "Service", 1)
+                                         for o, c in left]
     late = s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)]
     out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
                                 for _, r in late.iterrows()]

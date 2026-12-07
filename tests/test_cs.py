@@ -449,3 +449,12 @@ def test_expansion_leaves_out_pilots_freemium_and_customers_without_a_contracted
         assert expansion.build({"A10001": svc}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["counts"]["customers"] == 0
     r = expansion.build({"A10001": _svc()}, {"A10001": _gp(contracted=None, hubspot_list_size=20000)}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
     assert r["rows"] == [] and r["gaps"][0][1] == "Test One" and r["counts"]["gaps"] == 1                                     # the company's list size is not a contracted figure
+
+
+def test_renewed_service_left_live_beside_the_current_one_is_listed_apart():
+    from src.cs import attention
+    live = pd.DataFrame({"Service ID": ["1", "2", "3", "4"], "Company ID": ["c1", "c1", "c2", "c2"], "Company": ["A", "A", "B", "B"], "Name": ["a old", "a now", "b one", "b two"],
+                         "Commercial Model": ["", "eMR+ Subscription", "", ""], "acv": [3720.0, 3720.0, 100.0, 100.0],
+                         "Contract Start Date _d": pd.to_datetime(["2025-08-12", "2026-08-12", "2025-01-01", "2025-02-01"])})
+    pairs = attention.renewal_leftovers(live)
+    assert [(o["Service ID"], c["Service ID"]) for o, c in pairs] == [("1", "2")]      # company B has no current service marked: left to the 'Commercial model missing' check
