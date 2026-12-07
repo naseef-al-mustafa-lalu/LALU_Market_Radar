@@ -706,7 +706,8 @@ def revenue_fields(deal_ids, deals, service_ids, services, customer, model, line
     arr, src = (acv, "service") if acv > 0 else (won, "deal") if customer and model != "Freemium" and won > 0 else (None, None)
     open_ = [deals[d] for d in deal_ids if d in deals and deals[d].get("hs_is_closed") != "true"]
     return {"hubspot_contracted_arr": arr, "hubspot_contracted_src": src,
-            "hubspot_contract_start": min(starts) if starts and src == "service" else None, "hubspot_contract_end": min(ends) if ends and src == "service" else None,
+            "hubspot_contract_start": min(starts) if starts else None,   # a live Service's start, whether the value comes from the Service or the deal: Customer Success' Expansion review counts its waiting months from this date
+             "hubspot_contract_end": min(ends) if ends and src == "service" else None,
             "hubspot_pipeline": sum(_num(d.get("amount")) or 0 for d in open_ if d.get("pipeline") == PIPELINE_SALES) or None,
             "hubspot_conversion_pipeline": sum(_num(d.get("amount")) or 0 for d in open_ if d.get("pipeline") == PIPELINE_CONVERSION) or None,
             "hubspot_renewal_pipeline": sum(_num(d.get("amount")) or 0 for d in open_ if d.get("pipeline") == PIPELINE_RENEWALS) or None,

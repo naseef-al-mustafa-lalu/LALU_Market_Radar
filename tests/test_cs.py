@@ -432,6 +432,8 @@ def test_expansion_review_follows_the_signed_size_the_waiting_months_and_the_tie
     row = r["rows"][0]
     assert row["pct"] == 9.1 and row["diff"] == 2372 and row["tb"] == "T1" and row["tn"] == "T1" and row["status"] == "due" and row["from"] == "2026-04-15"   # the pasted example: +2,372 (+9.1%)
     assert row["uplift"] and row["uplift"] > 0 and r["counts"]["due"] == 1 and r["counts"]["over"] == 1
+    atlas_date = expansion.build({"A10001": _svc(start="2026-01-15")}, {"A10001": _gp(hubspot_contract_start="2026-11-01")}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
+    assert atlas_date["status"] == "waiting" and atlas_date["from"] == "2027-02-01"        # Atlas's contract start wins over the service's own date
     young = expansion.build({"A10001": _svc(start="2026-11-01")}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {})["rows"][0]
     assert young["status"] == "waiting" and young["from"] == "2027-02-01"        # raised only 3 months after the contract start
     assert expansion.build({"A10001": _svc()}, {"A10001": _gp(now=26000)}, TIERS, SETTINGS, "2026-12-07", {})["rows"] == []   # under 5%

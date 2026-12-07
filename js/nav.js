@@ -2,8 +2,8 @@
    What a person sees comes from my_access() (Supabase): the businesses and teams they belong to, as member, lead or admin.
    showTab() (data-load.js) calls navActive(); the tab buttons keep their ids (tab-practices ...), so the rest of the app is unchanged. */
 const NAV_GROUPS = { market: ["practices", "networks", "revenue"], dashboards: ["dashboards"] };
-const TEAM_TABS = { commercial: ["dashboards", "practices", "networks", "revenue", "signals", "audiences", "contacts"], cs: ["dashboards", "cspractices", "csconversion", "tasks"] };
-const BIZ_ONLY = { cspractices: "care", csconversion: "care" };   // pages that belong to one business (Lalu Care's CS dashboard)
+const TEAM_TABS = { commercial: ["dashboards", "practices", "networks", "revenue", "signals", "audiences", "contacts"], cs: ["dashboards", "cspractices", "csconversion", "csexpansion", "tasks"] };
+const BIZ_ONLY = { cspractices: "care", csconversion: "care", csexpansion: "care" };   // pages that belong to one business (Lalu Care's CS dashboard)
 const TEAM_COLOR = { commercial: "#30b0c0", cs: "#7F77DD" };
 const LOGO_MARK = '<g transform="translate(-125,462) scale(0.388) translate(-364.4,-40.3)"><path d="M409.9,317.1V119.8h-45.5v210.8c0,17.4,14.1,31.4,31.4,31.4h173.2v-44.8h-159.1Z"/><path d="M595.9,85.2v197.3h45.5V71.7c0-17.4-14.1-31.4-31.4-31.4h-173.2v44.8h159.1Z"/></g>';
 const LOGO_LALU = '<path d="M250.9,554.9h-77.8l-15.4,28.9h-22.5l65.7-119.5h22.9l65.5,119.5h-22.7l-15.6-28.9h0ZM241.7,537.5l-29.6-55.3-29.6,55.3h59.3,0Z"/><path d="M38.1,565.6v-101.4h-20.6v103.8c0,8.7,7,15.7,15.7,15.7h94.3v-18.1H38.1Z"/><path d="M329.8,565.6v-101.4h-20.6v103.8c0,8.7,7,15.7,15.7,15.7h94.3v-18.1h-89.4Z"/><path d="M563.3,464.2v63.2c0,35.3-23,59.9-66,59.9s-65.8-24.6-65.8-59.9v-63.2h20.8v61.8c0,26.8,16.1,43,45.1,43s45.2-16.2,45.2-43v-61.8h20.8,0Z"/>';

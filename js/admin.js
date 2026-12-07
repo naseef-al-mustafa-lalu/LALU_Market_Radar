@@ -20,7 +20,7 @@ function adminSideRender() {
   const commercial = WS.biz === "care" && WS.team === "commercial";   // Data's sub-pages belong to Lalu Care · Commercial
   const items = ADMIN_ITEMS.filter((i) => (ACCESS.admin || !i.admin) && (!i.commercial || commercial)); let g = "";
   const cur = currentTab === "data" ? dataPage() : adminSec;
-  const back = { dashboards: "Dashboards", cspractices: "All practices", csconversion: "Conversion", tasks: "Tasks", practices: "Practices", networks: "Networks", revenue: "Revenue", signals: "Signals", audiences: "Signals", contacts: "Contacts" }[lastPage] || "Dashboards";
+  const back = { dashboards: "Dashboards", cspractices: "All practices", csconversion: "Conversion", csexpansion: "Expansion", tasks: "Tasks", practices: "Practices", networks: "Networks", revenue: "Revenue", signals: "Signals", audiences: "Signals", contacts: "Contacts" }[lastPage] || "Dashboards";
   let html = '<button type="button" class="adm-back" data-exit>' + ICON('<path d="M15 6l-6 6 6 6"/>') + "Back to " + aesc(back) + "</button>";
   for (const i of items) {
     if (i.g !== g) { g = i.g; html += '<p class="sh">' + g + "</p>"; }

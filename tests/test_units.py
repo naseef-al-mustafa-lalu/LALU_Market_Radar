@@ -349,6 +349,8 @@ def test_hubspot_contracted_arr_and_pipeline():
     f = hsy.revenue_fields(["w", "o", "r"], deals, ["s1", "s2", "s3"], svc, True, "eMR Plus")
     assert f == {"hubspot_contracted_arr": 4000.0, "hubspot_contracted_src": "service", "hubspot_contract_start": "2025-02-01", "hubspot_contract_end": "2027-02-01",
                  "hubspot_pipeline": None, "hubspot_conversion_pipeline": 500.0, "hubspot_renewal_pipeline": 700.0, "hubspot_contract_terms": None}
+    nz = hsy.revenue_fields(["w"], deals, ["s1"], {"s1": {"hs_pipeline_stage": svc["s1"]["hs_pipeline_stage"], "contract_start_date": "2025-03-01"}}, True, "eMR Plus")
+    assert nz["hubspot_contracted_src"] == "deal" and nz["hubspot_contract_start"] == "2025-03-01"   # a live Service's start is kept when the value comes from the won deal (one date for both parts of Atlas)
     g = hsy.revenue_fields(["w"], deals, [], {}, True, "eMR Plus")                  # no Service: fall back to the won deal, flagged
     assert g["hubspot_contracted_arr"] == 900.0 and g["hubspot_contracted_src"] == "deal"
     deals["w"].update(size_discount="0.05", speed_discount="0.05", term_length_discount="0.025", referral_discount="0.02", total_discount="0.145", term_length_years="2",

@@ -51,7 +51,7 @@ def review(svc, gp, tiers, today, prm):
     now = int(gp["total_patients"]) if gp.get("total_patients") else None
     base, src = signed_size(gp.get("hubspot_contract_terms"), gp.get("hubspot_list_size"))
     arr = float(gp["hubspot_contracted_arr"]) if gp.get("hubspot_contracted_arr") else (float(svc["acv"]) if pd.notna(svc.get("acv")) and svc["acv"] > 0 else None)
-    start = svc["Contract Start Date _d"] if pd.notna(svc["Contract Start Date _d"]) else None
+    start = pd.Timestamp(gp["hubspot_contract_start"]) if gp.get("hubspot_contract_start") else (svc["Contract Start Date _d"] if pd.notna(svc["Contract Start Date _d"]) else None)   # Atlas's date first: one date for both parts of Atlas
     out = {"base": base, "baseSrc": src, "gap": src != "contract" and src != "line item", "now": now, "arr": arr, "start": start.strftime("%Y-%m-%d") if start is not None else None,
            "tierBase": tier_of(base, tiers), "tierNow": tier_of(now, tiers), "status": "unknown", "pct": None, "diff": None, "from": None, "uplift": None}
     if not base or not now or out["gap"]:
