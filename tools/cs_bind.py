@@ -101,3 +101,19 @@ def check_no_figures(pages, figures):
                 if f in pg[part]:
                     left.append(f"{name}.{part}: {f}")
     assert not left, "design figures left in the pages: " + "; ".join(left[:20])
+
+
+def fit_month_chart(tpl, title="Reports submitted by month"):
+    """The design lays the monthly bars and their labels out in exactly 10 grid columns, so the 11th month (November) wrapped under January and every later month would too.
+    Both grids (bars, then labels) flow into as many equal columns as there are months."""
+    at = tpl.index(title)
+    fixed = "grid-template-columns: repeat(10, minmax(0, 1fr))"
+    new = "grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr)"
+    out, n = tpl[:at], 0
+    rest = tpl[at:]
+    while n < 2 and fixed in rest:
+        rest = rest.replace(fixed, new, 1)
+        n += 1
+    if n != 2:
+        raise AssertionError("the monthly chart's two 10-column grids were not found")
+    return out + rest

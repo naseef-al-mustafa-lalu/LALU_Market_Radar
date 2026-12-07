@@ -187,6 +187,7 @@ _pt['script'] = _tile.sub(lambda m: "var tile = function (label, value, sub, bad
 _fee = re.compile(r"tile\('Fee-paying share', feeO \+ '%', ('Minimum '[^;]*?), 'Period', '#8A3B00'\)")
 assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile not found'
 _pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
+pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Overview's monthly chart takes any number of months (Nov wrapped under Jan, Dec would too)
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)
