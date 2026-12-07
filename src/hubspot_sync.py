@@ -1003,7 +1003,7 @@ def contact_state(props, urn, now, dq=None, lost=None):
             "hs_lost_reason": (lost or {}).get("reason"), "hs_lost_at": (lost or {}).get("at"), "hs_lost_deal": (lost or {}).get("deal"), "hs_lost_kind": (lost or {}).get("kind")}
 
 
-LEAD_DQ_PROPS = ["hs_lead_disqualification_reason", "hs_lead_disqualification_note", "disqualified_lead_reengagement_date", "hs_lastmodifieddate", "hs_pipeline_stage"]
+LEAD_DQ_PROPS = ["hs_lead_disqualification_reason", "hs_lead_disqualification_note", "disqualified_lead_reengagement_date", "reengage_returned_date", "hs_lastmodifieddate", "hs_pipeline_stage"]
 NO_REASON = "No reason recorded"
 REENGAGE_LEAD_STAGES = {"6464758005", "6526947542", "5777377501"}   # Re-engage: MQL, Prospecting, Strategic Business Development (the lead is paused until its Re-engage Date)
 UNQUALIFIED_LEAD_STAGES = {"2248591603", "unqualified-stage-id"}   # the lead stages HubSpot list 3428 (Campaign Exclusion) treats as disqualified
@@ -1021,7 +1021,7 @@ def disqualified_leads(hub, contact_ids):
     for cid, lids in links.items():
         best = sorted(((leads[i].get("hs_lastmodifieddate") or "", leads[i]) for i in lids if i in leads and leads[i].get("hs_lead_disqualification_reason")), key=lambda x: x[0], reverse=True)
         unq = any(leads[i].get("hs_pipeline_stage") in UNQUALIFIED_LEAD_STAGES for i in lids if i in leads)
-        reeng = any(leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES for i in lids if i in leads)   # a lead paused in a Re-engage stage holds the contact back
+        reeng = any(leads[i].get("hs_pipeline_stage") in REENGAGE_LEAD_STAGES or leads[i].get("reengage_returned_date") for i in lids if i in leads)   # a lead paused in a Re-engage stage, or one that has come back from it (a returned date is set), holds the contact back
         if best:
             at, lead = best[0]
             out[cid] = {"reason": lead.get("hs_lead_disqualification_reason"), "note": (lead.get("hs_lead_disqualification_note") or "")[:300] or None, "at": at or None,

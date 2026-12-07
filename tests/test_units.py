@@ -1305,6 +1305,12 @@ def test_disqualified_leads_give_each_contact_its_latest_reason():
     held = hsy.disqualified_leads(Hub3(), ["1", "2"])
     assert held == {"1": {"re": True}} and hsy.contact_state({}, 9, "now", held["1"])["hs_lead_reengage"] is True      # a lead in a Re-engage stage (MQL, Prospecting or Strategic) holds its contact back
     assert hsy.contact_state({}, 9, "now")["hs_lead_reengage"] is False
+    class Hub4(Hub):
+        def call(self, method, path, **kw):
+            if path.endswith("/leads/batch/read") and not path.endswith("/contacts/leads/batch/read"):
+                return {"results": [{"id": "10", "properties": {"hs_pipeline_stage": "2248591600", "reengage_returned_date": "2026-12-04"}}, {"id": "11", "properties": {"hs_pipeline_stage": "2248591600"}}]}
+            return super().call(method, path, **kw)
+    assert hsy.disqualified_leads(Hub4(), ["1", "2"]) == {"1": {"re": True}}   # a lead that came back to Attempting (returned date set) still holds its contact; one with no returned date does not
     unq = hsy.disqualified_leads(Hub2(), ["1", "2"])
     assert unq == {"1": {"reason": "No reason recorded", "at": "2026-10-01T00:00:00Z", "unq": True, "re": False}, "2": {"reason": "No reason recorded", "at": None, "unq": True, "re": False}}   # an Unqualified lead stage holds a contact back, as in HubSpot list 3428; with no disqualification reason it is recorded as "No reason recorded" so the contact is suppressed and listed for re-engagement
     assert hsy.contact_state({"hs_email_bounce": "3"}, 7, "now", unq["1"])["hs_bounce_count"] == 3 and hsy.contact_state({}, 8, "now", unq["1"])["hs_lead_unqualified"] is True
