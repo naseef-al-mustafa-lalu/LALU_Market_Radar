@@ -191,6 +191,8 @@ pages['Settings']['tpl'], pages['Settings']['script'] = cs_bind.add_expansion_se
 pages['Account']['tpl'], pages['Account']['script'] = cs_bind.add_expansion_to_account(pages['Account']['tpl'], pages['Account']['script'])   # contract size and expansion block on the profile
 _cp = pathlib.Path(__file__).resolve().parent / 'cs_pages'
 pages['Expansion'] = cs_bind.expansion_page(pages['Conversion']['tpl'], (_cp / 'Expansion.html').read_text(), (_cp / 'Expansion.js').read_text(), (_cp / 'Main.js').read_text())
+pages['ExpansionOffset'] = dict(pages['Expansion'], title='Expansion', script=pages['Expansion']['script'].replace("var VIEW = 'growth';", "var VIEW = 'offset';", 1))   # the Fee offset view is its own page
+PARENT['ExpansionOffset'] = 'Expansion'
 NAV.append(('Expansion', 'Expansion'))   # a page of its own, after Freemium conversion
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
 pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.fix_cover_chart(pages['Finance']['tpl'], pages['Finance']['script'])   # the 'Covered each month' bars scale to the data and follow the number of months

@@ -161,7 +161,7 @@ window.addEventListener("popstate", () => { if (!$("app").classList.contains("hi
 
 /* ---------- tabs ---------- */
 const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "dashboards", "cspractices", "csconversion", "csexpansion", "tasks", "data", "admin", "settings"]; let currentTab = "dashboards";
-const SUBNAV = { networks: "net-kinds", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
+const SUBNAV = { networks: "net-kinds", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub", csexpansion: "exp-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
 window.addEventListener("resize", () => { if (!$("subnav").classList.contains("hidden")) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px"; });
 let lastPage = "dashboards";   // the page to go back to when leaving Admin
 function showTab(which, fromUrl) {
@@ -180,6 +180,7 @@ function showTab(which, fromUrl) {
   if (which === "audiences") loadAudiences();
   if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (typeof csGo === "function") csGo("Main"); }
   if (typeof dbAliasOn === "function" && dbAliasOn(which)) openCsPage(which);
+  if (which === "csexpansion" && typeof expStrip === "function") expStrip();
   if (which === "csconversion") { convStrip(); if (convSub === "pipeline" && typeof loadPipeline === "function") loadPipeline(); }
   if (which === "tasks" && typeof loadTasks === "function") loadTasks();
   if (which === "data" && typeof applyDataScope === "function") applyDataScope();

@@ -4,10 +4,6 @@
 <span style="font-size: 14px; color: #5B6678; max-width: 760px">{{tx.lede}}</span>
 <a href="Settings.dc.html" style="font-size: 14px; font-weight: 600; padding: 8px 0">Expansion thresholds</a>
 </div>
-<div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="Expansion view">
-<button type="button" aria-pressed="{{isGrowth}}" onClick="{{showGrowth}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid {{growthBorder}}; background: {{growthBg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: #232A42">List size growth</button>
-<button type="button" aria-pressed="{{isOffset}}" onClick="{{showOffset}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid {{offsetBorder}}; background: {{offsetBg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: #232A42">Fee offset above 100%</button>
-</div>
 <template data-sc="if" value="{{isGrowth}}">
 <div style="display: flex; flex-wrap: wrap; gap: 16px">
 <template data-sc="for" list="{{kpis}}" as="k" hint-placeholder-count="5">
@@ -91,7 +87,6 @@
 <template data-sc="for" list="{{ovRows}}" as="r" hint-placeholder-count="10">
 <tr>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="color: inherit; text-decoration: underline; text-decoration-color: #9DB4E8; text-underline-offset: 3px">{{r.n}}</a></td>
-<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; color: #5B6678">{{r.c}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.plan}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: {{r.tierBg}}; color: {{r.tierFg}}">{{r.tierL}}</span></td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.sinceL}}</td>
@@ -100,7 +95,9 @@
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.feesL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.costL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.surL}}</td>
-<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.daysL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.pumL}}</td>
+<td title="{{r.priceTip}}" style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.priceL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.upL}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap">{{r.ren}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.se}}</td>
 </tr>

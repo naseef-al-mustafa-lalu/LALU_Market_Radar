@@ -334,6 +334,12 @@ _SET_SECTION = """<section id="expansion" aria-labelledby="h-expansion" style="b
 <label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Growth to flag<input type="number" min="0" step="0.5" value="{{expandPct}}" onChange="{{setExpandPct}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% above the signed size</span></label>
 <label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Wait after the contract starts<input type="number" min="0" step="1" value="{{expandMonths}}" onChange="{{setExpandMonths}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">months</span></label>
 </div>
+<p style="margin: 0; font-size: 14px; color: #3D4752">Fee uplift to propose to practices whose report fees cover the whole subscription, by priority group. The Fee offset above 100% page uses it for each practice&rsquo;s estimated extra ACV; 0 leaves a group out.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 32px">
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Priority 1 uplift<input type="number" min="0" step="0.5" value="{{expandUp1}}" onChange="{{setExpandUp1}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% on the ACV</span></label>
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Priority 2 uplift<input type="number" min="0" step="0.5" value="{{expandUp2}}" onChange="{{setExpandUp2}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% on the ACV</span></label>
+<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Priority 3 uplift<input type="number" min="0" step="0.5" value="{{expandUp3}}" onChange="{{setExpandUp3}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% on the ACV</span></label>
+</div>
 </section>
 
 """
@@ -343,8 +349,11 @@ def add_expansion_settings(tpl, script):
     """Settings: the Expansion review thresholds (percent above the signed size, months to wait), saved with the other settings under 'expand'."""
     if tpl.count(_SET_SECTION_AT) != 1 or any(script.count(x) != 1 for x in (_SET_STATE, _SET_SAVE, _SET_VALS)):
         raise AssertionError("the Settings anchors were not found once")
-    script = script.replace(_SET_STATE, "minShare: 60, review: 8, expand: { pct: 5, months: 3 }, mx: [], tasks: [] }", 1)
+    script = script.replace(_SET_STATE, "minShare: 60, review: 8, expand: { pct: 5, months: 3, up1: 0, up2: 0, up3: 0 }, mx: [], tasks: [] }", 1)
     script = script.replace(_SET_SAVE, "minShare: st.minShare, review: st.review, expand: st.expand, mx: st.mx, tasks: st.tasks })", 1)
     script = script.replace(_SET_VALS, "expandPct: (st.expand || {}).pct, setExpandPct: function (e) { self.setState({ expand: Object.assign({}, st.expand, { pct: parseFloat(e.target.value) || 0 }) }); }, "
+                            "expandUp1: (st.expand || {}).up1, setExpandUp1: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up1: parseFloat(e.target.value) || 0 }) }); }, "
+                            "expandUp2: (st.expand || {}).up2, setExpandUp2: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up2: parseFloat(e.target.value) || 0 }) }); }, "
+                            "expandUp3: (st.expand || {}).up3, setExpandUp3: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up3: parseFloat(e.target.value) || 0 }) }); }, "
                             "expandMonths: (st.expand || {}).months, setExpandMonths: function (e) { self.setState({ expand: Object.assign({}, st.expand, { months: parseInt(e.target.value, 10) || 0 }) }); }, " + _SET_VALS, 1)
     return tpl.replace(_SET_SECTION_AT, _SET_SECTION + _SET_SECTION_AT, 1), script

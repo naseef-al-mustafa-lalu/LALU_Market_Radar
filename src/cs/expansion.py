@@ -20,7 +20,8 @@ GAP = "Customer with no contracted list size"
 def params(settings):
     e = (settings or {}).get("expand") or {}
     return {"pct": float(e.get("pct", DEFAULTS["pct"])), "months": int(e.get("months", DEFAULTS["months"])),
-            "off1": float(e.get("off1", OFFSET_TIERS[0])), "off2": float(e.get("off2", OFFSET_TIERS[1]))}
+            "off1": float(e.get("off1", OFFSET_TIERS[0])), "off2": float(e.get("off2", OFFSET_TIERS[1])),
+            "up1": float(e.get("up1") or 0), "up2": float(e.get("up2") or 0), "up3": float(e.get("up3") or 0)}   # the fee uplift (%) to propose for each priority group; 0 until it is set in Settings
 
 
 def tier_of(size, tiers):
@@ -109,19 +110,29 @@ def build(cur, atlas, tiers, settings, today, names):
     return {"params": prm, "rows": rows, "counts": counts, "gaps": gaps, "by": by, "unassessed": unassessed}
 
 
-def offset(profiles, prm):
+def offset(profiles, prm, atlas=None):
     """Practices whose report fees have covered 100% or more of the subscription since go-live, in priority tiers (1 at `off1`% and above, 2 from `off2`%, 3 from 100%).
-    `profiles` are the practice profiles (their 'cover' block holds the figures). Returns {"rows", "counts", "params"}."""
+    `profiles` are the practice profiles (their 'cover' block holds the figures); `atlas` the Atlas rows by ODS code, for patients under management (the NHS list size, the signed size when the
+    list is unknown) and the price per patient (the contract's net rate, else ACV over patients). The extra ACV is the ACV times the uplift % set for the priority group.
+    Returns {"rows", "counts", "params"}."""
     rows = []
+    atlas = atlas or {}
     for p in profiles:
         cv = p.get("cover") if isinstance(p.get("cover"), dict) else None
         if not cv or cv.get("since") is None or cv["since"] < 100:
             continue
         tier = 1 if cv["since"] >= prm["off1"] else 2 if cv["since"] >= prm["off2"] else 3
+        a = atlas.get(p["code"]) or {}
+        pum = float(a["total_patients"]) if a.get("total_patients") and float(a["total_patients"]) > 0 else float(a.get("hubspot_signed_size") or 0)
+        net = (a.get("hubspot_contract_terms") or {}).get("net_rate") if isinstance(a.get("hubspot_contract_terms"), dict) else None
+        acv = p.get("acv")
+        price, src = (round(float(net), 4), "contract") if net else ((round(acv / 12 / pum, 4), "ACV") if acv and pum else (None, None))
+        up = round((acv or 0) * prm.get(f"up{tier}", 0) / 100, 2)
         rows.append({"n": p["name"], "c": p["code"], "m": p.get("key"), "mrr": cv.get("mrr"), "acv": p.get("acv"), "since": cv["since"], "last": cv.get("oct"), "pace": cv.get("yearPace"),
                      "fees": cv.get("sinceFees"), "cost": cv.get("sinceCost"), "surplus": round((cv.get("sinceFees") or 0) - (cv.get("sinceCost") or 0), 2), "days": cv.get("sinceDays"),
-                     "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
+                     "pum": half_up(pum) if pum else None, "price": price, "priceSrc": src, "uplift": up, "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
     rows.sort(key=lambda r: (r["tier"], -r["since"], r["n"]))
     t = lambda n: sum(1 for r in rows if r["tier"] == n)   # noqa: E731
-    return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "surplus": half_up(sum(r["surplus"] for r in rows)), "fees": half_up(sum(r["fees"] or 0 for r in rows))},
-            "params": {"off1": prm["off1"], "off2": prm["off2"]}}
+    return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "uplift": half_up(sum(r["uplift"] for r in rows)),
+                                  "surplus": half_up(sum(r["surplus"] for r in rows)), "fees": half_up(sum(r["fees"] or 0 for r in rows))},
+            "params": {k: prm[k] for k in ("off1", "off2", "up1", "up2", "up3")}}

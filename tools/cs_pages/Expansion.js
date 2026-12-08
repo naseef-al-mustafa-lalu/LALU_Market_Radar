@@ -1,6 +1,7 @@
 /* Customer Success › Expansion: subscription customers whose NHS list has grown past the size they signed for (window.CS.expansion, built by the sync from the
    practice figures Atlas holds). No figure is written here. The sorting helpers below are the ones the other pages use (the build copies them from Main.js). */
 var CS = window.CS || {}, X = CS.expansion || {}, M = CS.meta || {};
+var VIEW = 'growth';   // the build sets 'offset' on the Fee offset page: each view is its own page (Atlas's second row switches between them)
 function fmt(n) { return Number(n || 0).toLocaleString('en-GB'); }
 function gbp(v) { return (v < 0 ? '−' : '') + '£' + Math.round(Math.abs(v)).toLocaleString('en-GB'); }
 var MON_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -9,7 +10,7 @@ function fd(iso) { if (!iso) return '–'; var p = String(iso).slice(0, 10).spli
 class Component extends DCLogic {
 constructor(props) {
   super(props);
-  this.state = { sorts: {}, status: 'all', moved: false, model: 'all', q: '', view: 'growth', ovTier: 'all', ovQ: '' };
+  this.state = { sorts: {}, status: 'all', moved: false, model: 'all', q: '', view: VIEW, ovTier: 'all', ovQ: '' };
 }
 renderVals() {
   const self = this, st = this.state, C = X.counts || {}, P = X.params || { pct: 5, months: 3 };
@@ -31,6 +32,7 @@ renderVals() {
   const tile = function (label, value, sub, color) { return { label: label, value: value, sub: sub, color: color || '#232A42' }; };
   const models = Array.from(new Set((X.rows || []).map(function (r) { return r.m; }))).sort();
   const opt = function (v, l, cur) { return { v: v, l: l, sel: v === cur }; };
+  const upl = function (u) { return u ? ' · ' + u + '% uplift' : ''; };
   const OV = X.offset || {}, OC = OV.counts || {}, OP = OV.params || { off1: 150, off2: 125 };
   const ovAll = (OV.rows || []).filter(function (r) {
     if (st.ovTier !== 'all' && String(r.tier) !== st.ovTier) return false;
@@ -42,7 +44,7 @@ renderVals() {
   const ovList = ovAll.map(function (r) {
     return { n: r.n, c: r.c, plan: r.m === 'sar' ? 'SAR only' : 'All reports', tierV: r.tier, tierL: TIER[r.tier][0], tierBg: TIER[r.tier][1], tierFg: TIER[r.tier][2], sinceV: r.since, sinceL: pc(r.since),
       lastV: r.last === null || r.last === undefined ? -1 : r.last, lastL: pc(r.last), paceV: r.pace === null || r.pace === undefined ? -1 : r.pace, paceL: pc(r.pace), feesV: r.fees || 0, feesL: gbp(r.fees || 0),
-      costV: r.cost || 0, costL: gbp(r.cost || 0), surV: r.surplus || 0, surL: '+' + gbp(r.surplus || 0), daysV: r.days || 0, daysL: fmt(r.days || 0), renV: r.renewal || '', ren: r.renewal || '–', se: r.csm || '–',
+      costV: r.cost || 0, costL: gbp(r.cost || 0), surV: r.surplus || 0, surL: '+' + gbp(r.surplus || 0), pumV: r.pum || 0, pumL: r.pum ? fmt(r.pum) : '–', priceV: r.price || 0, priceL: r.price ? '£' + r.price.toFixed(4) : '–', priceTip: r.priceSrc === 'contract' ? 'Net rate on the contract' : r.priceSrc === 'ACV' ? 'ACV over patients over 12 months' : '', upV: r.uplift || 0, upL: r.uplift ? gbp(r.uplift) : '–', renV: r.renewal || '', ren: r.renewal || '–', se: r.csm || '–',
       open: function () { try { window.localStorage.setItem('csmPractice', r.c); window.localStorage.removeItem('csmProfileNote'); } catch (e) {} if (window.__csPractice) window.__csPractice(r.c); } };
   });
   const csvOf = function (head, lines, name) {
@@ -51,13 +53,13 @@ renderVals() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
   const downloadOv = function () {
-    csvOf(['Practice', 'Code', 'Plan', 'Priority', 'Covered since go-live %', 'Last month %', 'Year at pace %', 'Fees since go-live', 'Subscription since go-live', 'Surplus', 'Days live', 'Renewal', 'CSM sentiment'],
-      ovAll.map(function (r) { return [r.n, r.c, r.m === 'sar' ? 'SAR only' : 'All reports', 'Priority ' + r.tier, r.since, r.last, r.pace, r.fees, r.cost, r.surplus, r.days, r.renewal, r.csm]; }), 'fee-offset-above-100.csv');
+    csvOf(['Practice', 'Code', 'Plan', 'Priority', 'Covered since go-live %', 'Last month %', 'Year at pace %', 'Fees since go-live', 'Subscription since go-live', 'Surplus', 'Patients under management', 'Price per patient per month', 'Estimated extra ACV', 'Renewal', 'CSM sentiment'],
+      ovAll.map(function (r) { return [r.n, r.c, r.m === 'sar' ? 'SAR only' : 'All reports', 'Priority ' + r.tier, r.since, r.last, r.pace, r.fees, r.cost, r.surplus, r.pum, r.price, r.uplift, r.renewal, r.csm]; }), 'fee-offset-above-100.csv');
   };
   const unWhy = {}; (X.unassessed || []).forEach(function (u) { (unWhy[u.why] = unWhy[u.why] || []).push(u.c); });
   const isOff = st.view === 'offset', btn = function (on) { return on ? ['#1F4FB8', '#E6EDFB'] : ['#C5CCD5', '#FFFFFF']; };
-  const specs = { ovRows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['tierV', 'Priority'], ['sinceV', 'Covered since go-live', 'right'], ['lastV', 'Last month', 'right'], ['paceV', 'Year at pace', 'right'],
-                                  ['feesV', 'Fees since go-live', 'right'], ['costV', 'Subscription since go-live', 'right'], ['surV', 'Surplus', 'right'], ['daysV', 'Days live', 'right'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] },
+  const specs = { ovRows: { cols: [['n', 'Practice'], ['plan', 'Plan'], ['tierV', 'Priority'], ['sinceV', 'Covered since go-live', 'right'], ['lastV', 'Last month', 'right'], ['paceV', 'Year at pace', 'right'],
+                                  ['feesV', 'Fees since go-live', 'right'], ['costV', 'Subscription since go-live', 'right'], ['surV', 'Surplus', 'right'], ['pumV', 'PuM', 'right'], ['priceV', 'Price / patient / month', 'right'], ['upV', 'Extra ACV', 'right'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] },
     rows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['base', 'Signed for', 'right'], ['now', 'List now', 'right'], ['chg', 'Change', 'right'], ['move', 'Tier'], ['arrV', 'Contracted ARR', 'right'], ['upV', 'Est. extra a year', 'right'], ['stV', 'Review'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] } };
   const csv = function () {
     const cell = function (v) { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
@@ -78,9 +80,10 @@ renderVals() {
     isGrowth: !isOff, isOffset: isOff, showGrowth: function () { self.setState({ view: 'growth' }); }, showOffset: function () { self.setState({ view: 'offset' }); },
     growthBorder: btn(!isOff)[0], growthBg: btn(!isOff)[1], offsetBorder: btn(isOff)[0], offsetBg: btn(isOff)[1],
     offKpis: [tile('Practices above 100%', fmt(OC.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers'),
-              tile('Priority 1', fmt(OC.t1 || 0), OP.off1 + '% covered or more', '#8F1D1A'),
-              tile('Priority 2', fmt(OC.t2 || 0), OP.off2 + '% to under ' + OP.off1 + '%', '#8A3B00'),
-              tile('Priority 3', fmt(OC.t3 || 0), '100% to under ' + OP.off2 + '%'),
+              tile('Priority 1', fmt(OC.t1 || 0), OP.off1 + '% covered or more' + upl(OP.up1), '#8F1D1A'),
+              tile('Priority 2', fmt(OC.t2 || 0), OP.off2 + '% to under ' + OP.off1 + '%' + upl(OP.up2), '#8A3B00'),
+              tile('Priority 3', fmt(OC.t3 || 0), '100% to under ' + OP.off2 + '%' + upl(OP.up3)),
+              tile('Estimated extra ACV', gbp(OC.uplift || 0), ''),
               tile('Fees above the subscription', gbp(OC.surplus || 0), 'Since go-live, across these practices')],
     ovRows: ovList, ovQ: st.ovQ, onOvQuery: function (e) { self.setState({ ovQ: e.target.value }); },
     ovTierOpts: [opt('all', 'Any priority', st.ovTier), opt('1', 'Priority 1', st.ovTier), opt('2', 'Priority 2', st.ovTier), opt('3', 'Priority 3', st.ovTier)], ovTier: st.ovTier,

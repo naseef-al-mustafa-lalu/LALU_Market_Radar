@@ -509,5 +509,5 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None):
             p["expansion"] = {k: v for k, v in exp["by"][c].items() if k != "gap"} | {"pctLimit": exp["params"]["pct"], "months": exp["params"]["months"]}
         out["p_" + c] = p
         profiles.append(p)
-    out["expansion"]["offset"] = expansion.offset(profiles, exp["params"])
+    out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas)
     return out
