@@ -25,7 +25,7 @@ document.querySelectorAll("#exp-sub [data-ex]").forEach((b) => (b.onclick = () =
 const SECTION_LABEL = { Summary: "Overview" };   // the CS Overview's first section is called Overview in Atlas
 function csGo(page) {   // move the CS frame to a page, unless it is there already or Atlas is following the frame
   if (dbFollowing || dbCurrent !== "cs") return;
-  const f = dbFrames.cs, cur = dbViews.cs && dbViews.cs.tab;
+  const f = dbFrames.cs, cur = dbViews.cs && (dbViews.cs.page || dbViews.cs.tab);
   if (cur === page) return;
   if (f && f.contentWindow && dbViews.cs) f.contentWindow.postMessage({ type: "merge-params", params: { tab: page } }, location.origin); else dbPending.cs = page;
 }
@@ -138,12 +138,12 @@ window.addEventListener("message", e => {
     if (e.data.dashboard === "cs") csStrip();
   }
   if (e.data.type === "view") {
-    dbViews[e.data.dashboard] = { tabs: e.data.tabs || [], tab: e.data.tab }; if (e.data.dashboard === dbCurrent) dbStrip();
+    dbViews[e.data.dashboard] = { tabs: e.data.tabs || [], tab: e.data.tab, page: e.data.page || e.data.tab }; if (e.data.dashboard === dbCurrent) dbStrip();
     // the CS frame moved (e.g. a practice profile's "All practices" link): Atlas's menu follows
     if (e.data.dashboard === "cs" && dbCurrent === "cs" && (currentTab === "dashboards" || dbAliasOn(currentTab))) {   // only while the frame is on screen
       const t = CS_TAB_OF[e.data.tab] || "dashboards";
       if (t === "csconversion" && convSub !== "freemium") { convSub = "freemium"; try { localStorage.setItem("atlas.conv", "freemium"); } catch (err) { /* private mode */ } }   // landed on the freemium page from inside the dashboard
-      if (t === "csexpansion") { expSub = e.data.tab === "ExpansionOffset" ? "offset" : "growth"; try { localStorage.setItem("atlas.exp", expSub); } catch (err) { /* private mode */ } expStrip(); }
+      if (t === "csexpansion") { expSub = (e.data.page || e.data.tab) === "ExpansionOffset" ? "offset" : "growth"; try { localStorage.setItem("atlas.exp", expSub); } catch (err) { /* private mode */ } expStrip(); }
       if (t !== currentTab) { dbFollowing = true; try { showTab(t); } finally { dbFollowing = false; } }
     }
   }

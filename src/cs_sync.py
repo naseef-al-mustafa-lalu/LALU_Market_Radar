@@ -104,7 +104,8 @@ def build(rest, mode, dashboard, now=None):
     # Expansion review reads the practice figures Atlas holds (NHS list size, signed size, contracted value) and the size tiers of the pricing settings, so both parts of Atlas agree
     atlas = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,practice_name,hubspot_commercial_model,hubspot_product,hubspot_signed_size,total_patients,hubspot_customer,hubspot_contracted_arr,hubspot_contract_terms,hubspot_list_size,hubspot_contract_start", order="ods_code", params={"hubspot_customer": "eq.true"})}
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers)
+    pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None)
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, dashboard, "cs_task"), lab)])}

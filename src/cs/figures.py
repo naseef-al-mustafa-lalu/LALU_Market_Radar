@@ -146,6 +146,27 @@ def atlas_pum(atlas):
             "cos": {"fm": cos["ar"] + cos["sar"] + cos["fr"] + cos["pg"], "sub": cos["ar"] + cos["sar"], "ar": cos["ar"], "sar": cos["sar"], "fr": cos["fr"], "pg": cos["pg"], "ss": cos["ss"]}}
 
 
+SALES_PUM_KEY = {"All reports": "ar", "SAR Only": "sar", "Freemium": "fr", "PAYG": "pg", "GP eMR": "ss"}   # the Sales dashboard's models against the Overview's PuM rows
+
+
+def sales_pum(models):
+    """Patients under management exactly as the Sales (commercial) dashboard reports them: its published `pum_models` rows (companies n, patients pum, contracted size cpum per model),
+    so the two dashboards cannot disagree. Returns the Overview's PuM block, or None when the rows are not there."""
+    if not models:
+        return None
+    pat, con, cos = ({k: 0 for k in SALES_PUM_KEY.values()} for _ in range(3))
+    for m in models:
+        k = SALES_PUM_KEY.get(m.get("m"))
+        if k:
+            pat[k] += float(m.get("pum") or 0)
+            con[k] += float(m.get("cpum") or 0)
+            cos[k] += int(m.get("n") or 0)
+    r = lambda d: {k: half_up(v) for k, v in d.items()}   # noqa: E731
+    pat, con = r(pat), r(con)   # the total is the sum of the rounded products, so the sync's 'total = sum of products' check holds
+    return {"patient": pat, "contracted": con, "total": {"patient": sum(pat.values()), "contracted": sum(con.values())}, "companies": sum(cos.values()),
+            "cos": {"fm": cos["ar"] + cos["sar"] + cos["fr"] + cos["pg"], "sub": cos["ar"] + cos["sar"], "ar": cos["ar"], "sar": cos["sar"], "fr": cos["fr"], "pg": cos["pg"], "ss": cos["ss"]}}
+
+
 def health(s):
     st = s["Customer Health Score Status"].replace({NV: "Not scored", "": "Not scored"})
     sc = s["Customer Health Score"].replace({NV: "Not scored", "": "Not scored"})
