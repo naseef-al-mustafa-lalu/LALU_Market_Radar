@@ -80,10 +80,16 @@ function ctApolloReviewView() {
     link = ctApLink;
   return `<div class="flex flex-wrap items-center gap-2">${ctApCountrySelect()}${ctApTierSelect()}${ctApRoleSelect()}</div>
     ${ctMsg ? `<div class="rounded-lg border border-lalu-teal-100 bg-lalu-teal-50 px-3 py-2 text-sm text-slate-700" role="status">${ctApChecking ? CT_AP_SPIN : ""}${esc(ctMsg)}</div>` : ""}
-    <div class="flex flex-wrap items-center gap-2"><h3 class="text-sm font-bold">Reveal in Apollo (${man.length})</h3><button type="button" id="ap-recheck-all" class="${CT_AP_PRIMARY}" ${ctApChecking ? "disabled" : ""}>${ctApChecking === "all" ? CT_AP_SPIN + "Checking..." : "Check all now"}</button></div><p class="text-xs text-slate-500">Apollo's API could not give an email for these people. <b>Open in Apollo</b> and reveal the email there, then press <b>Revealed it, check now</b> (or <b>Check all now</b>): it is pulled in free within a couple of minutes and then waits in the NeverBounce tab. If Apollo has no email, choose <b>Not found</b>.</p>
+    <div class="flex flex-wrap items-center gap-2"><h3 class="text-sm font-bold">Reveal in Apollo (${man.length})</h3><button type="button" id="ap-recheck-all" class="${CT_AP_PRIMARY}" ${ctApChecking ? "disabled" : ""}>${ctApChecking === "all" ? CT_AP_SPIN + "Checking..." : "Check all now"}</button></div><p class="text-xs text-slate-500">Apollo's API could not give an email for these people. If <b>Email held</b> shows an address you know is right, press <b>Use this email</b>: it becomes a contact and waits in the NeverBounce tab (no credits). Otherwise <b>Open in Apollo</b> and reveal the email there, then choose <b>I've revealed it: check now</b> under <b>More</b> (or <b>Check all now</b>): it is pulled in free within a couple of minutes. If Apollo has no email, choose <b>Not found</b> under <b>More</b>.</p>
     <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2">Contact</th><th class="px-2">Practice</th><th class="px-2">Email held</th><th class="px-2"></th></tr></thead><tbody>
     ${man.map(r => `<tr class="border-t border-slate-100 align-top"><td class="px-2 py-1.5">${esc(r.full_name || "")}<div class="text-xs text-slate-500">${esc(r.job_title || "")}</div></td><td class="px-2">${ctApPractice(names, r.ods_code)}</td><td class="px-2 font-mono text-xs">${esc(r.apollo_email || "none")}</td>
-      <td class="px-2 py-1.5"><div class="flex flex-wrap items-center justify-end gap-2"><a href="${link(r)}" target="_blank" rel="noopener" class="ap-open ${CT_AP_SECONDARY}">Open in Apollo ${CT_AP_EXT}</a><a href="${ctApSearch(r)}" target="_blank" rel="noopener" class="ap-search ${CT_AP_GHOST}">Search by name</a><button type="button" class="ap-recheck ${CT_AP_PRIMARY}" data-n="${esc(r.full_name || "")}" ${ctApChecking ? "disabled" : ""}>${ctApChecking === (r.full_name || "") ? CT_AP_SPIN + "Checking..." : "Check now"}</button><button type="button" class="ap-nf ${CT_AP_DANGER}" data-u="${r.contact_urn}">Not found</button></div></td></tr>`).join("") || '<tr><td colspan="4" class="px-3 py-6 text-center text-sm text-slate-500">Nobody is waiting for a reveal.</td></tr>'}
+      <td class="px-2 py-1.5"><div class="flex items-start justify-end gap-2">${r.apollo_email ? `<button type="button" class="ap-accept ${CT_AP_PRIMARY}" data-u="${r.contact_urn}" data-n="${esc(r.full_name || "")}" data-e="${esc(r.apollo_email)}" ${ctApBusy ? "disabled" : ""}>Use this email</button>` : ""}<a href="${link(r)}" target="_blank" rel="noopener" class="ap-open ${r.apollo_email ? CT_AP_SECONDARY : CT_AP_PRIMARY}">Open in Apollo ${CT_AP_EXT}</a>
+        <details class="ap-more"><summary class="${CT_AP_SECONDARY} cursor-pointer list-none" aria-label="More actions for ${esc(r.full_name || "this person")}">More ▾</summary>
+          <div class="mt-1 w-56 rounded-lg border border-slate-200 bg-white py-1 text-left">
+            <button type="button" class="ap-recheck block w-full px-3 py-2 text-left text-xs font-semibold text-lalu-navy hover:bg-slate-50 disabled:opacity-50" data-n="${esc(r.full_name || "")}" ${ctApChecking ? "disabled" : ""}>${ctApChecking === (r.full_name || "") ? "Checking..." : "I've revealed it: check now"}</button>
+            <a href="${ctApSearch(r)}" target="_blank" rel="noopener" class="ap-search block px-3 py-2 text-xs font-semibold text-lalu-navy hover:bg-slate-50">Search Apollo by name</a>
+            <button type="button" class="ap-nf block w-full border-t border-slate-100 px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50" data-u="${r.contact_urn}">Not found: close this person</button>
+          </div></details></div></td></tr>`).join("") || '<tr><td colspan="4" class="px-3 py-6 text-center text-sm text-slate-500">Nobody is waiting for a reveal.</td></tr>'}
     </tbody></table></div>
     <h3 class="text-sm font-bold">Same person, different email (${rows.length})</h3><p class="text-xs text-slate-500">Apollo returned an email for someone Atlas or HubSpot already holds at this practice under another email. Nothing is created or changed until you choose. <b>Use Apollo's email</b> changes the existing contact to the new email, which then waits for NeverBounce (and HubSpot's record is updated, with a note). <b>Keep existing</b> leaves everything as it is.${ctMsg ? ` <span class="text-slate-600">${esc(ctMsg)}</span>` : ""}</p>
     <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table class="w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2">Contact</th><th class="px-2">Practice</th><th class="px-2">Email already held</th><th class="px-2">Apollo found</th><th class="px-2"></th></tr></thead><tbody>
@@ -96,6 +102,17 @@ async function ctApReviewAct(fn, args, done) {
   const { error } = await db.rpc(fn, args);
   if (error) { ctMsg = "Could not save: " + (error.message || error); renderContacts(); return; }
   ctTabReady.apollo = false; await ctLoadApollo(); ctTabReady.apollo = true; ctMsg = done; renderContacts();
+}
+async function ctApAccept(urn, name, email) {   // use the address Apollo holds for someone it could not reveal: it becomes a contact and waits in the NeverBounce tab, no credits
+  if (ctApBusy || !confirm(`Use ${email} for ${name}?\n\nApollo could not confirm this address is theirs, so only use it if you know it is right. It will wait in the NeverBounce tab before anyone is emailed.`)) return;
+  ctApBusy = true; renderContacts();
+  try {
+    const { error } = await db.rpc("apollo_accept_held_email", { p_urn: urn });
+    if (error) { ctMsg = "Could not save: " + (error.message || error); return; }
+    ctMsg = `${name}: ${email} accepted. It is added as a contact and waits for NeverBounce.`;
+    ctTabReady.apollo = false; await ctLoadApollo(); ctTabReady.apollo = true;
+  } finally { ctApBusy = false; renderContacts(); }
+  db.functions.invoke("apollo-trigger", { body: { mode: "check", only: name, cap: 1 } }).catch(() => {});   // apply it now rather than at the next run (free)
 }
 async function ctApolloApprove(approve) {
   const picked = [...ctApSel], urns = approve ? ctApPendingSel() : picked.filter(u => ((ctApollo.byUrn && ctApollo.byUrn.get(u)) || {}).state === "approved");   // approving acts on people still waiting; taking back acts on people already approved
@@ -126,9 +143,10 @@ async function ctApRecheck(name) {   // a free check run (no credits): pulls the
   ctMsg = `${name ? "Check started for " + name : "Check started for everyone waiting"}. It takes about two minutes and uses no credits. This list refreshes by itself when it is done.`; renderContacts();
   setTimeout(async () => { ctApChecking = null; ctTabReady.apollo = false; await ctLoadApollo(); ctTabReady.apollo = true; ctMsg = "Refreshed after the check: anyone whose email was pulled has left this list."; renderContacts(); }, 150000);
 }
-document.addEventListener("click", e => { const t = e.target.closest ? (e.target.closest(".ap-tab, .ap-use, .ap-keep, .ap-nf, .ap-recheck, #ap-recheck-all") || e.target) : e.target;
+document.addEventListener("click", e => { const t = e.target.closest ? (e.target.closest(".ap-tab, .ap-use, .ap-keep, .ap-nf, .ap-accept, .ap-recheck, #ap-recheck-all") || e.target) : e.target;
   if (t.classList && t.classList.contains("ap-recheck")) { ctApRecheck(t.dataset.n); return; }
   if (t.id === "ap-recheck-all") { ctApRecheck(""); return; }
+  if (t.classList && t.classList.contains("ap-accept")) { ctApAccept(Number(t.dataset.u), t.dataset.n, t.dataset.e); return; }
   if (t.classList && t.classList.contains("ap-nf")) { ctApReviewAct("apollo_close_not_found", { p_urn: Number(t.dataset.u) }, "Closed as not found."); return; }
   if (t.classList && t.classList.contains("ap-tab")) { ctApView = t.dataset.apv; ctMsg = ""; renderContacts(); return; }
   if (t.classList && t.classList.contains("ap-use")) { ctApReviewAct("apollo_resolve_email_review", { p_urn: Number(t.dataset.u), p_use_apollo: true }, "Apollo's email chosen: it is applied on the next Apollo run, then waits for NeverBounce."); return; }
