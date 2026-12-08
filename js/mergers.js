@@ -2,13 +2,13 @@
 // absorbed it); one that has closed usually shows no list size and a CQC "Deregistered" status long before ODS closes it. The database suggests
 // likely cases; a person decides. Nothing is changed automatically.
 let mergeSugg = new Map(), closureCands = new Map(), mgShown = 0, mgList = [];
-const CONF = { high: ["Only practice at this postcode", "bg-emerald-100 text-emerald-800"], medium: ["Several practices at this postcode", "bg-amber-100 text-amber-800"], low: ["Non-standard site: often a service in a shared building", "bg-slate-100 text-slate-600"] };
-const CONF_RANK = { high: 0, medium: 1, low: 2 };
+const CONF = { cqc: ["CQC shows another practice registered at this address", "bg-sky-100 text-sky-800"], high: ["Only practice at this postcode", "bg-emerald-100 text-emerald-800"], medium: ["Several practices at this postcode", "bg-amber-100 text-amber-800"], low: ["Non-standard site: often a service in a shared building", "bg-slate-100 text-slate-600"] };
+const CONF_RANK = { high: 0, cqc: 1, medium: 1, low: 2 };
 const absorbedBy = code => practices.filter(x => x.merged_into === code);
 const toReview = () => mergeSugg.size + closureCands.size;
 async function loadMergeSuggestions() {
   const get = async (t, cols) => { try { return await fetchAll(t, cols, "ods_code"); } catch { return []; } };
-  const [m, c] = await Promise.all([get("practice_merge_suggestions", "ods_code,into_code,into_name,into_patients,n_candidates,confidence"), get("practice_closure_candidates", "ods_code,cqc_last_inspection")]);
+  const [m, c] = await Promise.all([get("practice_merge_suggestions", "ods_code,into_code,into_name,into_patients,n_candidates,confidence"), get("practice_closure_candidates", "ods_code,cqc_last_inspection,reason")]);
   mergeSugg = new Map(m.map(r => [r.ods_code, r])); closureCands = new Map(c.map(r => [r.ods_code, r]));
   updateMergeBadge();
 }
@@ -116,12 +116,13 @@ function reviewRows() {
   const rows = [];
   for (const s of mergeSugg.values()) { const p = byOds.get(s.ods_code); if (p) rows.push({ p, s, c: null, rank: CONF_RANK[s.confidence] }); }
   for (const c of closureCands.values()) { const p = byOds.get(c.ods_code); if (p) rows.push({ p, s: null, c, rank: 3 }); }
-  return rows.sort((a, b) => a.rank - b.rank || a.p.practice_name.localeCompare(b.p.practice_name));
+  const cust = r => (r.p.hubspot_company_status === "Current Customer" || r.p.hubspot_company_status === "In Pilot" ? 0 : 1);   // customers first
+  return rows.sort((a, b) => cust(a) - cust(b) || a.rank - b.rank || a.p.practice_name.localeCompare(b.p.practice_name));
 }
 function renderMergers() {
   const box = $("mg-rows"); if (!box) return;
   const merged = practices.filter(p => p.merged_into), closed = practices.filter(p => p.closure_confirmed_at && !p.merged_into),
-        dismissed = practices.filter(p => p.merge_dismissed && !p.merged_into && !isClosed(p) && p.status === "Active" && !(p.total_patients > 0));
+        dismissed = practices.filter(p => p.merge_dismissed && !p.merged_into && !isClosed(p) && p.status === "Active");
   const cur = $("mg-status").value || "review";
   $("mg-status").innerHTML = [["review", "To review", toReview()], ["merged", "Confirmed mergers", merged.length], ["closed", "Confirmed closures", closed.length], ["dismissed", "Reviewed: neither", dismissed.length]]
     .map(([k, l, n]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${l} (${n.toLocaleString()})</option>`).join("");
@@ -140,7 +141,7 @@ function renderMoreMergers() {
     const into = s ? { code: s.into_code, name: s.into_name, n: s.into_patients } : p.merged_into ? { code: p.merged_into, name: t ? t.practice_name : p.merged_into, n: t ? t.total_patients : 0 } : null;
     const looks = c ? '<span class="font-medium text-rose-800">Probably closed</span>' : into ? `<div class="text-xs text-slate-500 mb-0.5">${st === "review" ? "Probably merged into" : "Merged into"}</div><a href="#" data-mgopen="${esc(into.code)}" class="font-medium text-slate-900 hover:underline">${esc(into.name)}</a><div class="text-xs text-slate-500"><span class="font-mono">${esc(into.code)}</span>${into.n ? " · " + Number(into.n).toLocaleString() + " patients" : ""}</div>`
       : st === "closed" ? `<span class="font-medium text-slate-700">Closed</span>${p.closure_note ? `<div class="text-xs text-slate-500 italic">${esc(p.closure_note)}</div>` : ""}` : '<span class="text-slate-300">–</span>';
-    const why = [s ? chip(CONF[s.confidence][0], CONF[s.confidence][1]) : "", cqcEvidence(p), c ? chip("No practice at its postcode absorbed it", "bg-slate-100 text-slate-600") : "", st === "merged" && p.merged_note ? `<span class="text-xs text-slate-600">${esc(p.merged_note)}</span>` : ""].filter(Boolean).join(" ");
+    const why = [s ? chip(CONF[s.confidence][0], CONF[s.confidence][1]) : "", cqcEvidence(p), c ? chip(c.reason || "No practice at its postcode absorbed it", "bg-slate-100 text-slate-600") : "", p.hubspot_company_status === "Current Customer" || p.hubspot_company_status === "In Pilot" ? chip("Customer: check carefully", "bg-rose-100 text-rose-800") : "", st === "merged" && p.merged_note ? `<span class="text-xs text-slate-600">${esc(p.merged_note)}</span>` : ""].filter(Boolean).join(" ");
     const act = st === "review" ? (s ? mgBtn("confirm", p.ods_code, "Merged", BTN_PRIMARY, `data-into="${esc(s.into_code)}"`) + " " : "") + mgBtn("close", p.ods_code, "Closed", BTN_DARK) + " " + mgBtn("dismiss", p.ods_code, "Neither", BTN_GHOST)
       : st === "merged" ? mgBtn("undo", p.ods_code, "Undo", BTN_GHOST) : st === "closed" ? mgBtn("unclose", p.ods_code, "Undo", BTN_GHOST) : mgBtn("restore", p.ods_code, "Review again", BTN_GHOST);
     return `<tr class="align-top" data-ods="${esc(p.ods_code)}"><td class="py-2 pr-3"><a href="#" data-mgopen="${esc(p.ods_code)}" class="font-semibold leading-tight text-slate-900 hover:underline">${esc(p.practice_name)}</a><div class="font-mono text-xs text-slate-500">${esc(p.ods_code)} · ${esc(p.postcode || "")}${p.pcn_name && p.pcn_name !== "Unallocated PCN" ? " · " + esc(p.pcn_name) : ""}</div></td>
