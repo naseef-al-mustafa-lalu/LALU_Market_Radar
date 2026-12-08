@@ -461,16 +461,7 @@ with sync_playwright() as p:
     pg.click("#rev-metric") if pg.locator("#rev-metric").evaluate("e => e.tagName") == "BUTTON" else None
     pg.screenshot(path=SHOTS + "/revenue.png", full_page=True)
     js = lambda code: pg.evaluate(code)
-    js("showTab('revenue'); setRevSub('pum')"); pg.wait_for_selector("#rev-pum svg", state="attached")      # Revenue > Patients under management
-    rp = pg.inner_text("#rev-pum"); assert "Patients under management" in rp and "All reports" in rp and "SAR only" in rp and "churned patients" in rp.lower() and "5,000" in rp, rp
-    assert js("[...document.querySelectorAll('.pum-prod')].map(c => c.value + c.checked).join()") == "allfalse".replace("allfalse", "alltrue,sartrue,selffalse,paygfalse,freemiumfalse")      # defaults: ReportSure SAR and all reports
-    sv = js("(() => { const d = pumSeries(pumRows(), 'product'), at = m => d.series.all[d.months.indexOf(m)]; return [at('2024-03'), at('2025-07'), at('2025-10')]; })()"); assert sv == [14000, 14500, 9500], sv      # the contract size follows the renewal in June 2025, and the churned practice's 5,000 go from September 2025
-    now = lambda: int(js("document.querySelector('#rev-pum .grid div:first-child .text-xl').textContent").replace(",", ""))
-    assert now() == 9500 + 8000, now()      # the churned practice's 5,000 are off after 15 Sep 2025
-    js("document.querySelector('#pum-basis button[data-v=current]').click()"); assert now() > 0 and js("!document.getElementById('pum-service')")      # Current list counts customers at their latest NHS list size; the old Service dropdown is gone
-    js("document.querySelector('#pum-basis button[data-v=contract]').click()"); assert now() == 9500 + 8000; js("document.querySelector('.pum-prod[value=sar]').click()"); assert now() == 9500      # product filter
-    js("document.querySelector('#pum-churn button[data-v=active]').click()"); js("document.querySelector('#pum-split button[data-v=service]').click()"); assert js("!!document.querySelector('#rev-pum svg')")
-    js("setRevSub('est')"); assert js("document.getElementById('rev-pum').classList.contains('hidden') && !document.getElementById('rev-est').classList.contains('hidden')")      # the old estimates page is still there
+    js("showTab('revenue')"); assert js("document.getElementById('page-sub-label').textContent") == 'TAM Estimate' and js("!document.getElementById('rev-sub') && !document.getElementById('rev-pum')"), 'the Revenue page is the TAM estimate on its own: the patients under management page is gone'
     # signals + data
     pg.click("#tab-signals"); assert pg.is_visible("#s-count")
     pg.screenshot(path=SHOTS + "/signals.png"); sr = pg.inner_text("#s-rows"); assert "unlinked" in sr.lower() and "network" in sr.lower() and "Little Common Surgery" in sr, sr
@@ -616,9 +607,9 @@ with sync_playwright() as p:
     pg.click('#dr-body [data-mg="confirm"]'); pg.wait_for_function("window.__rpc.some(c => c[0] === 'set_practice_merge' && c[1].p_ods === 'A10009' && c[1].p_into === 'A10003')")
     pg.wait_for_selector("#drawer:not(.translate-x-full)"); assert "Merged into Test Surgery 3" in pg.inner_text("#dr-body")
     pg.keyboard.press("Escape"); assert "Test Annex A" not in pg.inner_text("#rows")      # now hidden from the main list
-    pg.click("#tab-signals"); pg.click('#sig-sub button[data-s=mergers]'); pg.wait_for_selector("#mg-rows tr")
-    rows = pg.inner_text("#mg-rows"); assert "Test Annex B" in rows and "Test Surgery 5" in rows and "Several practices at this postcode" in rows and "Test Closed Candidate" in rows and "Probably closed" in rows and "Deregistered from CQC" in rows and "ss=mergers" in pg.evaluate("location.search"), rows
-    pg.screenshot(path=SHOTS + "/mergers.png", full_page=True); assert pg.is_hidden("#s-export") and pg.is_hidden("#s-status")
+    pg.evaluate("showTab('data'); setDataSub('mergers')"); pg.wait_for_selector("#mg-rows tr")
+    rows = pg.inner_text("#mg-rows"); assert "Test Annex B" in rows and "Test Surgery 5" in rows and "Several practices at this postcode" in rows and "Test Closed Candidate" in rows and "Probably closed" in rows and "Deregistered from CQC" in rows and "ds=mergers" in pg.evaluate("location.search"), rows
+    pg.evaluate("openAdmin('mergers')"); pg.screenshot(path=SHOTS + "/mergers.png", full_page=True); assert pg.is_hidden("#s-export") and pg.is_hidden("#s-status")
     pg.click('#mg-rows tr[data-ods=A10010] [data-mg="dismiss"]'); pg.wait_for_function("window.__rpc.some(c => c[0] === 'dismiss_merge_suggestion' && c[1].p_ods === 'A10010' && c[1].p_dismissed === true)")
     pg.click('#mg-rows tr[data-ods=A10011] [data-mg="close"]'); pg.wait_for_function("window.__rpc.some(c => c[0] === 'set_practice_closed' && c[1].p_ods === 'A10011' && c[1].p_closed === true)")
     assert "Nothing to review" in pg.inner_text("#mg-rows") and pg.is_hidden("#merge-badge")
@@ -704,7 +695,7 @@ with sync_playwright() as p:
     pg.evaluate("showTab('contacts'); ctF.section = ''; ctMoreOpen = false; setCtSub('contacts')"); pg.wait_for_selector("a.ct-open"); pg.click("a.ct-open >> nth=0"); pg.wait_for_selector("#drawer:not(.translate-x-full)")
     assert pg.evaluate("currentTab") == "contacts" and pg.is_visible("#view-contacts"), "opening a profile must not leave the page"      # the profile opens in the drawer and the Contacts page keeps its place
     pg.keyboard.press("Escape")
-    pg.evaluate("showTab('signals'); setSigSub('mergers')"); pg.click("#sig-mergers .info-btn"); assert pg.is_visible("#sig-mergers .info-pop") and "list size" in pg.inner_text("#sig-mergers .info-pop")      # long notes sit behind an (i) button
+    pg.evaluate("showTab('data'); setDataSub('mergers')"); pg.click("#dp-mergers .info-btn"); assert pg.is_visible("#dp-mergers .info-pop") and "list size" in pg.inner_text("#dp-mergers .info-pop")      # long notes sit behind an (i) button
     pg.evaluate("showTab('data'); setDataSub('pricing')"); pg.wait_for_selector("#d-rules h3"); dr = pg.inner_text("#d-rules"); assert "Size discount" in dr and "Term discount" in dr and "Speed discount" in dr and "Referral group discount" in dr and "ends at renewal" in dr and "90 days" in dr, dr      # the rate card page explains each discount
     assert pg.evaluate("showTab('audiences'), document.getElementById('tab-signals').getAttribute('aria-current') === 'page' && document.getElementById('tab-audiences').className === 'hidden' && document.querySelector('#sig-sub button[data-s=audiences]').className.includes('bg-white') && !document.getElementById('subnav').classList.contains('hidden')")      # Audiences is the second Signals sub page: the Signals tab and its strip stay lit
     pg.evaluate("showTab('data'); setDataSub('overview')"); pg.wait_for_function("document.querySelector('#d-runs').innerText.includes('HubSpot sync')")      # HubSpot sync runs appear in the Recent daily runs log beside the daily market radar

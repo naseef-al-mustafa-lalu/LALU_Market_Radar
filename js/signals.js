@@ -8,7 +8,7 @@ async function loadSignalSettings() {
 function setSigSub(which) {
   sigSub = which;
   $("sig-head").classList.toggle("hidden", which !== "feed");   // the feed's own title and filters belong to the feed only; the other sub tabs have their own
-  $("sig-feed").classList.toggle("hidden", which !== "feed"); $("sig-jobs").classList.toggle("hidden", which !== "jobs"); $("sig-mergers").classList.toggle("hidden", which !== "mergers"); $("sig-settings").classList.toggle("hidden", which !== "settings");
+  $("sig-feed").classList.toggle("hidden", which !== "feed"); $("sig-jobs").classList.toggle("hidden", which !== "jobs"); $("sig-settings").classList.toggle("hidden", which !== "settings");
   $("s-type").classList.toggle("hidden", which !== "feed"); $("sig-settings-link").classList.toggle("hidden", which !== "feed"); $("s-search").classList.toggle("hidden", which !== "feed"); $("s-count").classList.toggle("hidden", which !== "feed"); $("s-status").classList.toggle("hidden", which !== "feed"); $("s-export").classList.toggle("hidden", which !== "feed");
   sigStripSync(); stateToUrl();
 }

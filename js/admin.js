@@ -5,12 +5,18 @@ const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ADMIN_ITEMS = [
   { k: "users", g: "General", label: "Users and teams", admin: true, icon: ICON('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17 14.6c2 .5 3.2 2 3.6 4.4"/>') },
   { k: "businesses", g: "General", label: "Products", admin: true, icon: ICON('<path d="M4 20V6l7-3v17M11 9h9v11M7 8h1M7 12h1M7 16h1M15 13h1M15 16h1"/>') },
-  { k: "data", g: "Data", label: "Data", badge: "br-badge", icon: ICON('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>') },
-  { k: "sources", g: "Data", label: "Data sources", commercial: true, icon: ICON('<path d="M12 3v12M7 10l5 5 5-5M4 19h16"/>') },
-  { k: "connections", g: "Data", label: "Connections", commercial: true, icon: ICON('<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/>') },
+  { k: "data", g: "Data", label: "Data", kids: true, icon: ICON('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>') },
   { k: "dashboards", g: "Data", label: "Dashboards and syncs", icon: ICON('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>') },
   { k: "settings", g: "Settings", label: "Settings", icon: ICON('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
   { k: "audit", g: "Settings", label: "Audit log", admin: true, icon: ICON('<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>') },
+];
+const DATA_KIDS = [   // Data's sub pages, in the side menu under Data
+  { k: "overview", label: "Overview" },
+  { k: "audit", label: "HubSpot audit" },
+  { k: "branches", label: "Branch sites", badge: "br-badge" },
+  { k: "mergers", label: "Closures & mergers", badge: "merge-badge" },
+  { k: "sources", label: "Data sources" },
+  { k: "connections", label: "Connections" },
 ];
 let adminSec = "data", dataScope = null;
 const aesc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -19,13 +25,22 @@ const adminScopes = () => ACCESS.access.filter((a) => ACCESS.admin || a.role ===
 function adminSideRender() {
   const commercial = WS.biz === "care" && WS.team === "commercial";   // Data's sub-pages belong to Lalu Care · Commercial
   const items = ADMIN_ITEMS.filter((i) => (ACCESS.admin || !i.admin) && (!i.commercial || commercial)); let g = "";
-  const cur = currentTab === "data" ? dataPage() : adminSec;
-  const back = { dashboards: "Dashboards", cspractices: "All practices", csconversion: "Conversion", csexpansion: "Expansion", tasks: "Tasks", practices: "Practices", networks: "Networks", revenue: "Revenue", signals: "Signals", audiences: "Signals", contacts: "Contacts" }[lastPage] || "Dashboards";
+  const cur = currentTab === "data" ? "data" : adminSec;
+  const back = { dashboards: "Dashboards", cspractices: "All practices", csconversion: "Conversion", csexpansion: "Expansion", tasks: "Tasks", practices: "Practices", networks: "Networks", revenue: "TAM Estimate", signals: "Signals", audiences: "Signals", contacts: "Contacts" }[lastPage] || "Dashboards";
   let html = '<button type="button" class="adm-back" data-exit>' + ICON('<path d="M15 6l-6 6 6 6"/>') + "Back to " + aesc(back) + "</button>";
   for (const i of items) {
     if (i.g !== g) { g = i.g; html += '<p class="sh">' + g + "</p>"; }
-    const badge = i.badge && commercial && document.getElementById(i.badge) ? document.getElementById(i.badge).textContent.trim() : "";
-    html += '<button type="button" data-adm="' + i.k + '"' + (i.k === cur ? ' aria-current="page"' : "") + ">" + i.icon + aesc(commercial && i.labelCommercial ? i.labelCommercial : i.label) + (badge && badge !== "0" ? '<span class="adm-badge">' + aesc(badge) + "</span>" : "") + "</button>";
+    const open = i.kids && cur === "data";
+    html += '<button type="button" data-adm="' + i.k + '"' + (i.kids ? ' aria-expanded="' + (open ? "true" : "false") + '"' : (i.k === cur ? ' aria-current="page"' : "")) + ">" + i.icon + aesc(i.label) + (i.kids ? '<svg class="adm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' : "") + "</button>";
+    if (i.kids && open) {
+      html += '<div class="adm-kids">';
+      for (const d of DATA_KIDS) {
+        if (!commercial && d.k !== "overview") continue;
+        const bd = d.badge && document.getElementById(d.badge) ? document.getElementById(d.badge).textContent.trim() : "";
+        html += '<button type="button" data-adm="' + d.k + '"' + (d.k === dataSub ? ' aria-current="page"' : "") + ">" + aesc(d.label) + (bd && bd !== "0" ? '<span class="adm-badge">' + aesc(bd) + "</span>" : "") + "</button>";
+      }
+      html += "</div>";
+    }
   }
   const side = document.getElementById("admin-side"); side.innerHTML = html;
   side.querySelectorAll("[data-adm]").forEach((b) => (b.onclick = () => openAdmin(b.dataset.adm)));
@@ -36,30 +51,25 @@ function adminSideRender() {
 function openAdmin(k) {
   if (!canAdminArea()) return;
   if (k === "pricing") return openSettings("care:commercial", "pricing");
-  const DATA_SUB = { data: "overview", sources: "sources", connections: "sources", audit: "overview", branches: "overview" };   // audit and branch sites are sections of the Data page
+  const DATA_SUB = { data: "overview", overview: "overview", sources: "sources", connections: "connections", audit: "audit", branches: "branches", mergers: "mergers" };
   if (!ACCESS.admin && !["dashboards", "settings"].concat(Object.keys(DATA_SUB)).includes(k)) k = "data";
   adminSec = k;
   if (DATA_SUB[k]) {
-    if (k !== "data") useScope("care:commercial");
-    if (k === "audit" || k === "branches") adminSec = "data";
-    showTab("data"); setDataSub(DATA_SUB[k]); applyDataScope();
-    const sec = { audit: "dp-audit", branches: "dp-branches" }[k];
-    if (sec) requestAnimationFrame(() => document.getElementById(sec).scrollIntoView({ block: "start" })); else window.scrollTo(0, 0);
+    if (k !== "data" && k !== "overview") useScope("care:commercial");
+    adminSec = "data";
+    showTab("data"); setDataSub(DATA_SUB[k]); applyDataScope(); window.scrollTo(0, 0);
   } else if (k === "settings") { showTab("settings"); renderSettings(); }
   else { showTab("admin"); renderAdmin(); }
   adminSideRender();
 }
 
 /* ---------- Data pages (Lalu Care · Commercial): Data = overview + HubSpot audit + branch sites; Data sources; Connections ---------- */
-function dataPage() { return adminSec === "connections" ? "connections" : (typeof dataSub !== "undefined" && dataSub === "sources" ? "sources" : "data"); }
+function dataPage() { return typeof dataSub !== "undefined" ? dataSub : "overview"; }
 function dataLayout() {
-  const page = dataPage(), show = (id, on) => document.getElementById(id).classList.toggle("hidden", !on);
   const conn = document.getElementById("d-connections"), host = document.getElementById("dp-connections");
   if (conn && conn.parentElement !== host) host.appendChild(conn);          // Connections is a page of its own
-  show("dp-overview", page === "data"); show("dp-audit", page === "data"); show("dp-branches", page === "data");
-  show("dp-sources", page === "sources"); show("dp-connections", page === "connections"); show("dp-pricing", false);
-  if (page === "data") { try { renderAudit(); renderBranchReview(); } catch (e) { console.error(e); } }
-  if (page === "connections") renderRunner();
+  const want = dataPage();
+  for (const d of DATA_KIDS.concat([{ k: "pricing" }])) document.getElementById("dp-" + d.k).classList.toggle("hidden", d.k !== want);
 }
 
 /* Connections: the one switch for where the scheduled jobs run (GitHub Actions or the self-hosted n8n, ops/n8n) */
