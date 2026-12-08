@@ -651,6 +651,9 @@ with sync_playwright() as p:
     assert "43,270" in pg.inner_text("#ct-body") and "36,933" in pg.inner_text("#ct-body") and "not in atlas" in pg.inner_text("#ct-body").lower() and "4,466" in pg.inner_text("#ct-body") and "Usable contacts" in pg.inner_text("#ct-body") and "Gaps to check" in pg.inner_text("#ct-body") and "36,500" in pg.inner_text("#ct-body") and "have no email address" in pg.inner_text("#ct-body") and "4 people" in pg.inner_text("#ct-body") and "5 practice listings" in pg.inner_text("#ct-body"), "the summary card shows the usable count, Atlas and Oscar as bars (Oscar's file total, what is not in Atlas) and the gaps to check"
     pg.fill("#ct-q", "lena"); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && c[1].p_f.q === 'lena')"); pg.wait_for_function("document.querySelector('#ct-count').innerText.startsWith('1 contact')")      # search is answered by the database
     pg.fill("#ct-q", "")
+    pg.focus("#ct-q"); pg.keyboard.type("le", delay=400); pg.keyboard.type("na", delay=400)      # typing slower than the search delay: the redraw for each search must not drop the cursor or the next letters
+    assert pg.evaluate("document.activeElement.id === 'ct-q' && document.querySelector('#ct-q').value === 'lena'"), "the search box keeps focus and every typed letter while the list reloads"
+    pg.fill("#ct-q", "")
     pg.click(".ct-mode[data-m=reengage]"); pg.wait_for_function("window.__rpc.some(c => c[0] === 'contacts_query' && c[1].p_mode === 'reengage')"); pg.wait_for_function("document.querySelector('#ct-body').innerText.toLowerCase().includes('re-engagement candidates')")      # Re-engagement is also answered by the database
     # Re-engagement > Disqualification reason is a multi-select, every reason ticked until some are unticked
     pg.click("#ct-more-btn"); pg.wait_for_selector("#ct-dq-box"); pg.click("#ct-dq-box summary")
