@@ -130,7 +130,7 @@ def offset(profiles, prm, atlas=None):
         up = round((acv or 0) * prm.get(f"up{tier}", 0) / 100, 2)
         rows.append({"n": p["name"], "c": p["code"], "m": p.get("key"), "mrr": cv.get("mrr"), "acv": p.get("acv"), "since": cv["since"], "last": cv.get("oct"), "pace": cv.get("yearPace"),
                      "fees": cv.get("sinceFees"), "cost": cv.get("sinceCost"), "surplus": round((cv.get("sinceFees") or 0) - (cv.get("sinceCost") or 0), 2), "days": cv.get("sinceDays"),
-                     "pum": half_up(pum) if pum else None, "price": price, "priceSrc": src, "uplift": up, "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
+                     "pum": half_up(pum) if pum else None, "price": price, "priceSrc": src, "upPct": prm.get(f"up{tier}", 0), "uplift": up, "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
     rows.sort(key=lambda r: (r["tier"], -r["since"], r["n"]))
     t = lambda n: sum(1 for r in rows if r["tier"] == n)   # noqa: E731
     return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "uplift": half_up(sum(r["uplift"] for r in rows)),

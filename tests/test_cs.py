@@ -462,6 +462,16 @@ def test_renewed_service_left_live_beside_the_current_one_is_listed_apart():
     assert [(o["Service ID"], c["Service ID"]) for o, c in pairs] == [("1", "2")]      # company B has no current service marked: left to the 'Commercial model missing' check
 
 
+def test_sales_pum_is_the_sales_dashboards_own_rows():
+    from src.cs import figures
+    models = [{"m": "All reports", "n": 94, "cn": 94, "pum": 1467281, "cpum": 1455145}, {"m": "Freemium", "n": 167, "cn": 0, "pum": 2077667, "cpum": 2077667}, {"m": "PAYG", "n": 7, "pum": 71431, "cpum": 71431},
+              {"m": "GP eMR", "n": 10, "pum": 77958, "cpum": 78780}, {"m": "SAR Only", "n": 4, "pum": 36309, "cpum": 36537}]
+    r = figures.sales_pum(models)
+    assert r["patient"] == {"ar": 1467281, "sar": 36309, "fr": 2077667, "pg": 71431, "ss": 77958} and r["contracted"]["ar"] == 1455145
+    assert r["total"]["patient"] == sum(r["patient"].values()) and r["companies"] == 282 and r["cos"]["sub"] == 98 and r["cos"]["fm"] == 272
+    assert figures.sales_pum(None) is None and figures.sales_pum([]) is None
+
+
 def test_atlas_pum_counts_current_customers_at_signed_and_current_size():
     from src.cs import figures
     atlas = {"A1": {"hubspot_customer": True, "hubspot_product": "all", "hubspot_signed_size": 10000, "total_patients": 10500},
@@ -496,7 +506,7 @@ def test_fee_offset_tiers_practices_by_the_share_of_the_subscription_their_repor
     atlas = {"E": {"total_patients": 8000, "hubspot_signed_size": 7500, "hubspot_contract_terms": {"net_rate": 0.0684}}, "D": {"total_patients": None, "hubspot_signed_size": 6000}, "C": {}}
     r2 = expansion.offset([mk("E", 230), mk("D", 150), mk("C", 126), mk("B", 100)], prm2, atlas)
     by = {x["c"]: x for x in r2["rows"]}
-    assert (by["E"]["uplift"], by["D"]["uplift"], by["C"]["uplift"], by["B"]["uplift"]) == (960.0, 960.0, 480.0, 0.0) and r2["counts"]["uplift"] == 2400      # ACV 9,600 x 10% / 10% / 5% / unset
+    assert (by["E"]["uplift"], by["D"]["uplift"], by["C"]["uplift"], by["B"]["uplift"]) == (960.0, 960.0, 480.0, 0.0) and r2["counts"]["uplift"] == 2400 and (by["E"]["upPct"], by["C"]["upPct"], by["B"]["upPct"]) == (10.0, 5.0, 0)      # ACV 9,600 x 10% / 10% / 5% / unset
     assert (by["E"]["pum"], by["E"]["price"], by["E"]["priceSrc"]) == (8000, 0.0684, "contract") and (by["D"]["pum"], by["D"]["price"], by["D"]["priceSrc"]) == (6000, 0.1333, "ACV")      # the contract's net rate, else ACV over patients over 12 months
     assert by["C"]["pum"] is None and by["C"]["price"] is None
 

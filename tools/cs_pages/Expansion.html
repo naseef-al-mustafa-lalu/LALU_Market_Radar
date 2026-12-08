@@ -62,7 +62,7 @@
 <template data-sc="for" list="{{offKpis}}" as="k" hint-placeholder-count="5">
 <div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0">
 <span style="font-size: 12px; font-weight: 600; color: #475467">{{k.label}}</span>
-<span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; color: {{k.color}}">{{k.value}}</span>
+<template data-sc="if" value="{{k.hasTrio}}"><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end"><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0"><span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; color: #232A42">{{k.n1}}</span><span style="font-size: 11px; font-weight: 600; color: #6B7689">{{k.c1}}</span></div><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; border-left: 1px solid #E3E8EF"><span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; color: #232A42">{{k.n2}}</span><span style="font-size: 11px; font-weight: 600; color: #6B7689">{{k.c2}}</span></div><div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-left: 12px; border-left: 1px solid #E3E8EF"><span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1; color: #232A42">{{k.n3}}</span><span style="font-size: 11px; font-weight: 600; color: #6B7689">{{k.c3}}</span></div></div></template><span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; color: {{k.color}}; display: {{k.valueDisplay}}">{{k.value}}</span>
 <span style="font-size: 12px; color: #6B7689">{{k.sub}}</span>
 </div>
 </template>
@@ -71,7 +71,7 @@
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
 <h2 style="margin: 0 12px 0 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Practices above 100% fee offset</h2>
 <input type="search" value="{{ovQ}}" onInput="{{onOvQuery}}" placeholder="Search practice name or code" aria-label="Search practices" style="height: 36px; min-width: 220px; border: 1px solid #C5CCD5; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px">
-<select value="{{ovTier}}" onChange="{{setOvTier}}" aria-label="Priority" style="height: 36px; border: 1px solid #C5CCD5; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; background: #FFFFFF; color: #232A42"><template data-sc="for" list="{{ovTierOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></template></select>
+<select value="{{ovTier}}" onChange="{{setOvTier}}" aria-label="Threshold" style="height: 36px; border: 1px solid #C5CCD5; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; background: #FFFFFF; color: #232A42"><template data-sc="for" list="{{ovTierOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></template></select>
 <button type="button" onClick="{{clearOv}}" style="height: 36px; padding: 0 8px; border: 0; background: transparent; color: #17808F; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Clear</button>
 <span style="margin-left: auto; font-size: 13px; color: #5B6678">{{tx.ovCount}}</span>
 <button type="button" class="cs-dl" onClick="{{downloadOv}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #E3E8EF; background: #FFFFFF; color: #232A42; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer">Download table (CSV)</button>
@@ -87,19 +87,18 @@
 <template data-sc="for" list="{{ovRows}}" as="r" hint-placeholder-count="10">
 <tr>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="color: inherit; text-decoration: underline; text-decoration-color: #9DB4E8; text-underline-offset: 3px">{{r.n}}</a></td>
-<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.plan}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.pumL}}</td>
+<td title="{{r.priceTip}}" style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.priceL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.upPctL}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: {{r.tierBg}}; color: {{r.tierFg}}">{{r.tierL}}</span></td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.sinceL}}</td>
-<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.lastL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.paceL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.feesL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.costL}}</td>
 <td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.surL}}</td>
-<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.pumL}}</td>
-<td title="{{r.priceTip}}" style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.priceL}}</td>
-<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.upL}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap">{{r.ren}}</td>
 <td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.se}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.upL}}</td>
 </tr>
 </template>
 </tbody>
