@@ -58,7 +58,7 @@ renderVals() {
   };
   const unWhy = {}; (X.unassessed || []).forEach(function (u) { (unWhy[u.why] = unWhy[u.why] || []).push(u.c); });
   const isOff = st.view === 'offset', btn = function (on) { return on ? ['#1F4FB8', '#E6EDFB'] : ['#C5CCD5', '#FFFFFF']; };
-  const specs = { ovRows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['tierV', 'Priority'], ['sinceV', 'Covered since go-live', 'right'], ['lastV', 'Last month', 'right'], ['paceV', 'Year at pace', 'right'],
+  const specs = { ovRows: { cols: [['n', 'Practice'], ['plan', 'Plan'], ['tierV', 'Priority'], ['sinceV', 'Covered since go-live', 'right'], ['lastV', 'Last month', 'right'], ['paceV', 'Year at pace', 'right'],
                                   ['feesV', 'Fees since go-live', 'right'], ['costV', 'Subscription since go-live', 'right'], ['surV', 'Surplus', 'right'], ['pumV', 'PuM', 'right'], ['priceV', 'Price / patient / month', 'right'], ['upV', 'Extra ACV', 'right'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] },
     rows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['base', 'Signed for', 'right'], ['now', 'List now', 'right'], ['chg', 'Change', 'right'], ['move', 'Tier'], ['arrV', 'Contracted ARR', 'right'], ['upV', 'Est. extra a year', 'right'], ['stV', 'Review'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] } };
   const csv = function () {
