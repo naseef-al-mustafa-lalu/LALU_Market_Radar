@@ -429,7 +429,7 @@ def _gp(now=28329, contracted=25957, **kw):
 def test_expansion_review_follows_the_signed_size_the_waiting_months_and_the_tiers():
     from src.cs import expansion
     prm = expansion.params(SETTINGS)
-    assert prm == {"pct": 5.0, "months": 3}                                      # the defaults until the settings carry their own
+    assert (prm["pct"], prm["months"]) == (5.0, 3)                                      # the defaults until the settings carry their own
     r = expansion.build({"A10001": _svc()}, {"A10001": _gp()}, TIERS, SETTINGS, "2026-12-07", {"A10001": "Test One"})
     row = r["rows"][0]
     assert row["pct"] == 9.1 and row["diff"] == 2372 and row["tb"] == "T1" and row["tn"] == "T1" and row["status"] == "due" and row["from"] == "2026-04-15"   # the pasted example: +2,372 (+9.1%)
@@ -460,3 +460,46 @@ def test_renewed_service_left_live_beside_the_current_one_is_listed_apart():
                          "Contract Start Date _d": pd.to_datetime(["2025-08-12", "2026-08-12", "2025-01-01", "2025-02-01"])})
     pairs = attention.renewal_leftovers(live)
     assert [(o["Service ID"], c["Service ID"]) for o, c in pairs] == [("1", "2")]      # company B has no current service marked: left to the 'Commercial model missing' check
+
+
+def test_atlas_pum_counts_current_customers_at_signed_and_current_size():
+    from src.cs import figures
+    atlas = {"A1": {"hubspot_customer": True, "hubspot_product": "all", "hubspot_signed_size": 10000, "total_patients": 10500},
+             "A2": {"hubspot_customer": True, "hubspot_product": "sar", "hubspot_signed_size": 5000, "total_patients": 0},
+             "A3": {"hubspot_customer": True, "hubspot_product": "freemium", "hubspot_signed_size": 7000, "total_patients": 7200},
+             "A4": {"hubspot_customer": False, "hubspot_product": "all", "hubspot_signed_size": 9000, "total_patients": 9000},   # not a customer
+             "A5": {"hubspot_customer": True, "hubspot_product": None, "hubspot_signed_size": 4000, "total_patients": 4000}}      # no product
+    r = figures.atlas_pum(atlas)
+    assert r["contracted"] == {"ar": 10000, "sar": 5000, "fr": 7000, "pg": 0, "ss": 0} and r["total"]["contracted"] == 22000
+    assert r["patient"]["ar"] == 10500 and r["patient"]["sar"] == 5000 and r["total"]["patient"] == 22700   # an unknown list falls back to the signed size
+    assert r["cos"]["fm"] == 3 and r["cos"]["sub"] == 2 and r["companies"] == 3
+    assert figures.atlas_pum({}) is None
+
+
+def test_expansion_names_the_subscription_customers_it_could_not_assess():
+    from src.cs import expansion
+    atlas = {"A10001": _gp(), "Z90009": {"ods_code": "Z90009", "practice_name": "No Service Surgery", "hubspot_commercial_model": "eMR Plus", "total_patients": 5000}}
+    r = expansion.build({"A10001": _svc()}, atlas, TIERS, SETTINGS, "2026-12-07", {})
+    assert r["counts"]["unassessed"] == 1 and r["unassessed"][0]["c"] == "Z90009" and "No Service" in r["unassessed"][0]["why"]
+
+
+def test_fee_offset_tiers_practices_by_the_share_of_the_subscription_their_report_fees_cover():
+    from src.cs import expansion
+    prm = expansion.params(SETTINGS)
+    mk = lambda code, since: {"name": code, "code": code, "key": "all", "acv": 9600, "sent": "Good", "start": "1 Jan 2026", "renewal": None, "notice": None,   # noqa: E731
+                              "cover": {"mrr": 800, "oct": 90, "since": since, "yearPace": 100, "sinceFees": since * 10, "sinceCost": 1000, "sinceDays": 200}}
+    r = expansion.offset([mk("A", 99), mk("B", 100), mk("C", 126), mk("D", 150), mk("E", 230), {"name": "F", "code": "F", "cover": None}], prm)
+    assert [x["c"] for x in r["rows"]] == ["E", "D", "C", "B"] and [x["tier"] for x in r["rows"]] == [1, 1, 2, 3]
+    assert r["counts"]["over"] == 4 and (r["counts"]["t1"], r["counts"]["t2"], r["counts"]["t3"]) == (2, 1, 1)
+
+
+def test_cover_chart_fix_scales_bars_and_columns_to_the_data():
+    import sys
+    sys.path.insert(0, "tools")
+    import cs_bind
+    tpl = ('<div style="grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: end; height: 180px"></div><div style="bottom: 150px; border-top: 2px dashed #8A949E"></div>'
+           '<span style="bottom: 154px; font-size: 11px">x</span><div style="grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px"></div>')
+    script = "v.coverMonths = C.months.map(function (m, i) { return { label: m[0], pct: m[1] + '%', h: Math.round(m[1] * 1.5) }; }); v.coverTalk = 'fees from ' + P.name;"
+    t2, s2 = cs_bind.fix_cover_chart(tpl, script)
+    assert t2.count("repeat(auto-fit, minmax(0, 1fr))") == 2 and "{{coverLine}}" in t2 and "{{coverLineLabel}}" in t2 and "repeat(4" not in t2
+    assert "coverMax" in s2 and "m[1] * 1.5" not in s2 and "v.coverLine = " in s2 and s2.index("var coverMax") < s2.index("v.coverMonths")

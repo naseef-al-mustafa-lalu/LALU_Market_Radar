@@ -175,6 +175,32 @@ PROFILE_FIXES = {
 }
 
 
+def fix_cover_chart(tpl, script):
+    """Finance: 'Covered each month' drew fixed 150px-per-100% bars in a fixed 180px box on a four-column grid: a month above 120% ran out of the box, a practice with fewer than four months since go-live left gaps,
+    and a missing percentage printed 'null%'. The bars now scale to the highest month (at least 120%), the 100% line sits where 100% falls, the columns follow the number of months, and a missing month reads '-'."""
+    for old, new in (("repeat(4, minmax(0, 1fr)); gap: 12px", "repeat(auto-fit, minmax(0, 1fr)); gap: 12px"),
+                     ("bottom: 150px; border-top: 2px dashed #8A949E", "bottom: {{coverLine}}px; border-top: 2px dashed #8A949E"),
+                     ("bottom: 154px; font-size: 11px", "bottom: {{coverLineLabel}}px; font-size: 11px")):
+        n = tpl.count(old)
+        if n != (2 if old.startswith("repeat(4") else 1):
+            raise AssertionError("cover chart text not found as expected: " + old[:40])
+        tpl = tpl.replace(old, new)
+    old_h = "pct: m[1] + '%', h: Math.round(m[1] * 1.5)"
+    new_h = "pct: (m[1] === null || m[1] === undefined ? '-' : m[1] + '%'), h: Math.round(Math.max(0, m[1] || 0) / coverMax * 130)"
+    if script.count(old_h) != 1:
+        raise AssertionError("cover chart script text not found once")
+    script = script.replace(old_h, new_h)
+    old_t = "v.coverTalk = 'fees from '"
+    if script.count(old_t) != 1:
+        raise AssertionError("cover talk text not found once")
+    script = script.replace(old_t, "v.coverLine = Math.round(100 / coverMax * 130); v.coverLineLabel = v.coverLine + 4; " + old_t)
+    old_m = "v.coverMonths = C.months.map("
+    if script.count(old_m) != 1:
+        raise AssertionError("cover months text not found once")
+    script = script.replace(old_m, "var coverMax = Math.max(120, Math.max.apply(null, C.months.map(function (x) { return x[1] || 0; }))); " + old_m)
+    return tpl, script
+
+
 def fix_profile_figures(pages):
     """Empty values on a practice profile printed NaN% (no reports this month), 'null' (no notice or renewal date) and 'null%' (no non-fee share). Each becomes a dash or 0%."""
     for page, pairs in PROFILE_FIXES.items():

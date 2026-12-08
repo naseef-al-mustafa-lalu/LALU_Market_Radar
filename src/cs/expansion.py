@@ -11,13 +11,16 @@ import pandas as pd
 from .rules import ENDED, NV, PILOT, half_up, sub_cost
 
 DEFAULTS = {"pct": 5, "months": 3}
+OFFSET_TIERS = (150.0, 125.0)   # priority 1 from this share of the subscription covered by report fees, priority 2 from this one; priority 3 is 100% up to priority 2
 MODELS = ("eMR+ Subscription", "eMR+ SAR Only")
+ATLAS_MODELS = ("eMR Plus", "eMR+ SAR Only")   # the names Atlas holds for the same two plans
 GAP = "Customer with no contracted list size"
 
 
 def params(settings):
     e = (settings or {}).get("expand") or {}
-    return {"pct": float(e.get("pct", DEFAULTS["pct"])), "months": int(e.get("months", DEFAULTS["months"]))}
+    return {"pct": float(e.get("pct", DEFAULTS["pct"])), "months": int(e.get("months", DEFAULTS["months"])),
+            "off1": float(e.get("off1", OFFSET_TIERS[0])), "off2": float(e.get("off2", OFFSET_TIERS[1]))}
 
 
 def tier_of(size, tiers):
@@ -92,8 +95,33 @@ def build(cur, atlas, tiers, settings, today, names):
                          "arr": r["arr"], "uplift": r["uplift"], "start": r["start"], "from": r["from"], "status": r["status"],
                          "renewal": svc["Contract Renewal Date _d"].strftime("%Y-%m-%d") if pd.notna(svc["Contract Renewal Date _d"]) else None,
                          "notice": svc["Cancellation Notice Date _d"].strftime("%Y-%m-%d") if pd.notna(svc["Cancellation Notice Date _d"]) else None})
+    unassessed = []   # subscription customers in Atlas that the review could not use, with the reason
+    for code, a in atlas.items():
+        if code in by or a.get("hubspot_commercial_model") not in ATLAS_MODELS:
+            continue
+        svc = cur.get(code)
+        why = "No Service for this practice code in HubSpot" if svc is None else f"Its current HubSpot Service is {svc['Commercial Model']} ({svc['stage']})"
+        unassessed.append({"c": code, "n": names.get(code) or a.get("practice_name") or code, "why": why})
     rows.sort(key=lambda r: (r["status"] != "due", -(r["uplift"] or 0), r["n"]))
     due = [r for r in rows if r["status"] == "due"]
-    counts = {"customers": n, "over": len(rows), "due": len(due), "waiting": len(rows) - len(due), "moved": sum(1 for r in rows if r["moved"]), "gaps": len(gaps),
+    counts = {"customers": n, "over": len(rows), "due": len(due), "waiting": len(rows) - len(due), "moved": sum(1 for r in rows if r["moved"]), "gaps": len(gaps), "unassessed": len(unassessed),
               "uplift": half_up(sum(r["uplift"] or 0 for r in rows)), "upliftDue": half_up(sum(r["uplift"] or 0 for r in due)), "arr": half_up(sum(r["arr"] or 0 for r in rows))}
-    return {"params": prm, "rows": rows, "counts": counts, "gaps": gaps, "by": by}
+    return {"params": prm, "rows": rows, "counts": counts, "gaps": gaps, "by": by, "unassessed": unassessed}
+
+
+def offset(profiles, prm):
+    """Practices whose report fees have covered 100% or more of the subscription since go-live, in priority tiers (1 at `off1`% and above, 2 from `off2`%, 3 from 100%).
+    `profiles` are the practice profiles (their 'cover' block holds the figures). Returns {"rows", "counts", "params"}."""
+    rows = []
+    for p in profiles:
+        cv = p.get("cover") if isinstance(p.get("cover"), dict) else None
+        if not cv or cv.get("since") is None or cv["since"] < 100:
+            continue
+        tier = 1 if cv["since"] >= prm["off1"] else 2 if cv["since"] >= prm["off2"] else 3
+        rows.append({"n": p["name"], "c": p["code"], "m": p.get("key"), "mrr": cv.get("mrr"), "acv": p.get("acv"), "since": cv["since"], "last": cv.get("oct"), "pace": cv.get("yearPace"),
+                     "fees": cv.get("sinceFees"), "cost": cv.get("sinceCost"), "surplus": round((cv.get("sinceFees") or 0) - (cv.get("sinceCost") or 0), 2), "days": cv.get("sinceDays"),
+                     "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
+    rows.sort(key=lambda r: (r["tier"], -r["since"], r["n"]))
+    t = lambda n: sum(1 for r in rows if r["tier"] == n)   # noqa: E731
+    return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "surplus": half_up(sum(r["surplus"] for r in rows)), "fees": half_up(sum(r["fees"] or 0 for r in rows))},
+            "params": {"off1": prm["off1"], "off2": prm["off2"]}}

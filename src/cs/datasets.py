@@ -66,7 +66,7 @@ def _short_stage(st):
     return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
 
 
-def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()):
+def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None):
     today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
     t = pd.Timestamp(today)
     a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
@@ -227,6 +227,8 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                 "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
                                "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)},
                 "total": {"patient": pu["total"], "contracted": puc["total"]}, "companies": pu["companies"], "cos": pum_companies(s)}
+    if atlas_pum:   # the commercial dashboard's figures (Atlas), so the two dashboards agree
+        pum_rows = atlas_pum
     renewal_past = s[s["live"] & (s["Contract Renewal Date _d"] < t)]
     past_by = renewal_past["Contract Renewal Date _d"].dt.strftime("%Y-%m").value_counts()
     reason_counts = {k: (v["services"] if v["services"] is not None else len(v["practices"])) for k, v in attn.items()}
@@ -492,11 +494,12 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None):
     out = {"meta": P}
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"])
-    out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.atlas_pum(atlas))
+    out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
     out["conversion"] = conversion_page(d, s, conv, fu, P, settings)
+    profiles = []
     for row in out["practices"]:
         c = row["c"]
         p = practice.profile(d, s, c, today, P["months"], settings, data_end, cur, name=row["n"])
@@ -505,4 +508,6 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None):
         if c in exp["by"]:
             p["expansion"] = {k: v for k, v in exp["by"][c].items() if k != "gap"} | {"pctLimit": exp["params"]["pct"], "months": exp["params"]["months"]}
         out["p_" + c] = p
+        profiles.append(p)
+    out["expansion"]["offset"] = expansion.offset(profiles, exp["params"])
     return out
