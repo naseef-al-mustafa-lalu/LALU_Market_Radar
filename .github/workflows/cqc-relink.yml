@@ -3,8 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       ods:
-        description: 'ODS codes, comma-separated (practices whose Atlas record holds an old Deregistered CQC location)'
-        required: true
+        description: 'ODS codes, comma-separated (practices whose Atlas record holds an old Deregistered CQC location). Not needed for the audit.'
+        required: false
+      audit:
+        description: 'Compare practices that look closed or merged with CQC (1): read-only, stores the result for the Mergers review page. Leave 0 to relink.'
+        required: false
+        default: '0'
       apply:
         description: 'Write the change and rebuild the organisation graph (1) or only show it (0)'
         required: true
@@ -27,4 +31,4 @@ jobs:
           CQC_API_KEY: ${{ secrets.CQC_API_KEY }}
           ODS: ${{ inputs.ods }}
           APPLY: ${{ inputs.apply }}
-        run: python -m src.cqc_relink
+        run: if [ "${{ inputs.audit }}" = "1" ]; then python -m src.cqc_audit; else python -m src.cqc_relink; fi
