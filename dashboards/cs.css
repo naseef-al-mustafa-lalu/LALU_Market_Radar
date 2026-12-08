@@ -23,9 +23,10 @@ html.solo .dc-page main{padding:0 0 24px !important;max-width:none !important}
 .dc-page .cs-bar svg[style*="top: 13px"]{top:7px !important}
 .dc-page .cs-bar button{height:32px !important;font-size:13px !important;border-radius:8px !important}
 .dc-page .cs-bar .cs-dl{margin-left:auto;height:32px !important;font-size:13px !important}
-/* same frame and type as the Sales dashboard: 1240px content column, 16px card titles, 13px table rows, 12px gaps */
-.dc-page main{max-width:1240px !important;margin:0 auto !important;padding:12px 16px 48px !important;box-sizing:content-box;gap:12px !important}
-html.solo .dc-page main{max-width:none !important;padding:0 0 24px !important}
+/* same frame as Atlas's pages, same type as the Sales dashboard: 16px card titles, 13px table rows, 12px gaps */
+.dc-page main{max-width:1600px !important;min-width:1100px;margin:0 auto !important;padding:16px 16px 48px !important;box-sizing:content-box;gap:12px !important}   /* the width of Atlas's own pages (1600px, 16px/24px padding); below 1100px the frame scrolls rather than squeezing tiles and charts */
+@media(min-width:1024px){.dc-page main{padding:24px 24px 48px !important}}
+html.solo .dc-page main{max-width:none !important;min-width:0;padding:0 0 24px !important}
 .dc-page h2{font-size:16px !important;font-weight:650 !important;line-height:22px !important;letter-spacing:-.01em}
 .dc-page section[aria-label="Headline figures"]{gap:12px !important}
 .dc-page td{padding-top:9px !important;padding-bottom:9px !important;line-height:18px !important}
