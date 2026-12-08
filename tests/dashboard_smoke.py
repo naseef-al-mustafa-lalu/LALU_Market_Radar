@@ -183,6 +183,7 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape"); pg.evaluate("document.getElementById('f-drift').value = 'tier'; document.getElementById('f-drift').dispatchEvent(new Event('change'))")
     assert pg.locator("#rows tr").count() == 1 and "Test Surgery 4" in pg.inner_text("#rows"), pg.inner_text("#rows")      # customers whose size tier moved since the contract
     assert "Reviewed in Customer Success" in ct and "Contract review due" not in ct and "expansionFlag" not in pg.content(), ct      # 5%+ over the signed size: the review is Customer Success's, with a link
+    assert pg.evaluate("(function () { const was = expSub; expSub = 'growth'; const g = csPageOf('csexpansion'); expSub = 'offset'; const o = csPageOf('csexpansion'); expSub = was; return [g, o, document.querySelectorAll('#exp-sub [data-ex]').length]; })()") == ['Expansion', 'ExpansionOffset', 2]      # Expansion has two sub pages: list size growth and fee offset above 100%
     assert pg.evaluate("tabAllowed('csexpansion')") is False and pg.locator(".cs-exp-link").count() == 0      # the commercial team reads the note; only the Customer Success team gets the link
     assert pg.evaluate("document.querySelector('#f-drift').innerHTML.includes('value=\"expand\"')") is False, "the old expansion filter is gone"
     pg.evaluate("document.getElementById('f-drift').value = ''; document.getElementById('f-drift').dispatchEvent(new Event('change'))")

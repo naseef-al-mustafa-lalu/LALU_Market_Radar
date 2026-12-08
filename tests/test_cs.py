@@ -491,6 +491,14 @@ def test_fee_offset_tiers_practices_by_the_share_of_the_subscription_their_repor
     r = expansion.offset([mk("A", 99), mk("B", 100), mk("C", 126), mk("D", 150), mk("E", 230), {"name": "F", "code": "F", "cover": None}], prm)
     assert [x["c"] for x in r["rows"]] == ["E", "D", "C", "B"] and [x["tier"] for x in r["rows"]] == [1, 1, 2, 3]
     assert r["counts"]["over"] == 4 and (r["counts"]["t1"], r["counts"]["t2"], r["counts"]["t3"]) == (2, 1, 1)
+    assert r["counts"]["uplift"] == 0 and all(x["uplift"] == 0 for x in r["rows"]) and "days" not in r["params"]      # no uplift until one is set for the group
+    prm2 = expansion.params({"expand": {"up1": 10, "up2": 5}})
+    atlas = {"E": {"total_patients": 8000, "hubspot_signed_size": 7500, "hubspot_contract_terms": {"net_rate": 0.0684}}, "D": {"total_patients": None, "hubspot_signed_size": 6000}, "C": {}}
+    r2 = expansion.offset([mk("E", 230), mk("D", 150), mk("C", 126), mk("B", 100)], prm2, atlas)
+    by = {x["c"]: x for x in r2["rows"]}
+    assert (by["E"]["uplift"], by["D"]["uplift"], by["C"]["uplift"], by["B"]["uplift"]) == (960.0, 960.0, 480.0, 0.0) and r2["counts"]["uplift"] == 2400      # ACV 9,600 x 10% / 10% / 5% / unset
+    assert (by["E"]["pum"], by["E"]["price"], by["E"]["priceSrc"]) == (8000, 0.0684, "contract") and (by["D"]["pum"], by["D"]["price"], by["D"]["priceSrc"]) == (6000, 0.1333, "ACV")      # the contract's net rate, else ACV over patients over 12 months
+    assert by["C"]["pum"] is None and by["C"]["price"] is None
 
 
 def test_cover_chart_fix_scales_bars_and_columns_to_the_data():
