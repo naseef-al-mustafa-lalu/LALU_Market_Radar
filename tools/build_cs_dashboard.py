@@ -193,6 +193,7 @@ _cp = pathlib.Path(__file__).resolve().parent / 'cs_pages'
 pages['Expansion'] = cs_bind.expansion_page(pages['Conversion']['tpl'], (_cp / 'Expansion.html').read_text(), (_cp / 'Expansion.js').read_text(), (_cp / 'Main.js').read_text())
 NAV.append(('Expansion', 'Expansion'))   # a page of its own, after Freemium conversion
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
+pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.fix_cover_chart(pages['Finance']['tpl'], pages['Finance']['script'])   # the 'Covered each month' bars scale to the data and follow the number of months
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
 pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart
 pages['Practices']['script'] = cs_bind.month_aware_practices(pages['Practices']['script'])   # All practices follows the chosen month

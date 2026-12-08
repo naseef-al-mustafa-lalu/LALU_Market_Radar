@@ -9,7 +9,9 @@ const audRoleOf = t => /manager|practice lead|administrator|business partner/i.t
 const audCriteria = a => (a.filters && a.filters.criteria) || null, audPinned = a => (a.filters && a.filters.pinned) || [];
 // Customers (paying or freemium) are never in an audience: they are left out of both signal and custom audiences, hand-picked ones included.
 const audIsCustomer = ods => !!(byOds.get(ods) || {}).hubspot_customer;
-const audPractices = a => audPracticesAll(a).filter(r => !audIsCustomer(r.ods)), audLeftOut = a => audPracticesAll(a).filter(r => audIsCustomer(r.ods)).length;
+// A practice that has merged into another or closed is never messaged either: a signal raised before it was recorded as merged or closed no longer puts it in an audience.
+const audIsGone = ods => { const p = byOds.get(ods) || {}; return !!p.merged_into || isClosed(p); };
+const audPractices = a => audPracticesAll(a).filter(r => !audIsCustomer(r.ods) && !audIsGone(r.ods)), audLeftOut = a => audPracticesAll(a).filter(r => audIsCustomer(r.ods)).length;
 function audPracticesAll(a) {
   if (a.kind === "signal") {
     const m = new Map();

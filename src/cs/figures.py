@@ -123,6 +123,29 @@ def pum(s, contracted=False):
             "companies": int(per.index.get_level_values(1).nunique())}
 
 
+ATLAS_PUM_KEY = {"all": "ar", "sar": "sar", "freemium": "fr", "payg": "pg", "self": "ss"}   # Atlas's product names against the Overview's PuM rows
+
+
+def atlas_pum(atlas):
+    """Patients under management the way the commercial dashboard counts them (Atlas, Revenue > PuM): every current customer once, at the size it signed for (contracted) or its NHS list size (patient,
+    the signed size when the list is unknown). Returns the Overview's PuM block, or None when Atlas rows are not available."""
+    if not atlas:
+        return None
+    pat, con, cos = ({k: 0 for k in ATLAS_PUM_KEY.values()} for _ in range(3))
+    for a in atlas.values():
+        k = ATLAS_PUM_KEY.get(a.get("hubspot_product"))
+        signed = float(a.get("hubspot_signed_size") or 0)
+        if not a.get("hubspot_customer") or not k or signed <= 0:
+            continue
+        con[k] += signed
+        pat[k] += float(a["total_patients"]) if a.get("total_patients") and float(a["total_patients"]) > 0 else signed
+        cos[k] += 1
+    r = lambda d: {k: half_up(v) for k, v in d.items()}   # noqa: E731
+    pat, con = r(pat), r(con)   # the total is the sum of the rounded products, so the sync's 'total = sum of products' check holds
+    return {"patient": pat, "contracted": con, "total": {"patient": sum(pat.values()), "contracted": sum(con.values())}, "companies": sum(cos.values()),
+            "cos": {"fm": cos["ar"] + cos["sar"] + cos["fr"] + cos["pg"], "sub": cos["ar"] + cos["sar"], "ar": cos["ar"], "sar": cos["sar"], "fr": cos["fr"], "pg": cos["pg"], "ss": cos["ss"]}}
+
+
 def health(s):
     st = s["Customer Health Score Status"].replace({NV: "Not scored", "": "Not scored"})
     sc = s["Customer Health Score"].replace({NV: "Not scored", "": "Not scored"})

@@ -4,6 +4,11 @@
 <span style="font-size: 14px; color: #5B6678; max-width: 760px">{{tx.lede}}</span>
 <a href="Settings.dc.html" style="font-size: 14px; font-weight: 600; padding: 8px 0">Expansion thresholds</a>
 </div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px" role="group" aria-label="Expansion view">
+<button type="button" aria-pressed="{{isGrowth}}" onClick="{{showGrowth}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid {{growthBorder}}; background: {{growthBg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: #232A42">List size growth</button>
+<button type="button" aria-pressed="{{isOffset}}" onClick="{{showOffset}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid {{offsetBorder}}; background: {{offsetBg}}; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; color: #232A42">Fee offset above 100%</button>
+</div>
+<template data-sc="if" value="{{isGrowth}}">
 <div style="display: flex; flex-wrap: wrap; gap: 16px">
 <template data-sc="for" list="{{kpis}}" as="k" hint-placeholder-count="5">
 <div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0">
@@ -55,5 +60,58 @@
 <template data-sc="if" value="{{hasGaps}}"><p style="margin: 0; font-size: 13px; color: #8A3B00">{{gapNote}}</p></template>
 <p style="margin: 0; font-size: 12px; color: #6B7689">Signed for: the won deal’s contracted list size, else its line item. List now: the NHS list size. Estimated extra: the subscription price at today’s list size less the price at the signed size, over a year, from the pricing rules in Settings.</p>
 </section>
+</template>
+<template data-sc="if" value="{{isOffset}}">
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<template data-sc="for" list="{{offKpis}}" as="k" hint-placeholder-count="5">
+<div style="flex: 1 1 200px; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<span style="font-size: 12px; font-weight: 600; color: #475467">{{k.label}}</span>
+<span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; color: {{k.color}}">{{k.value}}</span>
+<span style="font-size: 12px; color: #6B7689">{{k.sub}}</span>
+</div>
+</template>
+</div>
+<section aria-label="Fee offset above 100%" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<h2 style="margin: 0 12px 0 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Practices above 100% fee offset</h2>
+<input type="search" value="{{ovQ}}" onInput="{{onOvQuery}}" placeholder="Search practice name or code" aria-label="Search practices" style="height: 36px; min-width: 220px; border: 1px solid #C5CCD5; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px">
+<select value="{{ovTier}}" onChange="{{setOvTier}}" aria-label="Priority" style="height: 36px; border: 1px solid #C5CCD5; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; background: #FFFFFF; color: #232A42"><template data-sc="for" list="{{ovTierOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></template></select>
+<button type="button" onClick="{{clearOv}}" style="height: 36px; padding: 0 8px; border: 0; background: transparent; color: #17808F; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Clear</button>
+<span style="margin-left: auto; font-size: 13px; color: #5B6678">{{tx.ovCount}}</span>
+<button type="button" class="cs-dl" onClick="{{downloadOv}}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #E3E8EF; background: #FFFFFF; color: #232A42; font: inherit; font-weight: 600; font-size: 14px; cursor: pointer">Download table (CSV)</button>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 1100px">
+<thead><tr style="text-align: left; color: #5B6678; font-size: 12px">
+<template data-sc="for" list="{{h_ovRows}}" as="h" hint-placeholder-count="12">
+<th scope="col" aria-sort="{{h.aria}}" style="padding: 4px; border-bottom: 1px solid #E3E8EF; font-weight: 600; text-align: {{h.align}}; white-space: nowrap"><button type="button" onClick="{{h.sort}}" style="min-height: 36px; padding: 0 8px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: {{h.color}}; cursor: pointer; white-space: nowrap; text-align: {{h.align}}">{{h.label}} {{h.arrow}}</button></th>
+</template>
+</tr></thead>
+<tbody>
+<template data-sc="for" list="{{ovRows}}" as="r" hint-placeholder-count="10">
+<tr>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="color: inherit; text-decoration: underline; text-decoration-color: #9DB4E8; text-underline-offset: 3px">{{r.n}}</a></td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; color: #5B6678">{{r.c}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.plan}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><span style="display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: {{r.tierBg}}; color: {{r.tierFg}}">{{r.tierL}}</span></td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.sinceL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.lastL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.paceL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.feesL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.costL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums">{{r.surL}}</td>
+<td style="white-space: nowrap; padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.daysL}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap">{{r.ren}}</td>
+<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6">{{r.se}}</td>
+</tr>
+</template>
+</tbody>
+</table>
+</div>
+<template data-sc="if" value="{{tx.ovEmpty}}"><p style="margin: 0; font-size: 14px; color: #5B6678">No practices match.</p></template>
+<p style="margin: 0; font-size: 12px; color: #6B7689">Fee offset is the share of the subscription covered by report fees since go-live: fees from fee-paying reports, less credit notes, over the subscription cost pro-rata by day. Priority 1 is {{tx.t1Rule}} and above, priority 2 is {{tx.t2Rule}}, priority 3 is 100% up to that. A practice whose fees cover more than its subscription is a heavy fee-paying sender.</p>
+</section>
+</template>
 </section>
 </main>
+
