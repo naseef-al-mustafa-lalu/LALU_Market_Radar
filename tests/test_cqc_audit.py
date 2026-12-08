@@ -23,3 +23,17 @@ def test_classify_the_three_outcomes():
     assert out["A11111"]["category"] == "replacement_registered" and out["A11111"]["cqc_location_id"] == "NEW"
     assert out["A22222"]["category"] == "same_site_other_registration" and out["A22222"]["other_ods"] in ("A11111", "B99999") and out["A22222"]["dereg_date"] == "2024-05-06"
     assert out["A33333"]["category"] == "none_registered"
+
+
+def test_relationship_links_read_predecessors_and_successors_between_different_ods_codes():
+    loc_ods = {"NEW1": "B22222", "OLD1": "A11111", "OLD2": "A33333", "SAME": "B22222", "X": "C44444"}
+    details = [
+        {"locationId": "NEW1", "odsCode": "B22222", "relationships": [{"relatedLocationId": "OLD1", "type": "HSCA Predecessor", "reason": "Merger"},
+                                                                       {"relatedLocationId": "OLD2", "type": "HSCA Predecessor", "reason": "Merger"},
+                                                                       {"relatedLocationId": "SAME", "type": "HSCA Predecessor", "reason": "Change of provider"}]},
+        {"locationId": "OLD1", "odsCode": "A11111", "relationships": [{"relatedLocationId": "NEW1", "type": "HSCA Successor", "reason": "Merger"}]},
+        {"locationId": "X", "odsCode": "C44444", "relationships": [{"relatedLocationId": "NOT_HELD", "type": "HSCA Predecessor"}]},
+    ]
+    links = {(l["old_ods"], l["new_ods"]): l for l in a.relationship_links(details, loc_ods)}
+    assert set(links) == {("A11111", "B22222"), ("A33333", "B22222")}      # same-code and unknown links dropped; the successor entry duplicates the predecessor one
+    assert links[("A11111", "B22222")]["reason"] == "Merger"
