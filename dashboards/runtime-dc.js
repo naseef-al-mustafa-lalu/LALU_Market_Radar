@@ -197,7 +197,7 @@
     document.title = def.title || 'Customer Success';
     const top = BUNDLE.nav.find((t) => t.v === name) ? name : (BUNDLE.parent[name] || BUNDLE.nav[0].v);
     if (SOLO) { postHeight(); return; }
-    post({ type: 'view', tabs: BUNDLE.nav, tab: top });
+    post({ type: 'view', tabs: BUNDLE.nav, tab: top, page: name });   // page: the page itself, when it is a sub page of the top-level one
     if (!fromAtlas) post({ type: 'params', params: name === BUNDLE.nav[0].v ? {} : (V2() && PRACTICE_PAGES.test(name) && CODE ? { tab: name, code: CODE } : { tab: name }) });
   }
 

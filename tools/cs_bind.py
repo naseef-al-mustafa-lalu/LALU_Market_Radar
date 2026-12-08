@@ -356,4 +356,9 @@ def add_expansion_settings(tpl, script):
                             "expandUp2: (st.expand || {}).up2, setExpandUp2: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up2: parseFloat(e.target.value) || 0 }) }); }, "
                             "expandUp3: (st.expand || {}).up3, setExpandUp3: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up3: parseFloat(e.target.value) || 0 }) }); }, "
                             "expandMonths: (st.expand || {}).months, setExpandMonths: function (e) { self.setState({ expand: Object.assign({}, st.expand, { months: parseInt(e.target.value, 10) || 0 }) }); }, " + _SET_VALS, 1)
+    link = '<a href="#stages"'
+    if tpl.count(link) != 1:
+        raise AssertionError("the Settings menu anchor was not found once")
+    item = '<a href="#expansion" style="padding: 12px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #232A42">Expansion review</a>\n'
+    tpl = tpl.replace(link, item + link, 1)   # the section has its own menu entry, in page order: without one it shows under every tab
     return tpl.replace(_SET_SECTION_AT, _SET_SECTION + _SET_SECTION_AT, 1), script

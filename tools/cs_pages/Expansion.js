@@ -32,7 +32,6 @@ renderVals() {
   const tile = function (label, value, sub, color) { return { label: label, value: value, sub: sub, color: color || '#232A42' }; };
   const models = Array.from(new Set((X.rows || []).map(function (r) { return r.m; }))).sort();
   const opt = function (v, l, cur) { return { v: v, l: l, sel: v === cur }; };
-  const upl = function (u) { return u ? ' · ' + u + '% uplift' : ''; };
   const OV = X.offset || {}, OC = OV.counts || {}, OP = OV.params || { off1: 150, off2: 125 };
   const ovAll = (OV.rows || []).filter(function (r) {
     if (st.ovTier !== 'all' && String(r.tier) !== st.ovTier) return false;
@@ -80,9 +79,7 @@ renderVals() {
     isGrowth: !isOff, isOffset: isOff, showGrowth: function () { self.setState({ view: 'growth' }); }, showOffset: function () { self.setState({ view: 'offset' }); },
     growthBorder: btn(!isOff)[0], growthBg: btn(!isOff)[1], offsetBorder: btn(isOff)[0], offsetBg: btn(isOff)[1],
     offKpis: [tile('Practices above 100%', fmt(OC.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers'),
-              tile('Priority 1', fmt(OC.t1 || 0), OP.off1 + '% covered or more' + upl(OP.up1), '#8F1D1A'),
-              tile('Priority 2', fmt(OC.t2 || 0), OP.off2 + '% to under ' + OP.off1 + '%' + upl(OP.up2), '#8A3B00'),
-              tile('Priority 3', fmt(OC.t3 || 0), '100% to under ' + OP.off2 + '%' + upl(OP.up3)),
+              tile('By priority', fmt(OC.t1 || 0) + ' / ' + fmt(OC.t2 || 0) + ' / ' + fmt(OC.t3 || 0), 'Priority 1 / 2 / 3: ' + OP.off1 + '% / ' + OP.off2 + '% / 100% covered or more', '#8F1D1A'),
               tile('Estimated extra ACV', gbp(OC.uplift || 0), ''),
               tile('Fees above the subscription', gbp(OC.surplus || 0), 'Since go-live, across these practices')],
     ovRows: ovList, ovQ: st.ovQ, onOvQuery: function (e) { self.setState({ ovQ: e.target.value }); },
