@@ -83,7 +83,13 @@ def main():
     england = [r for r in rest.select_all("gp_practices", COLS, order="ods_code") if r.get("country") == "England" and r.get("cqc_location_id")]
     loc_ods = {r["cqc_location_id"]: r["ods_code"] for r in england}
     detail_ids = sorted({i for i in loc_ods if i})
-    links = relationship_links(cqc.fetch_details(getj, detail_ids), loc_ods)
+    details = cqc.fetch_details(getj, detail_ids)
+    missing = sorted({r.get("relatedLocationId") for d in details for r in (d.get("relationships") or []) if r.get("relatedLocationId") and r.get("relatedLocationId") not in loc_ods})
+    for d in cqc.fetch_details(getj, missing):   # the old location of a practice Atlas has since re-linked is no longer held: read its ODS code from CQC
+        if norm_ods(d.get("odsCode")):
+            loc_ods[d["locationId"]] = norm_ods(d["odsCode"])
+    links = relationship_links(details, loc_ods)
+    print(f"related locations not held in Atlas, read from CQC: {len(missing)}")
     reasons = Counter(l["reason"] or "none given" for l in links)
     print(f"CQC locations read for relationships: {len(detail_ids)}; practice-to-practice links: {len(links)}; reasons: " + ", ".join(f"{k}: {v}" for k, v in reasons.most_common(6)))
     if os.environ.get("APPLY") != "1":
