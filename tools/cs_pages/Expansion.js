@@ -54,13 +54,13 @@ renderVals() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
   const downloadOv = function () {
-    csvOf(['Practice', 'Code', 'Patients under management', 'Price per patient per month', 'Uplift %', 'Threshold', 'Covered since go-live %', 'Year at pace %', 'Fees since go-live', 'Subscription since go-live', 'Surplus', 'Renewal', 'CSM sentiment', 'ACV uplift'],
-      ovAll.map(function (r) { return [r.n, r.c, r.pum, r.price, r.upPct, TL[r.tier], r.since, r.pace, r.fees, r.cost, r.surplus, r.renewal, r.csm, r.uplift]; }), 'fee-offset-above-100.csv');
+    csvOf(['Practice', 'Code', 'Patients under management', 'Price per patient per month', 'Uplift %', 'Threshold', 'Covered since go-live %', 'Year at pace %', 'Fees since go-live', 'Subscription since go-live', 'Surplus', 'ACV uplift'],
+      ovAll.map(function (r) { return [r.n, r.c, r.pum, r.price, r.upPct, TL[r.tier], r.since, r.pace, r.fees, r.cost, r.surplus, r.uplift]; }), 'fee-offset-above-100.csv');
   };
   const unWhy = {}; (X.unassessed || []).forEach(function (u) { (unWhy[u.why] = unWhy[u.why] || []).push(u.c); });
   const isOff = st.view === 'offset', btn = function (on) { return on ? ['#1F4FB8', '#E6EDFB'] : ['#C5CCD5', '#FFFFFF']; };
-  const specs = { ovRows: { cols: [['n', 'Practice'], ['pumV', 'PuM', 'right'], ['priceV', 'Price per patient', 'right'], ['upPctV', 'Uplift %', 'right'], ['tierV', 'Threshold'], ['sinceV', 'Covered since go-live', 'right'], ['paceV', 'Year at pace', 'right'],
-                                  ['feesV', 'Fees since go-live', 'right'], ['costV', 'Subscription since go-live', 'right'], ['surV', 'Surplus', 'right'], ['renV', 'Renewal'], ['se', 'CSM sentiment'], ['upV', 'ACV uplift', 'right']] },
+  const specs = { ovRows: { cols: [['n', 'Practice'], ['pumV', 'PuM', 'right'], ['priceV', 'Price', 'right'], ['upPctV', 'Uplift %', 'right'], ['tierV', 'Threshold'], ['sinceV', 'Covered', 'right'], ['paceV', 'Year at pace', 'right'],
+                                  ['feesV', 'Fees', 'right'], ['costV', 'Subscription', 'right'], ['surV', 'Surplus', 'right'], ['upV', 'ACV uplift', 'right']] },
     rows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['base', 'Signed for', 'right'], ['now', 'List now', 'right'], ['chg', 'Change', 'right'], ['move', 'Tier'], ['arrV', 'Contracted ARR', 'right'], ['upV', 'Est. extra a year', 'right'], ['stV', 'Review'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] } };
   const csv = function () {
     const cell = function (v) { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
