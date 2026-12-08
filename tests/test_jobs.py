@@ -132,6 +132,22 @@ def test_blocked_feed_falls_back_without_retrying_the_block(monkeypatch):
         jobs.fetch_all(get=blocked)                                                                     # no fallback: fails, naming the status
 
 
+def test_empty_200_is_treated_like_a_block(monkeypatch):
+    """The feed answered 200 with an empty body (ET: 'syntax error: line 1, column 0'): retried, then read through the fallback."""
+    monkeypatch.setattr(jobs, "MIN_EXPECTED", 1)
+    monkeypatch.setattr(jobs.time, "sleep", lambda s: None)
+    empty = "<results><totalResults>1</totalResults></results>"
+    def blank(url, **kw):
+        return _R(200, "")
+    def via_proxy(url, **kw):
+        return _R(200, XML if kw["params"]["page"] == 1 else empty)
+    adverts, _ = jobs.fetch_all(get=blank, fallback=via_proxy)
+    assert adverts and jobs.SCAN["via"] == "supabase"
+    import pytest
+    with pytest.raises(RuntimeError, match="not XML"):
+        jobs.fetch_all(get=blank)
+
+
 def test_scan_guard_skips_a_recent_scan():
     from datetime import datetime, timezone
     from src import ingest

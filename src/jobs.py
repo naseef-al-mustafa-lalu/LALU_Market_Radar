@@ -90,6 +90,17 @@ def proxy_get(supabase_url, key):
     return get
 
 
+def usable(r):
+    """A page worth parsing: HTTP 200 with well-formed XML. The feed sometimes answers 200 with an empty body or a block page ("syntax error: line 1, column 0")."""
+    if r is None or r.status_code != 200:
+        return False
+    try:
+        ET.fromstring(r.text)
+        return True
+    except ET.ParseError:
+        return False
+
+
 def fetch_all(get=requests.get, pause=0.5, max_pages=400, fallback=None):
     """Every live advert, newest first. Raises if the scan looks incomplete. A 403 is a block, not a blip: it is not retried, and with a
     fallback reader the scan carries on through that instead."""
@@ -101,27 +112,27 @@ def fetch_all(get=requests.get, pause=0.5, max_pages=400, fallback=None):
         for attempt in range(3):
             try:
                 r = get(FEED, params={"limit": 100, "page": page, "sort": "publicationDateDesc"}, headers=HEADERS, timeout=90)
-                if r.status_code == 200:
+                if usable(r):
                     break
                 if r.status_code == 403:
                     break
             except requests.RequestException:
                 r = None
             time.sleep(2 * (attempt + 1))
-        if r is not None and r.status_code == 403 and fallback is not None and get is not fallback:
+        if r is not None and (r.status_code == 403 or not usable(r)) and fallback is not None and get is not fallback:
             get, SCAN["via"] = fallback, "supabase"          # blocked: read this and every later page through the edge function
             for attempt in range(3):
                 try:
                     r = get(FEED, params={"limit": 100, "page": page, "sort": "publicationDateDesc"}, headers=HEADERS, timeout=90)
-                    if r.status_code == 200:
+                    if usable(r):
                         break
                 except requests.RequestException:
                     r = None
                 time.sleep(2 * (attempt + 1))
-        if r is None or r.status_code != 200:
+        if not usable(r):
             snippet = re.sub(r"<[^>]+>|\s+", " ", str(getattr(r, "text", "") or ""))[:100].strip()
             via = ", also via Supabase" if SCAN["via"] == "supabase" else ""
-            raise RuntimeError(f"NHS Jobs feed failed on page {page}" + (f" (HTTP {r.status_code}{via}: {snippet})" if r is not None else ""))
+            raise RuntimeError(f"NHS Jobs feed failed on page {page}" + (f" (HTTP {r.status_code}{via}{', not XML' if r.status_code == 200 else ''}: {snippet})" if r is not None else ""))
         t, rows = parse_page(r.text)
         total = total or t
         if not rows:

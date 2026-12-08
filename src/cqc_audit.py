@@ -1,5 +1,5 @@
 """Compare Atlas's practices that look closed or merged with CQC's live register, and store what CQC says (table cqc_audit) for the Mergers review page.
-Read-only against CQC. For each Active practice that CQC shows as Deregistered, or that has no list size (not a Y-code service), look at every CQC location at its postcode:
+Read-only against CQC. For each England practice that CQC shows as Deregistered, or that has no list size (not a Y-code service), look at every CQC location at its postcode:
   replacement_registered        a Registered location carries the same ODS code: the practice carries on and Atlas holds an old registration (an operator change; fix with the relink)
   same_site_other_registration  no Registered location with its ODS code, but another practice's ODS code is Registered at the same address (a likely merger or new ODS code)
   none_registered               nothing is Registered at the address: CQC treats it as closed
@@ -16,7 +16,7 @@ COLS = "ods_code,postcode,cqc_status,cqc_location_id,total_patients,status,count
 
 
 def targets(rows):
-    return [r for r in rows if r.get("status") == "Active" and r.get("postcode") and r.get("country") in ("England", "Wales", "Scotland")
+    return [r for r in rows if r.get("status") == "Active" and r.get("postcode") and r.get("country") == "England"
             and (r.get("cqc_status") == "Deregistered" or (not (r.get("total_patients") or 0) and not str(r["ods_code"]).startswith("Y")))]
 
 
