@@ -47,7 +47,7 @@ async function ctLoadPage() {
     if (counts) { if (counts.error) throw counts.error; ctSrvCounts = counts.data; }
     if (osc && !osc.error) ctOscar = osc.data;
     const d = page.data || {}; ctSrvRows = (d.rows || []).map(ctWrap); ctSrvTotal = d.total || 0; ctSrvEligible = d.eligible || 0; ctSrvRe = { total: d.total || 0, eligible: d.eligible || 0, suppressed: d.suppressed || 0, due: d.due || 0, paused: !!d.paused, heldBy: d.held_by || {}, returnedIn: !!d.returned_in_audience }; if (ctMode === "reengage") { const seen = new Set(); ctSrvDq = (d.reasons || []).filter(v => { const k = ctDqLabel(v); if (seen.has(k)) return false; seen.add(k); return true; }); }   // HubSpot names (BAD_TIMING) and labels (Bad Timing) are one reason
-    ctSrvReady = true; ctSrvBusy = false; const q = $("ct-q"), pos = q && document.activeElement === q ? q.selectionStart : null; renderContacts(); if (pos != null) { const n = $("ct-q"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+    ctSrvReady = true; ctSrvBusy = false; renderContacts();
   } catch (e) { ctSrvBusy = false; $("ct-body").innerHTML = `<p class="p-6 text-sm text-rose-700">Could not load contacts: ${esc(e.message || e)}</p>`; }
 }
 async function ctLoadMore() {   // exactly 100 more, added to the list: nothing already shown is fetched again
@@ -258,7 +258,9 @@ function ctSettings() {
 function renderContacts() {
   const box = $("ct-body"); if (!box || (currentTab !== "contacts" && !(currentTab === "settings" && ctSub === "settings"))) return;   // contacts settings also draw inside Admin › Settings
   $("ct-sub").querySelectorAll("button").forEach(b => b.className = "px-3 py-1 rounded-md " + (b.dataset.c === ctSub ? "bg-white shadow-sm" : "text-slate-500"));
+  const q = $("ct-q"), pos = q && document.activeElement === q ? [q.selectionStart, q.selectionEnd] : null;   // a redraw replaces the search box: keep the cursor so typing is not cut off
   box.innerHTML = ctSub === "review" ? ctReview() : ctSub === "segments" ? ctSegmentsHub() : ctSub === "neverbounce" ? ctNeverbounce() : ctSub === "apollo" ? ctApolloView() : ctSub === "settings" ? ctSettings() : ctList();
+  if (pos) { const n = $("ct-q"); if (n) { n.focus(); n.setSelectionRange(pos[0], pos[1]); } }
   }
 let ctQT = null;
 const ctRefilter = () => { ctShown = 100; clearTimeout(ctQT); ctQT = setTimeout(ctLoadPage, 250); };
