@@ -822,6 +822,9 @@ def test_lifecycle_fields_for_customers_and_churned_practices():
     assert (live["hubspot_product"], live["hubspot_product_service"], live["hubspot_first_start"], live["hubspot_churned_date"], live["hubspot_signed_size"], live["hubspot_company_status"]) == ("sar", "eMR+", "2024-03-01", None, 9000, "Current Customer") and live["hubspot_size_history"] == [["2024-02-20", 9000]]
     gone = hsy.lifecycle_fields([{"id": "2", "company_status": "Ex-Customer"}], [], {}, ["s2"], sv, {}, 7000)
     assert (gone["hubspot_product"], gone["hubspot_product_service"], gone["hubspot_first_start"], gone["hubspot_churned_date"], gone["hubspot_signed_size"]) == ("all", "eMR+", "2022-04-20", "2025-06-30", None)      # a paid customer with no contracted size is not guessed from the company list size
+    named = {"s9": {"hs_name": "The Lakes Medical Practice", "current_subscription": None, "contract_start_date": "2024-03-01", "hs_start_date": None, "date_churned": None}}
+    lk = hsy.lifecycle_fields([{"id": "3", "company_status": "Current Customer"}], ["d1"], deals, ["s9"], named, {"d1": 9000}, 8800)
+    assert lk["hubspot_product"] == "all"      # a Service named after the practice has no product word: the won deal's Product / Service ("eMR+") decides
     assert hsy.service_product({"hs_name": "ReportSure Self Service"}) == "self" and hsy.service_product({"hs_name": "x", "current_subscription": "PAYG"}) == "payg"
 
 

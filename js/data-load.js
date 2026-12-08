@@ -151,9 +151,9 @@ function stateFromUrl() {
     netKind = ["pcn", "group", "federation", "icb"].includes(u.get("nk")) ? u.get("nk") : "pcn";
     currentTab = TABS.includes(u.get("tab")) ? u.get("tab") : "dashboards";
     { const dd = dbDef(u.get("db")); if (dd) dbCurrent = dd.id; } try { dbParams = JSON.parse(u.get("dp") || "{}") || {}; } catch (e) { dbParams = {}; }
-    setDataSub(["overview", "sources", "audit", "branches", "pricing"].includes(u.get("ds")) ? u.get("ds") : "overview");
+    setDataSub(["overview", "sources", "audit", "branches", "mergers", "connections", "pricing"].includes(u.get("ds")) ? u.get("ds") : "overview");
     ctSub = ["contacts", "review", "segments", "neverbounce", "settings"].includes(u.get("cs")) ? u.get("cs") : "contacts";
-    setSigSub(["feed", "mergers", "jobs", "settings"].includes(u.get("ss")) ? u.get("ss") : "feed");
+    setSigSub(["feed", "jobs", "settings"].includes(u.get("ss")) ? u.get("ss") : "feed");
   } finally { restoringUrl = false; }
   return u.get("open");
 }
@@ -161,7 +161,7 @@ window.addEventListener("popstate", () => { if (!$("app").classList.contains("hi
 
 /* ---------- tabs ---------- */
 const TABS = ["practices", "networks", "revenue", "signals", "audiences", "contacts", "dashboards", "cspractices", "csconversion", "csexpansion", "tasks", "data", "admin", "settings"]; let currentTab = "dashboards";
-const SUBNAV = { networks: "net-kinds", revenue: "rev-sub", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
+const SUBNAV = { networks: "net-kinds", signals: "sig-sub", audiences: "sig-sub", contacts: "ct-sub", dashboards: "db-sub", tasks: "tasks-sub", csconversion: "conv-sub" };   // Data's sub-pages are in the Admin side menu   // tab -> its sub-tab strip in the second row (#subnav)
 window.addEventListener("resize", () => { if (!$("subnav").classList.contains("hidden")) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px"; });
 let lastPage = "dashboards";   // the page to go back to when leaving Admin
 function showTab(which, fromUrl) {
@@ -174,9 +174,9 @@ function showTab(which, fromUrl) {
   navActive(which);     // nav.js: highlights the menu item and its group
   const strip = SUBNAV[which] || "page-sub"; $("subnav").classList.remove("hidden");      // the second row is always there (no page jump); pages without sub tabs show their name
   for (const id of Object.values(SUBNAV).concat("page-sub", "cs-sub")) $(id).classList.toggle("hidden", id !== strip);
-  if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices", csexpansion: "Expansion" }[which] || "";
+  if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices", csexpansion: "Expansion", revenue: "TAM Estimate" }[which] || "";
   if (strip) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px";
-  if (which === "revenue") { renderRevenue(); if (revSub === "pum") renderPum(); }
+  if (which === "revenue") renderRevenue();
   if (which === "audiences") loadAudiences();
   if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (typeof csGo === "function") csGo("Main"); }
   if (typeof dbAliasOn === "function" && dbAliasOn(which)) openCsPage(which);

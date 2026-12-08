@@ -686,6 +686,9 @@ def lifecycle_fields(companies, deal_ids, deals, service_ids, services, line_qty
     starts = [sv["_start"] for sv in (paid or svs) if sv["_start"]] or [_date(d.get("closedate")) for _, d in won if _date(d.get("closedate"))]
     ps = last[1].get("product___service") or None
     product = main["_product"] if main else None
+    if product is None and ps:   # a Service named after the practice carries no product word: the won deal's Product / Service says which plan it is
+        t = ps.lower()
+        product = "sar" if "sar" in t else "all" if "emr+" in t or "emr plus" in t else "self" if "emr" in t else None
     hist = sorted(((_date(d.get("closedate")), contract_patients(d, (line_qty or {}).get(i), list_size_value)) for i, d in ((i, deals[i]) for i in deal_ids if i in deals and deals[i].get("hs_is_closed_won") == "true"
                                                                                                        and deals[i].get("pipeline") in (PIPELINE_WON | {PIPELINE_RENEWALS}))), key=lambda x: x[0] or "")
     hist = [[d, n] for d, n in hist if d and n]
