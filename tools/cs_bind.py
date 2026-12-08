@@ -362,3 +362,18 @@ def add_expansion_settings(tpl, script):
     item = '<a href="#expansion" style="padding: 12px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #232A42">Expansion review</a>\n'
     tpl = tpl.replace(link, item + link, 1)   # the section has its own menu entry, in page order: without one it shows under every tab
     return tpl.replace(_SET_SECTION_AT, _SET_SECTION + _SET_SECTION_AT, 1), script
+
+
+_SAVE_OLD = (' <template data-sc="if" value="{{canSave}}"><button type="button" onClick="{{saveSettings}}" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: #232A42; color: #FFFFFF; '
+             'font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Save settings</button> <span>{{savedText}}</span></template>')
+_SAVE_BAR = ('<template data-sc="if" value="{{canSave}}"><div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 12px"><span style="font-size: 13px; color: #5B6678">{{savedText}}</span>'
+             '<button type="button" onClick="{{saveSettings}}" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 0; background: #232A42; color: #FFFFFF; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">'
+             'Save settings</button></div></template>\n')
+
+
+def settings_save_bar(tpl):
+    """Settings: the Save settings button leaves the foot of the first section for a bar above every section, so it is there on whichever tab Atlas shows."""
+    if tpl.count(_SAVE_OLD) != 1 or tpl.count('<section id="reasons"') != 1:
+        raise AssertionError("the Settings save button anchors were not found once")
+    return tpl.replace(_SAVE_OLD, "", 1).replace('<section id="reasons"', _SAVE_BAR + '<section id="reasons"', 1)
+

@@ -188,6 +188,7 @@ _fee = re.compile(r"tile\('Fee-paying share', feeO \+ '%', ('Minimum '[^;]*?), '
 assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile not found'
 _pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
 pages['Settings']['tpl'], pages['Settings']['script'] = cs_bind.add_expansion_settings(pages['Settings']['tpl'], pages['Settings']['script'])   # Expansion review thresholds
+pages['Settings']['tpl'] = cs_bind.settings_save_bar(pages['Settings']['tpl'])   # Save settings above every section, not only the first
 pages['Account']['tpl'], pages['Account']['script'] = cs_bind.add_expansion_to_account(pages['Account']['tpl'], pages['Account']['script'])   # contract size and expansion block on the profile
 _cp = pathlib.Path(__file__).resolve().parent / 'cs_pages'
 pages['Expansion'] = cs_bind.expansion_page(pages['Conversion']['tpl'], (_cp / 'Expansion.html').read_text(), (_cp / 'Expansion.js').read_text(), (_cp / 'Main.js').read_text())
