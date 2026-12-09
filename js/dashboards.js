@@ -17,10 +17,10 @@ function convStrip() {
 }
 function setConvSub(v) { convSub = v; try { localStorage.setItem("atlas.conv", v); } catch (e) { /* private mode */ } showTab("csconversion"); }
 document.querySelectorAll("#conv-sub [data-cv]").forEach((b) => (b.onclick = () => setConvSub(b.dataset.cv)));
-let expSub = (() => { try { return localStorage.getItem("atlas.exp") === "offset" ? "offset" : "growth"; } catch (e) { return "growth"; } })();   // Expansion: list size growth, or fee offset above 100%
+let expSub = "growth";   // Expansion: list size growth (always the first view), or fee offset above 100%
 const csPageOf = (tab) => (tab === "csexpansion" && expSub === "offset" ? "ExpansionOffset" : DB_ALIAS[tab]);
 function expStrip() { document.querySelectorAll("#exp-sub [data-ex]").forEach((b) => { const on = b.dataset.ex === expSub; b.className = "px-3 py-1 rounded-md " + (on ? "bg-white shadow-sm" : "text-slate-500"); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }); }
-function setExpSub(v) { expSub = v === "offset" ? "offset" : "growth"; try { localStorage.setItem("atlas.exp", expSub); } catch (e) { /* private mode */ } showTab("csexpansion"); }
+function setExpSub(v) { expSub = v === "offset" ? "offset" : "growth"; showTab("csexpansion"); }
 document.querySelectorAll("#exp-sub [data-ex]").forEach((b) => (b.onclick = () => setExpSub(b.dataset.ex)));
 const SECTION_LABEL = { Summary: "Overview" };   // the CS Overview's first section is called Overview in Atlas
 function csGo(page) {   // move the CS frame to a page, unless it is there already or Atlas is following the frame
@@ -85,7 +85,7 @@ function dbStrip() {
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "section-click", i }, location.origin); };
     strip.appendChild(b);
   });
-  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(dbCurrent === "cs" && CS_TAB_OF[t.v]))) {   // promoted CS pages are in the top menu instead
+  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(dbCurrent === "cs" && CS_TAB_OF[t.v]) && !(dbCurrent === "sales" && (t.v === "targets" || t.v === "recon")))) {   // promoted CS pages are in the top menu instead; Targets and Reconciliation are in Admin > Dashboards and syncs
     const b = document.createElement("button"); b.type = "button"; b.dataset.dbpage = t.v; b.textContent = t.label; b.className = "px-3 py-1 rounded-md " + (t.v === vw.tab ? "bg-white shadow-sm" : "text-slate-500");
     if (t.v === vw.tab) b.setAttribute("aria-current", "page");
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: t.v } }, location.origin); };
@@ -143,7 +143,7 @@ window.addEventListener("message", e => {
     if (e.data.dashboard === "cs" && dbCurrent === "cs" && (currentTab === "dashboards" || dbAliasOn(currentTab))) {   // only while the frame is on screen
       const t = CS_TAB_OF[e.data.tab] || "dashboards";
       if (t === "csconversion" && convSub !== "freemium") { convSub = "freemium"; try { localStorage.setItem("atlas.conv", "freemium"); } catch (err) { /* private mode */ } }   // landed on the freemium page from inside the dashboard
-      if (t === "csexpansion") { expSub = (e.data.page || e.data.tab) === "ExpansionOffset" ? "offset" : "growth"; try { localStorage.setItem("atlas.exp", expSub); } catch (err) { /* private mode */ } expStrip(); }
+      if (t === "csexpansion") { expSub = (e.data.page || e.data.tab) === "ExpansionOffset" ? "offset" : "growth"; expStrip(); }
       if (t !== currentTab) { dbFollowing = true; try { showTab(t); } finally { dbFollowing = false; } }
     }
   }

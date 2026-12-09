@@ -523,13 +523,16 @@ def test_cover_chart_fix_scales_bars_and_columns_to_the_data():
     assert "coverMax" in s2 and "m[1] * 1.5" not in s2 and "v.coverLine = " in s2 and s2.index("var coverMax") < s2.index("v.coverMonths")
 
 
-def test_settings_save_button_moves_above_the_sections():
+def test_settings_save_button_leaves_the_page_for_atlas_header():
     import sys
     sys.path.insert(0, "tools")
     import cs_bind
     tpl = '<main>' + cs_bind._SAVE_OLD.join(['<section id="reasons"><p>Match counts.', '</p></section>']) + '<section id="types"></section></main>'
-    out = cs_bind.settings_save_bar(tpl)
-    assert out.count("Save settings") == 1 and out.index("Save settings") < out.index('<section id="reasons"') and "{{savedText}}" in out
+    script = ("const save = function () { x.then(function (r) { self.setState({ saved: r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.' }); }); };\n"
+              "  return {\n    saveSettings: save, savedText: st.saved };")
+    t2, s2 = cs_bind.settings_save_bar(tpl, script)
+    assert "Save settings" not in t2 and "{{saveSettings}}" not in t2
+    assert "window.__csDoSave = save;" in s2 and "type: 'save-state'" in s2 and s2.index("window.__csDoSave") < s2.index("saveSettings: save")
 
 
 def test_offset_thresholds_come_from_settings_and_fall_back_when_they_do_not_make_sense():
@@ -540,3 +543,4 @@ def test_offset_thresholds_come_from_settings_and_fall_back_when_they_do_not_mak
     for bad in ({"off1": 110, "off2": 120}, {"off1": 150, "off2": 90}, {"off1": 0, "off2": 0}):
         p = expansion.params({"expand": bad})
         assert (p["off1"], p["off2"]) == (150.0, 125.0), bad
+
