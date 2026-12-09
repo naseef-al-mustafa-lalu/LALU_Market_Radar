@@ -364,13 +364,21 @@ def writeback_found(rest, key, req=requests.request):
     return done, failed
 
 
+# Who counts as the practice's contact for the Practice Manager test: the Practice Manager in any of its forms (Practice Manager, Practice/Business Manager, Practice Business Manager, Practice & Business
+# Manager), the Business Manager, the General Manager and the Senior or Managing Partner. Operations and Office Managers do not count (champions to bring in alongside, not the contact).
+# The same pattern is in the database function apollo_buyer_title (migration 152), which the queue's "No PM contact" filter uses.
+BUYER_TITLE = re.compile(r"practice\s*(/|&|and)?\s*(business\s*)?manager|\b(business|general)\s+manager\b|\b(senior|managing|management)\s+partner\b", re.I)
+
+
 def coverage(rest):
-    """Practices with a Practice Manager and at least one other Main-role contact (counted from the stored contacts that have an address)."""
-    practices = {r["ods_code"] for r in rest.select_all("gp_practices", "ods_code", order="ods_code")}
+    """England's active practices with a buyer (see BUYER_TITLE) and at least one other Main-role contact, counted from the stored contacts that have an address. Merged and closed practices, Wales,
+    Scotland and the Y-code organisations that are not GP practices are left out, as in the review lists."""
+    practices = {r["ods_code"] for r in rest.select_all("gp_practices", "ods_code,country,status,merged_into", order="ods_code")
+                 if r.get("country") == "England" and r.get("status") == "Active" and not r.get("merged_into") and not str(r["ods_code"]).startswith("Y")}
     pm, other = {}, {}
     for r in rest.select_all("contacts_full", "ods_code,job_title,email,role_tier", order="contact_urn", params={"email": "not.is.null", "role_tier": "in.(A,B)"}):
         o = r["ods_code"]
-        if re.search(r"practice\s*(/\s*business\s*)?manager", r.get("job_title") or "", re.I):
+        if BUYER_TITLE.search(r.get("job_title") or ""):
             pm[o] = pm.get(o, 0) + 1
         else:
             other[o] = other.get(o, 0) + 1
