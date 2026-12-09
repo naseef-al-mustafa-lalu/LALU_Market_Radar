@@ -2619,8 +2619,8 @@ def test_disqualified_leads_offer_the_other_contacts_on_a_lead():
 
 def test_apollo_coverage_counts_the_buyer_titles_in_england_only():
     from src import apollo
-    yes = ["Practice Manager", "practice/business manager", "Practice Business Manager", "Practice & Business Manager", "Business Manager", "General Manager", "Deputy Practice Manager", "Senior Partner", "Managing Partner", "Management Partner", "Senior Partner/PCN Clinical Director"]
-    no = ["Operations Manager", "Practice Operations Manager", "Office Manager", "GP Partner", "Business Partner", "Business/Finance Manager", "HR Manager", "Business Development Manager", "", None]
+    yes = ["Practice Manager", "practice/business manager", "Practice Business Manager", "Practice & Business Manager", "Business Manager", "General Manager", "Deputy Practice Manager", "Senior Partner", "Managing Partner", "Management Partner", "Senior Partner/PCN Clinical Director", "Chief Operating Officer", "COO", "Director of Operations"]
+    no = ["Operations Manager", "Practice Operations Manager", "Office Manager", "GP Partner", "Business Partner", "Chief Executive Officer", "Managing Director", "Operations Director of Nursing", "Business/Finance Manager", "HR Manager", "Business Development Manager", "", None]
     assert all(apollo.BUYER_TITLE.search(t) for t in yes) and not any(apollo.BUYER_TITLE.search(t or "") for t in no)
 
     class Rest:
