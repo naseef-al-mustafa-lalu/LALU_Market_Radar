@@ -87,9 +87,9 @@ def duration(sec):
     return "%dm %02ds" % divmod(int(sec), 60)
 
 
-def report_text(dashboard, mode, status, total, agree, changed, written, open_items, run_id, timings=None):
+def report_text(dashboard, mode, status, total, agree, changed, written, open_items, run_id, timings=None, unverified=0):
     """The run report (also stored in dashboard_sync_runs.report and posted to Slack): checks, what changed, what is open."""
-    lines = [f"Dashboard sync ({dashboard}, {mode} run #{run_id}): {status.replace('_', ' ')}", f"Checks: {agree} of {total} agree"]
+    lines = [f"Dashboard sync ({dashboard}, {mode} run #{run_id}): {status.replace('_', ' ')}", f"Checks: {agree} of {total} agree" + (f" ({unverified} event checks are not verified and cannot block: see Open)" if unverified else "")]
     if changed is not None:
         lines.append("Changed: " + (", ".join(f"{k} {v}" for k, v in sorted(changed.items()) if k != "api_calls") or "nothing"))
     lines.append(f"Datasets written: {written}")
@@ -124,6 +124,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         t2 = time.monotonic()
         timings = {"pull": t1 - t0, "build and gate": t2 - t1}
         ok, total, agree = gate(built["checks"])
+        nu = sum(1 for c in built["checks"] if not c.get("agree") and is_unverified(c))
         # HubSpot keeps changing while a long pull and build run, so two independent counts taken minutes apart can differ by a record or two. A failed gate is therefore settled: read what changed since
         # the pull began (a small, quick read), build and check again, up to SETTLE_RETRIES times. A real error does not go away and still fails; a timing difference converges to an exact match.
         settled = 0
@@ -135,6 +136,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             built = build(rest, "changes")
             timings["settling"] = timings.get("settling", 0) + time.monotonic() - t3
             ok, total, agree = gate(built["checks"])
+            nu = sum(1 for c in built["checks"] if not c.get("agree") and is_unverified(c))
         if settled:
             pulled["notes"] = (pulled.get("notes") or []) + [f"The checks were settled with {settled} more read{'' if settled == 1 else 's'} of what changed in HubSpot while the run was working" + (" and then agreed" if ok else " and still did not agree")]
         written = 0
@@ -143,7 +145,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             datasets = built["datasets"]
             planned = len(datasets) + (0 if "sync_runs" in datasets else 1)
             add_run(datasets, {"started_at": now.isoformat(), "mode": mode, "status": "ok", "records": pulled.get("records"), "checks_agree": agree, "checks_total": total,
-                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, (pulled.get("notes") or []) + (built.get("open") or []), run_id, timings)})
+                               "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, (pulled.get("notes") or []) + (built.get("open") or []), run_id, timings, nu)})
         keep = (not ok) and (not on) and env.get("DASHBOARD_SYNC_KEEP_FAILED") == "1" and target != "sales"   # investigation only: a failed build is still written to the SHADOW dashboard so it can be inspected
         if ok or keep:
             t3 = time.monotonic()
@@ -154,7 +156,7 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
             if ok:   # a failed build kept for inspection never moves the cut
                 rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
-        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (pulled.get("notes") or []) + (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings)
+        text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (pulled.get("notes") or []) + (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings, nu)
         finish_run(rest, run_id, status, ended(), records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)
         try:
