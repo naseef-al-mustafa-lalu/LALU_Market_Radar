@@ -2619,8 +2619,8 @@ def test_disqualified_leads_offer_the_other_contacts_on_a_lead():
 
 def test_apollo_coverage_counts_the_buyer_titles_in_england_only():
     from src import apollo
-    yes = ["Practice Manager", "practice/business manager", "Practice Business Manager", "Practice & Business Manager", "Business Manager", "General Manager", "Deputy Practice Manager", "Senior Partner", "Managing Partner", "Management Partner", "Senior Partner/PCN Clinical Director", "Chief Operating Officer", "COO", "Director of Operations", "Head of Operations", "Operations Manager", "Practice Operations Manager", "Practice/Operations Manager", "Practice Operations and Strategic Manager", "Practice Director", "Executive Manager", "Managing Business Partner", "Assistant Practice Manager"]
-    no = ["Practice Systems & Data Manager", "Office Manager", "Administration Manager", "GP Partner", "Business Partner", "Chief Executive Officer", "Managing Director", "Head of Nursing", "Business/Finance Manager", "HR Manager", "Business Development Manager", "", None]
+    yes = ["Practice Manager", "practice/business manager", "Practice Business Manager", "Practice & Business Manager", "Business Manager", "General Manager", "Deputy Practice Manager", "Senior Partner", "Managing Partner", "Management Partner", "Senior Partner/PCN Clinical Director", "Chief Operating Officer", "COO", "Director of Operations", "Head of Operations", "Operations Manager", "Practice Operations Manager", "Practice/Operations Manager", "Practice Operations and Strategic Manager", "Practice Director", "Executive Manager", "Managing Business Partner", "Assistant Practice Manager", "Chief Executive Officer", "CEO", "Managing Director", "Administration Manager", "Practice Administration Manager"]
+    no = ["Practice Systems & Data Manager", "Office Manager", "GP Partner", "Business Partner", "Head of Nursing", "Business/Finance Manager", "HR Manager", "Business Development Manager", "", None]
     assert all(apollo.BUYER_TITLE.search(t) for t in yes) and not any(apollo.BUYER_TITLE.search(t or "") for t in no)
 
     class Rest:
@@ -2631,6 +2631,6 @@ def test_apollo_coverage_counts_the_buyer_titles_in_england_only():
                         {"ods_code": "Y1", "country": "England", "status": "Active", "merged_into": None}, {"ods_code": "A4", "country": "England", "status": "Active", "merged_into": "A1"},
                         {"ods_code": "A5", "country": "England", "status": "Closed", "merged_into": None}]
             return [{"ods_code": "A1", "job_title": "Practice Business Manager", "email": "a"}, {"ods_code": "A1", "job_title": "Senior Partner", "email": "b"},
-                    {"ods_code": "A2", "job_title": "Administration Manager", "email": "c"}, {"ods_code": "A2", "job_title": "Office Manager", "email": "d"}]
+                    {"ods_code": "A2", "job_title": "Practice Systems & Data Manager", "email": "c"}, {"ods_code": "A2", "job_title": "Office Manager", "email": "d"}]
     r = apollo.coverage(Rest())
     assert r == {"practices": 3, "no_practice_manager": 2, "fewer_than_two": 1, "covered": 1}      # A1 has a buyer and a second contact; A2 has no buyer; A3 has nobody; Wales, Y codes, merged and closed are not counted
