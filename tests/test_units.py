@@ -2615,3 +2615,22 @@ def test_disqualified_leads_offer_the_other_contacts_on_a_lead():
     rf = {}
     hsy.disqualified_leads(Hub(), ["1", "2", "3"], rf)
     assert rf["1"]["hs_re_mates"] == ["2"] and rf["2"]["hs_re_mates"] == ["1"] and rf["3"]["hs_re_mates"] is None
+
+
+def test_apollo_coverage_counts_the_buyer_titles_in_england_only():
+    from src import apollo
+    yes = ["Practice Manager", "practice/business manager", "Practice Business Manager", "Practice & Business Manager", "Business Manager", "General Manager", "Deputy Practice Manager", "Senior Partner", "Managing Partner", "Management Partner", "Senior Partner/PCN Clinical Director"]
+    no = ["Operations Manager", "Practice Operations Manager", "Office Manager", "GP Partner", "Business Partner", "Business/Finance Manager", "HR Manager", "Business Development Manager", "", None]
+    assert all(apollo.BUYER_TITLE.search(t) for t in yes) and not any(apollo.BUYER_TITLE.search(t or "") for t in no)
+
+    class Rest:
+        def select_all(self, table, columns="*", order="id", params=None, page=1000):
+            if table == "gp_practices":
+                return [{"ods_code": "A1", "country": "England", "status": "Active", "merged_into": None}, {"ods_code": "A2", "country": "England", "status": "Active", "merged_into": None},
+                        {"ods_code": "A3", "country": "England", "status": "Active", "merged_into": None}, {"ods_code": "W1", "country": "Wales", "status": "Active", "merged_into": None},
+                        {"ods_code": "Y1", "country": "England", "status": "Active", "merged_into": None}, {"ods_code": "A4", "country": "England", "status": "Active", "merged_into": "A1"},
+                        {"ods_code": "A5", "country": "England", "status": "Closed", "merged_into": None}]
+            return [{"ods_code": "A1", "job_title": "Practice Business Manager", "email": "a"}, {"ods_code": "A1", "job_title": "Senior Partner", "email": "b"},
+                    {"ods_code": "A2", "job_title": "Operations Manager", "email": "c"}, {"ods_code": "A2", "job_title": "Office Manager", "email": "d"}]
+    r = apollo.coverage(Rest())
+    assert r == {"practices": 3, "no_practice_manager": 2, "fewer_than_two": 1, "covered": 1}      # A1 has a buyer and a second contact; A2 has no buyer; A3 has nobody; Wales, Y codes, merged and closed are not counted
