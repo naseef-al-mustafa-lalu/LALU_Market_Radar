@@ -5,39 +5,43 @@ const ICON = (d) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 const ADMIN_ITEMS = [
   { k: "users", g: "General", label: "Users and teams", admin: true, icon: ICON('<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17 14.6c2 .5 3.2 2 3.6 4.4"/>') },
   { k: "businesses", g: "General", label: "Products", admin: true, icon: ICON('<path d="M4 20V6l7-3v17M11 9h9v11M7 8h1M7 12h1M7 16h1M15 13h1M15 16h1"/>') },
-  { k: "data", g: "Data", label: "Data", kids: true, icon: ICON('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>') },
-  { k: "dashboards", g: "Data", label: "Dashboards and syncs", icon: ICON('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>') },
+  { k: "data", g: "Data", label: "Data", kids: "data", icon: ICON('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>') },
+  { k: "audit", g: "Data", label: "Audit", kids: "audit", commercial: true, icon: ICON('<path d="M9 11l2 2 4-4"/><path d="M12 3l7 3v5c0 4.4-3 8.3-7 10-4-1.7-7-5.6-7-10V6l7-3Z"/>') },
+  { k: "dashboards", g: "Data", label: "Dashboards and syncs", kids: "dashboards", icon: ICON('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>') },
   { k: "settings", g: "Settings", label: "Settings", icon: ICON('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
-  { k: "audit", g: "Settings", label: "Audit log", admin: true, icon: ICON('<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/>') },
 ];
-const DATA_KIDS = [   // Data's sub pages, in the side menu under Data
-  { k: "overview", label: "Overview" },
-  { k: "audit", label: "HubSpot audit" },
-  { k: "branches", label: "Branch sites", badge: "br-badge" },
-  { k: "mergers", label: "Closures & mergers", badge: "merge-badge" },
-  { k: "sources", label: "Data sources" },
-  { k: "connections", label: "Connections" },
-];
-let adminSec = "data", dataScope = null;
+/* the side menu's sub pages: Data (what is held), Audit (what to review and fix), Dashboards and syncs (the sync page, then the Sales dashboard's Targets and Reconciliation) */
+const ADMIN_KIDS = {
+  data: [{ k: "overview", label: "Overview" }, { k: "sources", label: "Data sources", commercial: true }, { k: "connections", label: "Connections", commercial: true }],
+  audit: [{ k: "hsaudit", label: "HubSpot audit" }, { k: "branches", label: "Branch sites", badge: "br-badge" }, { k: "mergers", label: "Closures & mergers", badge: "merge-badge" }],
+  dashboards: [{ k: "syncs", label: "Syncs" }, { k: "targets", label: "Targets", commercial: true }, { k: "recon", label: "Reconciliation", commercial: true }],
+};
+const DATA_SUB_OF = { overview: "overview", sources: "sources", connections: "connections", hsaudit: "audit", branches: "branches", mergers: "mergers" };   // side-menu key -> the Data view it shows
+let adminSec = "data", adminKid = "syncs", dataScope = null;
 const aesc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const scopeKey = (a) => a.business + ":" + a.team;
 const adminScopes = () => ACCESS.access.filter((a) => ACCESS.admin || a.role === "lead");
+function adminGroup() {   // which parent is open, and which of its sub pages
+  if (currentTab === "data") { const k = Object.keys(DATA_SUB_OF).find((x) => DATA_SUB_OF[x] === dataSub) || "overview"; return { g: ADMIN_KIDS.audit.some((d) => d.k === k) ? "audit" : "data", kid: k }; }
+  if (adminSec === "dashboards") return { g: "dashboards", kid: adminKid };
+  return { g: adminSec, kid: "" };
+}
 function adminSideRender() {
-  const commercial = WS.biz === "care" && WS.team === "commercial";   // Data's sub-pages belong to Lalu Care · Commercial
+  const commercial = WS.biz === "care" && WS.team === "commercial";   // Audit, Data sources, Connections, Targets and Reconciliation belong to Lalu Care · Commercial
   const items = ADMIN_ITEMS.filter((i) => (ACCESS.admin || !i.admin) && (!i.commercial || commercial)); let g = "";
-  const cur = currentTab === "data" ? "data" : adminSec;
+  const cur = adminGroup();
   const back = { dashboards: "Dashboards", cspractices: "All practices", csconversion: "Conversion", csexpansion: "Expansion", tasks: "Tasks", practices: "Practices", networks: "Networks", revenue: "TAM Estimate", signals: "Signals", audiences: "Signals", contacts: "Contacts" }[lastPage] || "Dashboards";
   let html = '<button type="button" class="adm-back" data-exit>' + ICON('<path d="M15 6l-6 6 6 6"/>') + "Back to " + aesc(back) + "</button>";
   for (const i of items) {
     if (i.g !== g) { g = i.g; html += '<p class="sh">' + g + "</p>"; }
-    const open = i.kids && cur === "data";
-    html += '<button type="button" data-adm="' + i.k + '"' + (i.kids ? ' aria-expanded="' + (open ? "true" : "false") + '"' : (i.k === cur ? ' aria-current="page"' : "")) + ">" + i.icon + aesc(i.label) + (i.kids ? '<svg class="adm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' : "") + "</button>";
-    if (i.kids && open) {
+    const open = !!i.kids && cur.g === i.k;
+    html += '<button type="button" data-adm="' + i.k + '"' + (i.kids ? ' aria-expanded="' + (open ? "true" : "false") + '"' : (i.k === cur.g ? ' aria-current="page"' : "")) + ">" + i.icon + aesc(i.label) + (i.kids ? '<svg class="adm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' : "") + "</button>";
+    if (open) {
       html += '<div class="adm-kids">';
-      for (const d of DATA_KIDS) {
-        if (!commercial && d.k !== "overview") continue;
+      for (const d of ADMIN_KIDS[i.kids]) {
+        if (d.commercial && !commercial) continue;
         const bd = d.badge && document.getElementById(d.badge) ? document.getElementById(d.badge).textContent.trim() : "";
-        html += '<button type="button" data-adm="' + d.k + '"' + (d.k === dataSub ? ' aria-current="page"' : "") + ">" + aesc(d.label) + (bd && bd !== "0" ? '<span class="adm-badge">' + aesc(bd) + "</span>" : "") + "</button>";
+        html += '<button type="button" data-adm="' + d.k + '"' + (d.k === cur.kid ? ' aria-current="page"' : "") + ">" + aesc(d.label) + (bd && bd !== "0" ? '<span class="adm-badge">' + aesc(bd) + "</span>" : "") + "</button>";
       }
       html += "</div>";
     }
@@ -51,15 +55,19 @@ function adminSideRender() {
 function openAdmin(k) {
   if (!canAdminArea()) return;
   if (k === "pricing") return openSettings("care:commercial", "pricing");
-  const DATA_SUB = { data: "overview", overview: "overview", sources: "sources", connections: "connections", audit: "audit", branches: "branches", mergers: "mergers" };
-  if (!ACCESS.admin && !["dashboards", "settings"].concat(Object.keys(DATA_SUB)).includes(k)) k = "data";
+  if (k === "audit") k = "hsaudit";   // the Audit parent opens its first sub page
+  const DASH_KID = { syncs: 1, targets: 1, recon: 1 };
+  if (!ACCESS.admin && !["dashboards", "settings"].concat(Object.keys(DATA_SUB_OF), Object.keys(DASH_KID)).includes(k)) k = "data";
+  if (k === "data") k = "overview";
+  if (DASH_KID[k]) { adminKid = k; k = "dashboards"; }
+  else if (k === "dashboards") adminKid = "syncs";
   adminSec = k;
-  if (DATA_SUB[k]) {
-    if (k !== "data" && k !== "overview") useScope("care:commercial");
+  if (DATA_SUB_OF[k]) {
+    if (k !== "overview") useScope("care:commercial");
     adminSec = "data";
-    showTab("data"); setDataSub(DATA_SUB[k]); applyDataScope(); window.scrollTo(0, 0);
+    showTab("data"); setDataSub(DATA_SUB_OF[k]); applyDataScope(); window.scrollTo(0, 0);
   } else if (k === "settings") { showTab("settings"); renderSettings(); }
-  else { showTab("admin"); renderAdmin(); }
+  else { if (adminKid !== "syncs" && k === "dashboards") useScope("care:commercial"); showTab("admin"); renderAdmin(); }
   adminSideRender();
 }
 
@@ -69,7 +77,7 @@ function dataLayout() {
   const conn = document.getElementById("d-connections"), host = document.getElementById("dp-connections");
   if (conn && conn.parentElement !== host) host.appendChild(conn);          // Connections is a page of its own
   const want = dataPage();
-  for (const d of DATA_KIDS.concat([{ k: "pricing" }])) document.getElementById("dp-" + d.k).classList.toggle("hidden", d.k !== want);
+  for (const k of ["overview", "audit", "branches", "mergers", "sources", "connections", "pricing"]) document.getElementById("dp-" + k).classList.toggle("hidden", k !== want);
 }
 
 /* Connections: the one switch for where the scheduled jobs run (GitHub Actions or the self-hosted n8n, ops/n8n) */
@@ -234,6 +242,8 @@ async function renderAdmin() {
   } else if (adminSec === "businesses") {
     const bs = [...new Map(ACCESS.access.map((a) => [a.business, a.business_name])).entries()];
     body.innerHTML = card('<h2 class="text-lg font-bold">Products</h2><p class="text-sm text-slate-500">Each product has its own teams, data and dashboards. The logo in the top bar switches between them.</p>', '<div class="divide-y divide-slate-100">' + bs.map(([b, n]) => '<div class="flex items-center gap-4 px-4 py-4"><span class="biz-opt" style="color:#232a42">' + logoSvg(b, "#232a42") + '</span><span class="text-sm text-slate-500">' + aesc(ACCESS.access.filter((a) => a.business === b).map((a) => a.team_name).join(" · ")) + "</span></div>").join("") + "</div>");
+  } else if (adminSec === "dashboards" && adminKid !== "syncs") {   // the Sales dashboard's Targets and Reconciliation, as sub pages of Dashboards and syncs
+    body.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"><iframe title="' + aesc(adminKid === "recon" ? "Reconciliation" : "Targets") + '" src="dashboards/sales/index.html#p=' + encodeURIComponent(JSON.stringify({ tab: adminKid })) + '" style="display:block;width:100%;height:calc(100vh - 190px);min-height:640px;border:0"></iframe></div>';
   } else if (adminSec === "dashboards") {
     const st = await dashStatus(), mine = DASHBOARDS.filter((d) => ACCESS.admin || ACCESS.access.some((a) => a.role === "lead" && a.business === d.biz && a.team === d.team));
     body.innerHTML = card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + "</td></tr>"; }).join("") + "</tbody></table>")
@@ -241,8 +251,6 @@ async function renderAdmin() {
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync log</h2><p class="text-sm text-slate-500">The automatic dashboard sync: what each run pulled from HubSpot, how long it took, how many of the checks against HubSpot’s own totals agreed, and its report. A run is published only when every check agrees.</p>', '<div id="sync-log" class="overflow-x-auto"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>";
     syncSchedule().then((sc) => { const el = document.getElementById("sync-schedule"); if (el) { el.innerHTML = syncScheduleHtml(sc); syncScheduleWire(sc); } });
     syncRuns().then((rows) => { const el = document.getElementById("sync-log"); if (el) el.innerHTML = syncLogHtml(rows); });
-  } else {
-    body.innerHTML = card('<h2 class="text-lg font-bold">Audit log</h2>', '<div class="p-8 text-center"><p class="font-semibold">Changes will be listed here</p><p class="mt-1 text-sm text-slate-500">Who changed users, data uploads and settings, and when.</p></div>');
   }
 }
 
@@ -289,6 +297,7 @@ function renderSettings() {
   if (csSetFrame) csSetFrame.classList.add("hidden");
   const t = tabs.find((x) => x.k === setTab);
   if (!t) { host.insertAdjacentHTML("beforeend", '<div class="set-empty bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center"><p class="font-semibold">' + aesc(cur.business_name) + " · " + aesc(cur.team_name) + ' has no settings in Atlas yet</p><p class="mt-1 text-sm text-slate-500">Settings appear here once this product and team have pages or dashboards in Atlas.</p></div>'); return; }
+  const sv = document.getElementById("set-save"); sv.classList.toggle("hidden", !(t.frame && ACCESS.admin)); document.getElementById("set-save-msg").textContent = "";   // Save sits in the page header, the same on every tab
   if (t.frame) {
     if (csSetFrame && t.k !== "cs" && csSetFrame.contentWindow) csSetFrame.contentWindow.postMessage({ type: "section", id: t.k }, location.origin);
     if (!csSetFrame) { csSetFrame = document.createElement("iframe"); csSetFrame.title = "Customer Success settings"; csSetFrame.className = "block w-full border-0 bg-transparent"; csSetFrame.style.height = "900px"; csSetFrame.src = CS_SETTINGS_SRC; host.appendChild(csSetFrame); }
@@ -307,5 +316,7 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "height") csSetFrame.style.height = Math.max(400, e.data.h + 8) + "px";
   if (e.data.type === "sections") { csSections = e.data.list || []; SETTINGS["care:cs"] = csSections.map((s) => ({ k: s.id, label: s.label, frame: true })); if (setTab === "cs" || !setTab) setTab = e.data.current; if (currentTab === "settings" && setScope === "care:cs") renderSettings(); }
 });
+document.getElementById("set-save").addEventListener("click", () => { if (csSetFrame && csSetFrame.contentWindow) { document.getElementById("set-save-msg").textContent = "Saving…"; csSetFrame.contentWindow.postMessage({ type: "cs-save" }, location.origin); } });
+window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "save-state" && e.data.dashboard === "cs") { const m = document.getElementById("set-save-msg"); m.textContent = e.data.text || ""; m.className = "text-sm " + (e.data.ok ? "text-emerald-700" : "text-red-700"); } });
 // "Signal settings →" on the Signals feed now opens the same place
 window.addEventListener("DOMContentLoaded", () => { document.getElementById("sig-settings-link").onclick = () => openSettings("care:commercial", "signals"); });   // after signals.js has set its own

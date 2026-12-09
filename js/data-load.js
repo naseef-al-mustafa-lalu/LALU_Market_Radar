@@ -191,4 +191,4 @@ function showTab(which, fromUrl) {
   if (which !== "practices") closeDrawer();
   if (!fromUrl) stateToUrl(changed);
 }
-for (const t of TABS) $("tab-" + t).onclick = () => { fromNetworks = false; showTab(t); };
+for (const t of TABS) $("tab-" + t).onclick = () => { fromNetworks = false; if (t === "csexpansion" && typeof expSub !== "undefined") expSub = "growth"; showTab(t); };   // the Expansion menu item always opens List size growth

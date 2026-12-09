@@ -368,14 +368,41 @@ def add_expansion_settings(tpl, script):
 
 _SAVE_OLD = (' <template data-sc="if" value="{{canSave}}"><button type="button" onClick="{{saveSettings}}" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: #232A42; color: #FFFFFF; '
              'font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Save settings</button> <span>{{savedText}}</span></template>')
-_SAVE_BAR = ('<template data-sc="if" value="{{canSave}}"><div style="display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 12px"><span style="font-size: 13px; color: #5B6678">{{savedText}}</span>'
-             '<button type="button" onClick="{{saveSettings}}" style="height: 36px; padding: 0 16px; border-radius: 8px; border: 0; background: #232A42; color: #FFFFFF; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer">'
-             'Save settings</button></div></template>\n')
 
 
-def settings_save_bar(tpl):
-    """Settings: the Save settings button leaves the foot of the first section for a bar above every section, so it is there on whichever tab Atlas shows."""
-    if tpl.count(_SAVE_OLD) != 1 or tpl.count('<section id="reasons"') != 1:
+def settings_save_bar(tpl, script):
+    """Settings: no Save button inside the page. Atlas shows one in its Settings header, the same on every tab, and sends 'cs-save' to the frame; the page exposes its save as window.__csDoSave and reports
+    the outcome to Atlas."""
+    old = "self.setState({ saved: r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.' }); });"
+    new = ("var msg = r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.'; self.setState({ saved: msg }); "
+           "try { window.parent.postMessage({ source: 'atlas-dashboard', dashboard: 'cs', type: 'save-state', text: msg, ok: !(r && r.error) }, location.origin); } catch (e) {} });")
+    at = "  return {\n    saveSettings: save,"
+    if tpl.count(_SAVE_OLD) != 1 or script.count(old) != 1 or script.count(at) != 1:
         raise AssertionError("the Settings save button anchors were not found once")
-    return tpl.replace(_SAVE_OLD, "", 1).replace('<section id="reasons"', _SAVE_BAR + '<section id="reasons"', 1)
+    return tpl.replace(_SAVE_OLD, "", 1), script.replace(old, new, 1).replace(at, "  window.__csDoSave = save;\n" + at, 1)
+
+
+_FEE_LABELS_OLD = ('<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr)); gap: 8px"><template data-sc="for" list="{{feeBars}}" as="b" hint-placeholder-count="10">'
+                   '<span style="font-size: 12px; text-align: center; color: #5B6678">{{b.label}}</span></template></div>\n')
+_FEE_LABELS_NEW = ('<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr)); gap: 8px; margin-top: -8px"><template data-sc="for" list="{{feeBars}}" as="b" hint-placeholder-count="10">'
+                   '<div style="text-align: center; line-height: 1.3"><div style="font-size: 12px; color: #5B6678">{{b.label}}</div><div style="font-size: 13px; font-weight: 700">{{b.v}}</div></div></template></div>\n'
+                   '<div style="display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: #5B6678"><span style="display: inline-flex; align-items: center; gap: 6px">'
+                   '<span style="width: 12px; height: 12px; border-radius: 3px; background: #1F4FB8"></span>Fee-paying share of reports (number under each month)</span></div>\n')
+_FEE_VALUE_OLD = '<span style="font-size: 11px; text-align: center; font-weight: 600">{{b.v}}</span><div style="height: {{b.h}}px; background: {{b.color}}; border-radius: 4px 4px 0 0"></div>'
+_FEE_VALUE_NEW = '<div style="height: {{b.h}}px; background: {{b.color}}; border-radius: 4px 4px 0 0"></div>'
+_FEE_PLOT_OLD = '<div style="position: relative"><div role="img" aria-label="Fee-paying share by month against'
+_FEE_PLOT_NEW = '<div style="position: relative; padding-top: 16px"><div role="img" aria-label="Fee-paying share by month against'
+_COMBO_LABELS_OLD = '<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr))"><template data-sc="for" list="{{comboBars}}" as="b" hint-placeholder-count="10"><div style="text-align: center; line-height: 1.3">'
+_COMBO_LABELS_NEW = '<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr)); margin-top: -8px"><template data-sc="for" list="{{comboBars}}" as="b" hint-placeholder-count="10"><div style="text-align: center; line-height: 1.3">'
+PROFILE_CHART_FIXES = [(_FEE_LABELS_OLD, _FEE_LABELS_NEW), (_FEE_VALUE_OLD, _FEE_VALUE_NEW), (_FEE_PLOT_OLD, _FEE_PLOT_NEW), (_COMBO_LABELS_OLD, _COMBO_LABELS_NEW)]
+
+
+def fix_profile_charts(tpl):
+    """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
+    up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""
+    if any(tpl.count(o) != 1 for o, _ in PROFILE_CHART_FIXES):
+        return tpl   # a page without these charts (or with one of them only) is left alone
+    for o, n in PROFILE_CHART_FIXES:
+        tpl = tpl.replace(o, n, 1)
+    return tpl
 

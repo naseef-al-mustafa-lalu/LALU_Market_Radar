@@ -610,6 +610,11 @@ with sync_playwright() as p:
     pg.keyboard.press("Escape"); assert "Test Annex A" not in pg.inner_text("#rows")      # now hidden from the main list
     pg.evaluate("showTab('data'); setDataSub('mergers')"); pg.wait_for_selector("#mg-rows tr")
     rows = pg.inner_text("#mg-rows"); assert "Test Annex B" in rows and "Test Surgery 5" in rows and "Several practices at this postcode" in rows and "Test Closed Candidate" in rows and "Probably closed" in rows and "Deregistered from CQC" in rows and "ds=mergers" in pg.evaluate("location.search"), rows
+    side = lambda: pg.evaluate("[...document.querySelectorAll('#admin-side button')].map(b => b.textContent.trim().replace(/[0-9]+$/, '')).join('|')")
+    pg.evaluate("openAdmin('mergers')"); sd = side(); assert "Audit" in sd and "HubSpot audit|Branch sites|Closures & mergers" in sd and "Audit log" not in sd, sd      # Audit holds the things to review; the empty Audit log is gone
+    pg.evaluate("openAdmin('targets')"); sd = side(); assert "Syncs|Targets|Reconciliation" in sd and "#p=" in pg.get_attribute("#admin-body iframe", "src") and "targets" in pg.get_attribute("#admin-body iframe", "src"), sd      # Targets and Reconciliation are sub pages of Dashboards and syncs
+    pg.evaluate("openAdmin('dashboards')"); assert pg.query_selector("#admin-body iframe") is None and "Sync log" in pg.inner_text("#admin-body")      # Syncs is the page that was there before
+    assert pg.evaluate("(function () { expSub = 'offset'; document.getElementById('tab-csexpansion').onclick(); return expSub; })()") == "growth"      # the Expansion menu item opens List size growth
     pg.evaluate("openAdmin('mergers')"); pg.screenshot(path=SHOTS + "/mergers.png", full_page=True); assert pg.is_hidden("#s-export") and pg.is_hidden("#s-status")
     pg.click('#mg-rows tr[data-ods=A10010] [data-mg="dismiss"]'); pg.wait_for_function("window.__rpc.some(c => c[0] === 'dismiss_merge_suggestion' && c[1].p_ods === 'A10010' && c[1].p_dismissed === true)")
     pg.click('#mg-rows tr[data-ods=A10011] [data-mg="close"]'); pg.wait_for_function("window.__rpc.some(c => c[0] === 'set_practice_closed' && c[1].p_ods === 'A10011' && c[1].p_closed === true)")

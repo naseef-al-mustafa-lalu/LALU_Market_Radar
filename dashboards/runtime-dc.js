@@ -298,6 +298,7 @@
     if (e.data.type === 'open-practice' && !SOLO) { openPractice(e.data.name); return; }
     if (e.data.type === 'section-click' && !SOLO) { const nav = sectionNav(), b = nav && nav.querySelectorAll('button, a')[e.data.i]; if (b) b.click(); return; }
     if (e.data.type === 'sample-set' && !SOLO) { const sel = root.querySelector('.cs-sample-src select'); if (sel) { sel.value = e.data.value; sel.dispatchEvent(new Event('change', { bubbles: true })); } return; }
+    if (e.data.type === 'cs-save' && SOLO) { if (typeof window.__csDoSave === 'function') window.__csDoSave(); return; }   // Atlas's Save settings button
     if (e.data.type === 'section' && SOLO) { SECTION = e.data.id; applySolo(); window.scrollTo(0, 0); return; }
     const p = e.data.params; if ((e.data.type === 'merge-params' || e.data.type === 'set-params') && p) { if (p.code) CODE = String(p.code); show(p.tab && BUNDLE.pages[p.tab] ? p.tab : BUNDLE.nav[0].v, true); }
   });
