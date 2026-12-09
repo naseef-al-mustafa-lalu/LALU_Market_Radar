@@ -347,3 +347,72 @@ def fix_profile_charts(tpl):
         tpl = tpl.replace(o, n, 1)
     return tpl
 
+
+_PROFILE_PERIOD = re.compile(r'(<select id="pf-period") (style="[^"]*")><option>\{\{tx\.period\}\}</option></select>')
+_PROFILE_HELPER = """var MON = CSM.monthShort || [];
+var CSM_LATEST = CSM, PSEL = MON.length - 1;
+var PMN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function pLabel(ym) { return PMN[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4); }
+function pSync(P) {
+  var n = (P.tot || []).length, ms = CSM_LATEST.months || [], i = ms.indexOf(window.CS && window.CS.month);
+  if (i < 1 || i >= n) i = n - 1;
+  PSEL = i; CSM = CSM_LATEST;
+  if (i !== n - 1 && ms[i]) { var m = +ms[i].slice(5, 7); CSM = Object.assign({}, CSM_LATEST, { monthName: PMN[m - 1], monthLabel: pLabel(ms[i]), prevName: PMN[(m + 10) % 12], prevShort: MON[i - 1] }); }
+  return i;
+}
+function pOpts(n) { var ms = CSM_LATEST.months || [], out = []; for (var i = Math.min(n, ms.length) - 1; i >= 1; i--) out.push({ v: ms[i], l: pLabel(ms[i]) }); return out; }"""
+PROFILE_PERIOD_PAIRS = [
+    ("var MON = CSM.monthShort || [];", _PROFILE_HELPER),
+    ("var v = headVals(this);", "var v = headVals(this); pSync(P);"),
+    ("var o = (P.tot || []).length - 1", "var o = PSEL"),
+    ("sh = CSM.monthShort || [];\n  v.tx = {", "sh = CSM_LATEST.monthShort || [], self_ = this;\n  v.periodOpts = pOpts((P.tot || []).length); v.selectedPeriod = (CSM_LATEST.months || [])[PSEL] || '';\n  v.onPeriod = function (e) { window.CS.month = e.target.value; self_.setState({ month: e.target.value }); };\n  v.tx = { month: CSM.monthName || '', prev: CSM.prevName || '',"),
+]
+
+
+def month_aware_profiles(pages):
+    """The Period dropdown on the practice pages (Portfolio, Report mix, Revenue and invoicing, Account) listed one month. It lists every month the practice's series cover that has a month before it
+    (the comparison is the previous month) and moves the page's figures, wording and highlighted bar to the month chosen. The choice is the same one the Overview and All practices use (window.CS.month).
+    Today's snapshot (health, sentiment, open deals, contract dates) stays as at the last sync."""
+    for name in ("Portfolio", "ReportMix", "Finance", "Account"):
+        s = pages[name]["script"]
+        for old, new in PROFILE_PERIOD_PAIRS:
+            if s.count(old) != 1:
+                raise AssertionError("profile script text not found once in " + name + ": " + old[:50])
+            s = s.replace(old, new)
+        s = s.replace("i === (P.tot || []).length - 1 ?", "i === PSEL ?").replace("i === vals.length - 1 ? last : col", "i === PSEL ? last : col")
+        pages[name]["script"] = s
+        pages[name]["tpl"], n = _PROFILE_PERIOD.subn(lambda m: m.group(1) + ' value="{{selectedPeriod}}" onChange="{{onPeriod}}" ' + m.group(2) + '><template data-sc="for" list="{{periodOpts}}" as="o" hint-placeholder-count="10"><option value="{{o.v}}">{{o.l}}</option></template></select>', pages[name]["tpl"], count=1)
+        if n != 1:
+            raise AssertionError("the Period dropdown was not found on " + name)
+
+
+# The design's wording named October and September in the text; it now names the month chosen and the one before it.
+PROFILE_MONTH_TEXT = {
+    "Portfolio": [("October at a glance", "{{tx.month}} at a glance"), ("in October, up from {{sep}} in September", "in {{tx.month}}, up from {{sep}} in {{tx.prev}}"),
+                  ("in October ({{sep}} in September)", "in {{tx.month}} ({{sep}} in {{tx.prev}})"), ("in October, {{diffText}} September", "in {{tx.month}}, {{diffText}} {{tx.prev}}"),
+                  ("({{feeSep}}% in September)", "({{feeSep}}% in {{tx.prev}})")],
+    "ReportMix": [("October turnaround spread", "{{tx.month}} turnaround spread")],
+}
+
+
+def month_names_in_text(pages):
+    for name, pairs in PROFILE_MONTH_TEXT.items():
+        t = pages[name]["tpl"]
+        for old, new in pairs:
+            if old not in t:
+                raise AssertionError("profile text not found in " + name + ": " + old)
+            t = t.replace(old, new)
+        pages[name]["tpl"] = t
+
+
+_FIN_TILES = re.compile(r'<section aria-label="Headline figures".*?</section>\n', re.S)
+_FIN_COVER = '<template data-sc="if" value="{{isAll}}" hint-placeholder-val="{{ false }}"><section aria-label="Report fees vs subscription"'
+
+
+def finance_tiles_first(tpl):
+    """Revenue and invoicing: the headline tiles sit directly under the filters, above the charts, as on the other pages."""
+    m = _FIN_TILES.search(tpl)
+    if not m or tpl.count(_FIN_COVER) != 1 or tpl.index(_FIN_COVER) > m.start():
+        raise AssertionError("the Revenue and invoicing layout was not found as expected")
+    tpl = tpl[:m.start()] + tpl[m.end():]
+    return tpl.replace(_FIN_COVER, m.group(0) + _FIN_COVER, 1)
