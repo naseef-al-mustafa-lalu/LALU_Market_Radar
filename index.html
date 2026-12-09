@@ -180,9 +180,6 @@ body.scope-other #data-sub{display:none !important}
 #data-sub [data-d=pricing],#sig-sub [data-s=settings],#ct-sub [data-c=settings]{display:none !important}   /* these live in Admin › Settings */
 .set-head{position:sticky;top:var(--stick,0px);z-index:20;margin-inline:-4px;padding:8px 4px;background:#f2f5f8}   /* the page header (with Save) stays in view while a long section scrolls */
 #set-save{transition:opacity .15s}#set-save:disabled{opacity:.55;cursor:default}
-.set-tabs{display:flex;gap:0;border-bottom:1px solid #e3e8ef;flex-wrap:wrap}
-.set-tabs button{padding:10px 10px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:transparent;font-size:13px;font-weight:600;color:#64748b;cursor:pointer}
-.set-tabs button:hover{color:#232a42}.set-tabs button[aria-selected=true]{color:#232a42;border-bottom-color:#30b0c0}
 #set-host > #ct-body,#set-host > #sig-settings,#set-host > #dp-pricing{display:block}
 #set-host > #sig-settings{background:#fff;border:1px solid #e3e8ef;border-radius:14px}
 .usr-pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2f6;color:#475467}.usr-pill.ok{background:#e7f5ee;color:#0f7a4b}.usr-pill.inv{background:#e8effc;color:#1f4fb8}
@@ -462,7 +459,6 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
         <span class="ro-note-s hidden text-xs font-semibold rounded-full bg-amber-50 text-amber-800 px-2.5 py-1">Read only · ask an admin to change anything</span>
         <div class="ml-auto flex items-center gap-3"><span id="set-save-msg" class="text-sm text-slate-500" role="status" aria-live="polite"></span><button id="set-save" type="button" class="hidden h-8 px-4 rounded-lg text-white text-sm font-semibold hover:opacity-90" style="background:var(--lalu-navy)">Save settings</button></div>
       </div>
-      <div id="set-tabs" class="set-tabs mb-4" role="tablist" aria-label="Settings sections"></div>
       <div id="set-host"></div>
     </section>
     <section id="view-data" class="hidden">
@@ -558,7 +554,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
 <script src="js/nav.js?v=20261208a"></script>
 <script src="js/data-load.js?v=20261209a"></script>
 <script src="js/dashboards.js?v=20261208a"></script>
-<script src="js/admin.js?v=20261209a"></script>
+<script src="js/admin.js?v=20261209b"></script>
 <script src="js/tasks.js?v=20261130v2"></script>
 <script src="js/pipeline.js?v=20261130v2"></script>
 <script src="js/practices.js?v=20261130v2"></script>
