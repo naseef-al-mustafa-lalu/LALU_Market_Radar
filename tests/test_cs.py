@@ -530,3 +530,13 @@ def test_settings_save_button_moves_above_the_sections():
     tpl = '<main>' + cs_bind._SAVE_OLD.join(['<section id="reasons"><p>Match counts.', '</p></section>']) + '<section id="types"></section></main>'
     out = cs_bind.settings_save_bar(tpl)
     assert out.count("Save settings") == 1 and out.index("Save settings") < out.index('<section id="reasons"') and "{{savedText}}" in out
+
+
+def test_offset_thresholds_come_from_settings_and_fall_back_when_they_do_not_make_sense():
+    from src.cs import expansion
+    assert (expansion.params({})["off1"], expansion.params({})["off2"]) == (150.0, 125.0)
+    p = expansion.params({"expand": {"off1": 200, "off2": 120}})
+    assert (p["off1"], p["off2"]) == (200.0, 120.0)
+    for bad in ({"off1": 110, "off2": 120}, {"off1": 150, "off2": 90}, {"off1": 0, "off2": 0}):
+        p = expansion.params({"expand": bad})
+        assert (p["off1"], p["off2"]) == (150.0, 125.0), bad

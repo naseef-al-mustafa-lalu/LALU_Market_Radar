@@ -19,8 +19,11 @@ GAP = "Customer with no contracted list size"
 
 def params(settings):
     e = (settings or {}).get("expand") or {}
+    off1, off2 = float(e.get("off1") or OFFSET_TIERS[0]), float(e.get("off2") or OFFSET_TIERS[1])
+    if not 100 <= off2 < off1:   # Priority 3 starts at 100%, 2 above it, 1 above that: anything else falls back to the defaults
+        off1, off2 = OFFSET_TIERS
     return {"pct": float(e.get("pct", DEFAULTS["pct"])), "months": int(e.get("months", DEFAULTS["months"])),
-            "off1": float(e.get("off1", OFFSET_TIERS[0])), "off2": float(e.get("off2", OFFSET_TIERS[1])),
+            "off1": off1, "off2": off2,
             "up1": float(e.get("up1") or 0), "up2": float(e.get("up2") or 0), "up3": float(e.get("up3") or 0)}   # the fee uplift (%) to propose for each priority group; 0 until it is set in Settings
 
 
