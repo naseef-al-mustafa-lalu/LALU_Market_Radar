@@ -265,3 +265,10 @@ def test_a_run_records_how_long_it_took(monkeypatch):
     ds.run(rest, pull, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, now=start, post=lambda t: None)
     r = rest.runs[1]
     assert (datetime.fromisoformat(r["finished_at"]) - start).total_seconds() == 320
+
+
+def test_report_says_when_event_checks_are_not_verified():
+    from src import dashboard_sync as ds
+    t = ds.report_text("sales", "changes", "ok", 93, 91, {"contact": 1}, 5, [], 9, None, 2)
+    assert "Checks: 91 of 93 agree (2 event checks are not verified and cannot block: see Open)" in t
+    assert "not verified" not in ds.report_text("sales", "changes", "ok", 93, 93, {"contact": 1}, 5, [], 9)
