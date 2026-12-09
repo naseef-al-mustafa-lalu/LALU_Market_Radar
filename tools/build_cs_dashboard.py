@@ -11,6 +11,7 @@ mapped to Atlas's, and the pages' own header is hidden inside Atlas (Atlas shows
 import html, json, pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cs_bind   # noqa: E402,F401  helpers for the design rules
+import cs_settings   # noqa: E402  the Settings page additions
 
 src = pathlib.Path(sys.argv[1]); root = pathlib.Path(__file__).resolve().parent.parent
 if not (src / 'cs_design_bind.py').exists(): sys.exit(f'{src} has no cs_design_bind.py: the private rules that take the figures out of the design travel with the design (release package inputs/cs-mi-dashboard-design)')
@@ -187,8 +188,7 @@ _pt['script'] = _tile.sub(lambda m: "var tile = function (label, value, sub, bad
 _fee = re.compile(r"tile\('Fee-paying share', feeO \+ '%', ('Minimum '[^;]*?), 'Period', '#8A3B00'\)")
 assert len(_fee.findall(_pt['script'])) == 1, 'Portfolio Fee-paying share tile not found'
 _pt['script'] = _fee.sub(lambda m: "pairTile(tile('Fee-paying share', feeO + '%', " + m.group(1) + ", 'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '\u2013' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports')", _pt['script'], 1)
-pages['Settings']['tpl'], pages['Settings']['script'] = cs_bind.add_expansion_settings(pages['Settings']['tpl'], pages['Settings']['script'])   # Expansion review thresholds
-pages['Settings']['tpl'], pages['Settings']['script'] = cs_bind.settings_save_bar(pages['Settings']['tpl'], pages['Settings']['script'])   # Save settings lives in Atlas's Settings header
+pages['Settings']['tpl'], pages['Settings']['script'] = cs_settings.apply(pages['Settings']['tpl'], pages['Settings']['script'])   # Expansion review settings; Save settings is Atlas's header button
 pages['Account']['tpl'], pages['Account']['script'] = cs_bind.add_expansion_to_account(pages['Account']['tpl'], pages['Account']['script'])   # contract size and expansion block on the profile
 _cp = pathlib.Path(__file__).resolve().parent / 'cs_pages'
 pages['Expansion'] = cs_bind.expansion_page(pages['Conversion']['tpl'], (_cp / 'Expansion.html').read_text(), (_cp / 'Expansion.js').read_text(), (_cp / 'Main.js').read_text())

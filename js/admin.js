@@ -316,7 +316,14 @@ window.addEventListener("message", (e) => {
   if (e.data.type === "height") csSetFrame.style.height = Math.max(400, e.data.h + 8) + "px";
   if (e.data.type === "sections") { csSections = e.data.list || []; SETTINGS["care:cs"] = csSections.map((s) => ({ k: s.id, label: s.label, frame: true })); if (setTab === "cs" || !setTab) setTab = e.data.current; if (currentTab === "settings" && setScope === "care:cs") renderSettings(); }
 });
-document.getElementById("set-save").addEventListener("click", () => { if (csSetFrame && csSetFrame.contentWindow) { document.getElementById("set-save-msg").textContent = "Saving…"; csSetFrame.contentWindow.postMessage({ type: "cs-save" }, location.origin); } });
-window.addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.type === "save-state" && e.data.dashboard === "cs") { const m = document.getElementById("set-save-msg"); m.textContent = e.data.text || ""; m.className = "text-sm " + (e.data.ok ? "text-emerald-700" : "text-red-700"); } });
+document.getElementById("set-save").addEventListener("click", () => { if (csSetFrame && csSetFrame.contentWindow) { settingsSaving(true); csSetFrame.contentWindow.postMessage({ type: "cs-save" }, location.origin); } });
+function settingsSaving(on) {   // Save is disabled while it saves, then the outcome shows beside it
+  const b = document.getElementById("set-save"), m = document.getElementById("set-save-msg");
+  b.disabled = on; if (on) { m.textContent = "Saving…"; m.className = "text-sm text-slate-500"; }
+}
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !e.data || e.data.type !== "save-state" || e.data.dashboard !== "cs") return;
+  settingsSaving(false); const m = document.getElementById("set-save-msg"); m.textContent = e.data.text || ""; m.className = "text-sm " + (e.data.ok ? "text-emerald-700" : "text-red-700");
+});
 // "Signal settings →" on the Signals feed now opens the same place
 window.addEventListener("DOMContentLoaded", () => { document.getElementById("sig-settings-link").onclick = () => openSettings("care:commercial", "signals"); });   // after signals.js has set its own

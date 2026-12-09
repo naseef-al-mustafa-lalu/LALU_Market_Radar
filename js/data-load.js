@@ -176,6 +176,7 @@ function showTab(which, fromUrl) {
   for (const id of Object.values(SUBNAV).concat("page-sub", "cs-sub")) $(id).classList.toggle("hidden", id !== strip);
   if (strip === "page-sub") $("page-sub-label").textContent = { practices: "Practices", settings: "Settings", admin: "Admin", data: "Data", cspractices: "All practices", csexpansion: "Expansion", revenue: "TAM Estimate" }[which] || "";
   if (strip) $("subnav").style.top = document.querySelector("#app > nav").offsetHeight + "px";
+  document.documentElement.style.setProperty("--stick", document.querySelector("#app > nav").offsetHeight + $("subnav").offsetHeight + "px");   // where sticky page headers sit: under both bars
   if (which === "revenue") renderRevenue();
   if (which === "audiences") loadAudiences();
   if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (typeof csGo === "function") csGo("Main"); }
