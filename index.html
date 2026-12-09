@@ -178,6 +178,8 @@ body.in-admin main > section{grid-column:2;grid-row:1}
 .scope-btn[disabled]{cursor:default;border-color:transparent !important;background:#eef2f6 !important;height:26px !important;font-size:12px !important;padding:0 10px !important}.scope-btn[disabled] svg{display:none}
 body.scope-other #data-sub{display:none !important}
 #data-sub [data-d=pricing],#sig-sub [data-s=settings],#ct-sub [data-c=settings]{display:none !important}   /* these live in Admin › Settings */
+.set-head{position:sticky;top:var(--stick,0px);z-index:20;margin-inline:-4px;padding:8px 4px;background:#f2f5f8}   /* the page header (with Save) stays in view while a long section scrolls */
+#set-save{transition:opacity .15s}#set-save:disabled{opacity:.55;cursor:default}
 .set-tabs{display:flex;gap:0;border-bottom:1px solid #e3e8ef;flex-wrap:wrap}
 .set-tabs button{padding:10px 10px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:transparent;font-size:13px;font-weight:600;color:#64748b;cursor:pointer}
 .set-tabs button:hover{color:#232a42}.set-tabs button[aria-selected=true]{color:#232a42;border-bottom-color:#30b0c0}
@@ -453,7 +455,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
     <section id="view-tasks" class="hidden" aria-label="Tasks"><div id="tk-body"></div><aside id="tk-detail" class="tk-detail" hidden aria-label="Task details"></aside></section>
     <section id="view-admin" class="hidden" aria-label="Admin"><div id="admin-body"></div></section>
     <section id="view-settings" class="hidden" aria-label="Settings">
-      <div class="mb-3 flex flex-wrap items-center gap-3">
+      <div class="set-head mb-3 flex flex-wrap items-center gap-3">
         <h2 class="text-lg font-bold">Settings</h2>
         <div class="relative"><button id="set-scope-btn" type="button" class="scope-btn inline-flex items-center gap-2 h-8 px-3 rounded-lg border border-slate-300 bg-white text-sm font-semibold" aria-haspopup="menu" aria-expanded="false"><span class="team-dot" id="set-scope-dot"></span><span id="set-scope-label">Lalu Care · Commercial</span><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
           <div id="set-scope-panel" class="hidden absolute left-0 top-full mt-1 z-30 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl" role="menu"></div></div>
@@ -554,9 +556,9 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
 <script src="assets/vendor/leaflet/leaflet.js"></script>
 <script src="js/core.js?v=20261130v2"></script>
 <script src="js/nav.js?v=20261208a"></script>
-<script src="js/data-load.js?v=20261208a"></script>
+<script src="js/data-load.js?v=20261209a"></script>
 <script src="js/dashboards.js?v=20261208a"></script>
-<script src="js/admin.js?v=20261208b"></script>
+<script src="js/admin.js?v=20261209a"></script>
 <script src="js/tasks.js?v=20261130v2"></script>
 <script src="js/pipeline.js?v=20261130v2"></script>
 <script src="js/practices.js?v=20261130v2"></script>

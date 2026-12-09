@@ -323,65 +323,6 @@ def add_expansion_to_account(tpl, script):
     return tpl.replace(_ACCOUNT_AFTER, _ACCOUNT_SECTION, 1), script.replace(_ACCOUNT_SCRIPT_AT, _ACCOUNT_SCRIPT, 1)
 
 
-_SET_STATE = "minShare: 60, review: 8, mx: [], tasks: [] }"
-_SET_SAVE = "minShare: st.minShare, review: st.review, mx: st.mx, tasks: st.tasks })"
-_SET_VALS = "reviewWeeks: st.review, setReview:"
-_SET_SECTION_AT = '<section id="stages"'
-_SET_SECTION = """<section id="expansion" aria-labelledby="h-expansion" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
-<h2 id="h-expansion" style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Expansion review</h2>
-<p style="margin: 0; font-size: 14px; color: #3D4752">A subscription customer is flagged for a contract review when the NHS list is above the size it signed for by this much, once the waiting months since the contract start have passed. The Expansion page and each practice’s Account &amp; health tab use these.</p>
-<div style="display: flex; flex-wrap: wrap; gap: 16px 32px">
-<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Growth to flag<input type="number" min="0" step="0.5" value="{{expandPct}}" onChange="{{setExpandPct}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">% above the signed size</span></label>
-<label style="display: inline-flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600">Wait after the contract starts<input type="number" min="0" step="1" value="{{expandMonths}}" onChange="{{setExpandMonths}}" style="height: 36px; width: 96px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678; font-weight: 400">months</span></label>
-</div>
-<p style="margin: 0; font-size: 14px; color: #3D4752">Practices whose report fees have covered the whole subscription since go-live are grouped by how far above 100% they are. Set where Priority 1 and 2 start and the fee uplift to propose to each group; 0 leaves a group out. The Fee offset above 100% page uses these.</p>
-<div style="display: flex; flex-direction: column; gap: 10px">
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 14px"><span style="width: 90px; font-weight: 600">Priority 1</span><span style="color: #5B6678">from</span><input type="number" min="0" step="0.5" value="{{expandOff1}}" onChange="{{setExpandOff1}}" style="height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678">% of the subscription covered, and above</span><span style="color: #5B6678">uplift</span><input type="number" min="0" step="0.5" value="{{expandUp1}}" onChange="{{setExpandUp1}}" style="height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678">%</span></div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 14px"><span style="width: 90px; font-weight: 600">Priority 2</span><span style="color: #5B6678">from</span><input type="number" min="0" step="0.5" value="{{expandOff2}}" onChange="{{setExpandOff2}}" style="height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678">% covered, up to Priority 1</span><span style="color: #5B6678">uplift</span><input type="number" min="0" step="0.5" value="{{expandUp2}}" onChange="{{setExpandUp2}}" style="height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678">%</span></div>
-<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 14px"><span style="width: 90px; font-weight: 600">Priority 3</span><span style="color: #5B6678">from 100% covered, up to Priority 2</span><span style="color: #5B6678">uplift</span><input type="number" min="0" step="0.5" value="{{expandUp3}}" onChange="{{setExpandUp3}}" style="height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"><span style="color: #5B6678">%</span></div>
-</div>
-</section>
-
-"""
-
-
-def add_expansion_settings(tpl, script):
-    """Settings: the Expansion review thresholds (percent above the signed size, months to wait), saved with the other settings under 'expand'."""
-    if tpl.count(_SET_SECTION_AT) != 1 or any(script.count(x) != 1 for x in (_SET_STATE, _SET_SAVE, _SET_VALS)):
-        raise AssertionError("the Settings anchors were not found once")
-    script = script.replace(_SET_STATE, "minShare: 60, review: 8, expand: { pct: 5, months: 3, off1: 150, off2: 125, up1: 0, up2: 0, up3: 0 }, mx: [], tasks: [] }", 1)
-    script = script.replace(_SET_SAVE, "minShare: st.minShare, review: st.review, expand: st.expand, mx: st.mx, tasks: st.tasks })", 1)
-    script = script.replace(_SET_VALS, "expandPct: (st.expand || {}).pct, setExpandPct: function (e) { self.setState({ expand: Object.assign({}, st.expand, { pct: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandOff1: (st.expand || {}).off1 == null ? 150 : st.expand.off1, setExpandOff1: function (e) { self.setState({ expand: Object.assign({}, st.expand, { off1: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandOff2: (st.expand || {}).off2 == null ? 125 : st.expand.off2, setExpandOff2: function (e) { self.setState({ expand: Object.assign({}, st.expand, { off2: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandUp1: (st.expand || {}).up1, setExpandUp1: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up1: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandUp2: (st.expand || {}).up2, setExpandUp2: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up2: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandUp3: (st.expand || {}).up3, setExpandUp3: function (e) { self.setState({ expand: Object.assign({}, st.expand, { up3: parseFloat(e.target.value) || 0 }) }); }, "
-                            "expandMonths: (st.expand || {}).months, setExpandMonths: function (e) { self.setState({ expand: Object.assign({}, st.expand, { months: parseInt(e.target.value, 10) || 0 }) }); }, " + _SET_VALS, 1)
-    link = '<a href="#stages"'
-    if tpl.count(link) != 1:
-        raise AssertionError("the Settings menu anchor was not found once")
-    item = '<a href="#expansion" style="padding: 12px 12px; border-radius: 8px; font-size: 14px; text-decoration: none; color: #232A42">Expansion review</a>\n'
-    tpl = tpl.replace(link, item + link, 1)   # the section has its own menu entry, in page order: without one it shows under every tab
-    return tpl.replace(_SET_SECTION_AT, _SET_SECTION + _SET_SECTION_AT, 1), script
-
-
-_SAVE_OLD = (' <template data-sc="if" value="{{canSave}}"><button type="button" onClick="{{saveSettings}}" style="height: 32px; padding: 0 14px; border-radius: 8px; border: 0; background: #232A42; color: #FFFFFF; '
-             'font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Save settings</button> <span>{{savedText}}</span></template>')
-
-
-def settings_save_bar(tpl, script):
-    """Settings: no Save button inside the page. Atlas shows one in its Settings header, the same on every tab, and sends 'cs-save' to the frame; the page exposes its save as window.__csDoSave and reports
-    the outcome to Atlas."""
-    old = "self.setState({ saved: r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.' }); });"
-    new = ("var msg = r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.'; self.setState({ saved: msg }); "
-           "try { window.parent.postMessage({ source: 'atlas-dashboard', dashboard: 'cs', type: 'save-state', text: msg, ok: !(r && r.error) }, location.origin); } catch (e) {} });")
-    at = "  return {\n    saveSettings: save,"
-    if tpl.count(_SAVE_OLD) != 1 or script.count(old) != 1 or script.count(at) != 1:
-        raise AssertionError("the Settings save button anchors were not found once")
-    return tpl.replace(_SAVE_OLD, "", 1), script.replace(old, new, 1).replace(at, "  window.__csDoSave = save;\n" + at, 1)
-
-
 _FEE_LABELS_OLD = ('<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr)); gap: 8px"><template data-sc="for" list="{{feeBars}}" as="b" hint-placeholder-count="10">'
                    '<span style="font-size: 12px; text-align: center; color: #5B6678">{{b.label}}</span></template></div>\n')
 _FEE_LABELS_NEW = ('<div style="display: grid; grid-template-columns: repeat({{tx.nMonths}}, minmax(0, 1fr)); gap: 8px; margin-top: -8px"><template data-sc="for" list="{{feeBars}}" as="b" hint-placeholder-count="10">'

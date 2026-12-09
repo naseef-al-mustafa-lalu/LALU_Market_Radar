@@ -523,16 +523,24 @@ def test_cover_chart_fix_scales_bars_and_columns_to_the_data():
     assert "coverMax" in s2 and "m[1] * 1.5" not in s2 and "v.coverLine = " in s2 and s2.index("var coverMax") < s2.index("v.coverMonths")
 
 
-def test_settings_save_button_leaves_the_page_for_atlas_header():
+def test_settings_page_gets_the_expansion_section_and_the_atlas_save_hook():
     import sys
     sys.path.insert(0, "tools")
-    import cs_bind
-    tpl = '<main>' + cs_bind._SAVE_OLD.join(['<section id="reasons"><p>Match counts.', '</p></section>']) + '<section id="types"></section></main>'
-    script = ("const save = function () { x.then(function (r) { self.setState({ saved: r && r.error ? 'Not saved: ' + r.error : 'Saved. The next sync uses these settings.' }); }); };\n"
-              "  return {\n    saveSettings: save, savedText: st.saved };")
-    t2, s2 = cs_bind.settings_save_bar(tpl, script)
-    assert "Save settings" not in t2 and "{{saveSettings}}" not in t2
-    assert "window.__csDoSave = save;" in s2 and "type: 'save-state'" in s2 and s2.index("window.__csDoSave") < s2.index("saveSettings: save")
+    import cs_settings as cs
+    tpl = ('<nav><a href="#types">Report type groups</a><a href="#stages">Report status mapping</a></nav><section id="reasons"><p>Match counts.' + cs.SAVE_BUTTON + '</p></section>'
+           '<section id="stages"></section>')
+    script = ("  this.state = Object.assign({ " + cs.STATE + ", S0);\n  const save = function () { x.save(Object.assign({}, {" + cs.SAVE_CALL + "; };\n"
+              "  const y = z.then(function (r) { " + cs.SAVED + " });\n" + cs.RETURN + " savedText: st.saved };")
+    t2, s2 = cs.apply(tpl, script)
+    assert "Save settings" not in t2 and t2.index('id="expansion"') < t2.index('id="stages"') and t2.index('href="#expansion"') < t2.index('href="#stages"')   # no in-page Save; the section has its own menu entry in page order
+    assert t2.count("{{setExpand") == len(cs.EXPAND_FIELDS) and "off1: 150" in s2 and "up3: 0" in s2 and "expand: st.expand" in s2
+    assert "window.__csDoSave = save;" in s2 and "type: 'save-state'" in s2 and "...expandVals," in s2 and s2.index("const expandVals") < s2.index("return {")
+    try:
+        cs.apply(tpl.replace('<section id="stages"', "<section"), script)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("a missing anchor must stop the build")
 
 
 def test_offset_thresholds_come_from_settings_and_fall_back_when_they_do_not_make_sense():
