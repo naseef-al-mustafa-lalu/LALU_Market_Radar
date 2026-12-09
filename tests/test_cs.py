@@ -552,3 +552,35 @@ def test_offset_thresholds_come_from_settings_and_fall_back_when_they_do_not_mak
         p = expansion.params({"expand": bad})
         assert (p["off1"], p["off2"]) == (150.0, 125.0), bad
 
+
+
+def _profile_pages():
+    sel = '<select id="pf-period" style="x"><option>{{tx.period}}</option></select>'
+    script = ("var CSM = (window.CS && window.CS.meta) || {};\nvar MON = CSM.monthShort || [];\n"
+              "renderVals() { var P = {}; var v = headVals(this);\n  var o = (P.tot || []).length - 1; x(i === (P.tot || []).length - 1 ? 1 : 2); }\n"
+              "function bars() { return i === vals.length - 1 ? last : col; }\n"
+              "var w = function () { var P = {}, sh = CSM.monthShort || [];\n  v.tx = { lastSync: 1 }; };")
+    return {n: {"tpl": sel, "script": script} for n in ("Portfolio", "ReportMix", "Finance", "Account")}
+
+
+def test_profile_period_dropdown_lists_months_and_moves_the_page_to_the_month_chosen():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    pages = _profile_pages()
+    cs_bind.month_aware_profiles(pages)
+    for n, p in pages.items():
+        assert 'value="{{selectedPeriod}}"' in p["tpl"] and 'list="{{periodOpts}}"' in p["tpl"], n
+        assert "var o = PSEL" in p["script"] and "i === PSEL ?" in p["script"] and "pSync(P);" in p["script"], n
+        assert "v.onPeriod" in p["script"] and "month: CSM.monthName" in p["script"], n
+    with pytest.raises(AssertionError):
+        cs_bind.month_aware_profiles({**pages, "Finance": {"tpl": "", "script": ""}})
+
+
+def test_finance_headline_tiles_sit_above_the_charts():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    tiles = '<section aria-label="Headline figures">T</section>\n'
+    cover = cs_bind._FIN_COVER + '>C</section></template>\n'
+    out = cs_bind.finance_tiles_first("<main>" + cover + tiles + "<section>chart</section></main>")
+    assert out.index("Headline figures") < out.index("Report fees vs subscription") < out.index("chart")
+    assert out.count("Headline figures") == 1

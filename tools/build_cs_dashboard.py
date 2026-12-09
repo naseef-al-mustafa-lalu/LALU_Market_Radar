@@ -196,6 +196,9 @@ pages['ExpansionOffset'] = dict(pages['Expansion'], title='Expansion', script=pa
 PARENT['ExpansionOffset'] = 'Expansion'
 NAV.append(('Expansion', 'Expansion'))   # a page of its own, after Freemium conversion
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
+cs_bind.month_names_in_text(pages)   # the wording names the month chosen, not October
+cs_bind.month_aware_profiles(pages)   # the Period dropdown on the practice pages lists every month and moves the figures
+pages['Finance']['tpl'] = cs_bind.finance_tiles_first(pages['Finance']['tpl'])   # headline tiles above the charts
 pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.fix_cover_chart(pages['Finance']['tpl'], pages['Finance']['script'])   # the 'Covered each month' bars scale to the data and follow the number of months
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
 pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart
