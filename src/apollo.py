@@ -365,9 +365,18 @@ def writeback_found(rest, key, req=requests.request):
 
 
 # Who counts as the practice's contact for the Practice Manager test: the Practice Manager in any of its forms (Practice Manager, Practice/Business Manager, Practice Business Manager, Practice & Business
-# Manager), the Business Manager, the General Manager, the Senior or Managing Partner and, for groups, the Chief Operating Officer or Director of Operations. Operations and Office Managers do not count (champions to bring in alongside, not the contact).
+# Manager), the Business Manager, the General Manager, the Senior or Managing Partner, the Chief Operating Officer, Head or Director of Operations, the Operations Manager, the Practice Director, the Executive Manager, the Chief Executive or Managing Director and the Administration Manager. Operations and Office Managers do not count (champions to bring in alongside, not the contact).
 # The same pattern is in the database function apollo_buyer_title (migration 152), which the queue's "No PM contact" filter uses.
-BUYER_TITLE = re.compile(r"practice\s*(/|&|and)?\s*(business\s*)?manager|\b(business|general)\s+manager\b|\b(senior|managing|management)\s+partner\b|\bcoo\b|\bchief\s+operating\s+officer\b|\bdirector\s+of\s+operations\b", re.I)
+BUYER_TITLE = re.compile("|".join([
+    r"practice\s*(/|&|and)?\s*(business\s*)?manager",                                  # Practice Manager, Practice/Business Manager, Practice Business Manager, Assistant Practice Manager
+    r"\b(business|general)\s+manager\b",
+    r"\b(senior|managing|management)\s+(business\s+)?partner\b",                      # Senior, Managing, Management or Managing Business Partner
+    r"\bcoo\b|\bchief\s+operating\s+officer\b|\bdirector\s+of\s+operations\b|\bhead\s+of\s+operations\b",
+    r"\boperations?\s+manager\b|\boperational\s+manager\b|\boperations?\s+partner\b",   # an Operations Manager is the buyer where there is nobody senior to them
+    r"\bpractice\s*/?\s*operations?\b[^,;]*manager\b",                                # Practice Operations and Strategic Manager
+    r"\bpractice\s+director\b|\bexecutive\s+manager\b",
+    r"\bchief\s+executive\b|\bceo\b|\bmanaging\s+director\b",                           # the top decision-maker of a group or an owner-run practice
+    r"\badministrat\w*\s+manager\b"]), re.I)
 
 
 def coverage(rest):
