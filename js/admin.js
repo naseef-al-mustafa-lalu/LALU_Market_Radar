@@ -8,13 +8,14 @@ const ADMIN_ITEMS = [
   { k: "data", g: "Data", label: "Data", kids: "data", icon: ICON('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>') },
   { k: "audit", g: "Data", label: "Audit", kids: "audit", commercial: true, icon: ICON('<path d="M9 11l2 2 4-4"/><path d="M12 3l7 3v5c0 4.4-3 8.3-7 10-4-1.7-7-5.6-7-10V6l7-3Z"/>') },
   { k: "dashboards", g: "Data", label: "Dashboards and syncs", kids: "dashboards", icon: ICON('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>') },
-  { k: "settings", g: "Settings", label: "Settings", icon: ICON('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
+  { k: "settings", g: "Settings", label: "Settings", kids: "settings", icon: ICON('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
 ];
 /* the side menu's sub pages: Data (what is held), Audit (what to review and fix), Dashboards and syncs (the sync page, then the Sales dashboard's Targets and Reconciliation) */
 const ADMIN_KIDS = {
   data: [{ k: "overview", label: "Overview" }, { k: "sources", label: "Data sources", commercial: true }, { k: "connections", label: "Connections", commercial: true }],
   audit: [{ k: "hsaudit", label: "HubSpot audit" }, { k: "branches", label: "Branch sites", badge: "br-badge" }, { k: "mergers", label: "Closures & mergers", badge: "merge-badge" }],
   dashboards: [{ k: "syncs", label: "Syncs" }, { k: "targets", label: "Targets", commercial: true }, { k: "recon", label: "Reconciliation", commercial: true }],
+  settings: () => (SETTINGS[WS.biz + ":" + WS.team] || []).map((t) => ({ k: "set:" + t.k, label: t.label })),   // the open team's settings pages: Pricing, Signals and Contacts for Commercial, the dashboard's own sections for Customer Success
 };
 const DATA_SUB_OF = { overview: "overview", sources: "sources", connections: "connections", hsaudit: "audit", branches: "branches", mergers: "mergers" };   // side-menu key -> the Data view it shows
 let adminSec = "data", adminKid = "syncs", dataScope = null;
@@ -24,6 +25,7 @@ const adminScopes = () => ACCESS.access.filter((a) => ACCESS.admin || a.role ===
 function adminGroup() {   // which parent is open, and which of its sub pages
   if (currentTab === "data") { const k = Object.keys(DATA_SUB_OF).find((x) => DATA_SUB_OF[x] === dataSub) || "overview"; return { g: ADMIN_KIDS.audit.some((d) => d.k === k) ? "audit" : "data", kid: k }; }
   if (adminSec === "dashboards") return { g: "dashboards", kid: adminKid };
+  if (currentTab === "settings") return { g: "settings", kid: "set:" + setTab };
   return { g: adminSec, kid: "" };
 }
 function adminSideRender() {
@@ -38,7 +40,7 @@ function adminSideRender() {
     html += '<button type="button" data-adm="' + i.k + '"' + (i.kids ? ' aria-expanded="' + (open ? "true" : "false") + '"' : (i.k === cur.g ? ' aria-current="page"' : "")) + ">" + i.icon + aesc(i.label) + (i.kids ? '<svg class="adm-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' : "") + "</button>";
     if (open) {
       html += '<div class="adm-kids">';
-      for (const d of ADMIN_KIDS[i.kids]) {
+      for (const d of typeof ADMIN_KIDS[i.kids] === "function" ? ADMIN_KIDS[i.kids]() : ADMIN_KIDS[i.kids]) {
         if (d.commercial && !commercial) continue;
         const bd = d.badge && document.getElementById(d.badge) ? document.getElementById(d.badge).textContent.trim() : "";
         html += '<button type="button" data-adm="' + d.k + '"' + (d.k === cur.kid ? ' aria-current="page"' : "") + ">" + aesc(d.label) + (bd && bd !== "0" ? '<span class="adm-badge">' + aesc(bd) + "</span>" : "") + "</button>";
@@ -56,6 +58,7 @@ function openAdmin(k) {
   if (!canAdminArea()) return;
   if (k === "pricing") return openSettings("care:commercial", "pricing");
   if (k === "audit") k = "hsaudit";   // the Audit parent opens its first sub page
+  if (k.startsWith("set:")) { setTab = k.slice(4); k = "settings"; }   // a Settings sub page
   const DASH_KID = { syncs: 1, targets: 1, recon: 1 };
   if (!ACCESS.admin && !["dashboards", "settings"].concat(Object.keys(DATA_SUB_OF), Object.keys(DASH_KID)).includes(k)) k = "data";
   if (k === "data") k = "overview";
@@ -287,11 +290,8 @@ function renderSettings() {
   let html = "", lastB = "";
   for (const a of scopes) { if (a.business !== lastB) { lastB = a.business; html += '<p class="px-2.5 pt-2 pb-1 text-xs text-slate-500">' + aesc(a.business_name) + "</p>"; } html += '<button type="button" class="scope-opt flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-slate-50" data-scope="' + scopeKey(a) + '"><span class="team-dot" style="background:' + (TEAM_COLOR[a.team] || "#30b0c0") + '"></span>' + aesc(a.team_name) + (scopeKey(a) === setScope ? '<span class="ml-auto text-teal-700">✓</span>' : "") + "</button>"; }
   const panel = document.getElementById("set-scope-panel"); panel.innerHTML = html;
-  panel.querySelectorAll("[data-scope]").forEach((b) => (b.onclick = () => { setScope = b.dataset.scope; setTab = null; panel.classList.add("hidden"); renderSettings(); }));
+  panel.querySelectorAll("[data-scope]").forEach((b) => (b.onclick = () => { setScope = b.dataset.scope; setTab = null; panel.classList.add("hidden"); renderSettings(); adminSideRender(); }));
   if (!tabs.some((t) => t.k === setTab)) setTab = tabs.length ? tabs[0].k : null;
-  document.getElementById("set-tabs").innerHTML = tabs.map((t) => '<button type="button" role="tab" data-set="' + t.k + '" aria-selected="' + (t.k === setTab) + '">' + aesc(t.label) + "</button>").join("");
-  document.getElementById("set-tabs").classList.toggle("hidden", tabs.length < 2);
-  document.querySelectorAll("#set-tabs [data-set]").forEach((b) => (b.onclick = () => { setTab = b.dataset.set; renderSettings(); }));
   settingsGiveBack();
   const host = document.getElementById("set-host"); host.querySelectorAll(":scope > .set-empty").forEach((e) => e.remove());
   if (csSetFrame) csSetFrame.classList.add("hidden");
@@ -314,7 +314,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest("#set-scope-bt
 window.addEventListener("message", (e) => {
   if (e.origin !== location.origin || !e.data || !csSetFrame || !e.data.solo) return;
   if (e.data.type === "height") csSetFrame.style.height = Math.max(400, e.data.h + 8) + "px";
-  if (e.data.type === "sections") { csSections = e.data.list || []; SETTINGS["care:cs"] = csSections.map((s) => ({ k: s.id, label: s.label, frame: true })); if (setTab === "cs" || !setTab) setTab = e.data.current; if (currentTab === "settings" && setScope === "care:cs") renderSettings(); }
+  if (e.data.type === "sections") { csSections = e.data.list || []; SETTINGS["care:cs"] = csSections.map((s) => ({ k: s.id, label: s.label, frame: true })); if (setTab === "cs" || !setTab) setTab = e.data.current; if (currentTab === "settings" && setScope === "care:cs") { renderSettings(); adminSideRender(); } }
 });
 document.getElementById("set-save").addEventListener("click", () => { if (csSetFrame && csSetFrame.contentWindow) { settingsSaving(true); csSetFrame.contentWindow.postMessage({ type: "cs-save" }, location.origin); } });
 function settingsSaving(on) {   // Save is disabled while it saves, then the outcome shows beside it
