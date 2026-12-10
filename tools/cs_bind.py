@@ -366,6 +366,20 @@ def chart_row_columns(pages):
     pages["Portfolio"]["tpl"] = t.replace(_CHART_ROW_OPEN_OLD, _CHART_ROW_OPEN_NEW, 1).replace(_REJ_OLD, _REJ_NEW, 1)
 
 
+_SNAP_HEAD_OLD = 'Internal \u00b7 Today</span></div></div><template data-sc="for" list="{{snapshot}}" as="s" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 7px 0; border-bottom: 1px solid #EEF2F6">'
+_SNAP_HEAD_NEW = 'Internal \u00b7 Today</span></div><a href="Account.dc.html" style="font-size: 13px; font-weight: 600; white-space: nowrap">Open Account &amp; health</a></div><template data-sc="for" list="{{snapshot}}" as="s" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #EEF2F6">'
+_SNAP_LINK_OLD = '<a href="Account.dc.html" style="font-size: 14px; font-weight: 600; padding: 8px 0; align-self: flex-start">Open Account &amp; health</a><p style="margin: 0; font-size: 12px; color: #5B6678">Not included'
+_SNAP_LINK_NEW = '<p style="margin: 0; font-size: 12px; color: #5B6678">Not included'
+
+
+def compact_snapshot(pages):
+    """Account snapshot: tighter rows, and the link to Account & health at the top right, so the tile (and Report types beside it) is shorter."""
+    t = pages["Portfolio"]["tpl"]
+    if t.count(_SNAP_HEAD_OLD) != 1 or t.count(_SNAP_LINK_OLD) != 1:
+        raise AssertionError("the Account snapshot tile was not found once")
+    pages["Portfolio"]["tpl"] = t.replace(_SNAP_HEAD_OLD, _SNAP_HEAD_NEW, 1).replace(_SNAP_LINK_OLD, _SNAP_LINK_NEW, 1)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""

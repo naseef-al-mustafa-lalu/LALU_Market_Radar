@@ -204,6 +204,7 @@ pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.cover_empty_state(
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
 pages['Main']['tpl'] = cs_bind.customer_health_cards(pages['Main']['tpl'])   # four cards of bar rows, like the rest of the page
 cs_bind.chart_row_columns(pages)   # the chart row lines up with the tile columns above
+cs_bind.compact_snapshot(pages)   # tighter Account snapshot rows, link at the top right
 cs_bind.fee_chart_scale(pages)   # the fee-paying share chart scales to its data
 cs_bind.profile_glance_full_width(pages)   # the 'at a glance' text uses the card's width
 pages['Main']['tpl'] = cs_bind.segs_columns(pages['Main']['tpl'])   # the pilot tile's four health statuses
