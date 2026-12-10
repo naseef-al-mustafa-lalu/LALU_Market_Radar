@@ -215,8 +215,9 @@ def funnel(s):
             "converted_patients": half_up(done["pls"].fillna(0).sum()), "converted_mrr": round(float(done["mrr"].fillna(0).sum()), 2), "converted_mrr_count": int(done["mrr"].notna().sum())}
 
 
-def conversion(d, s, settings, months):
-    """Freemium conversion: practices in scope, monthly revenue, contract status, % of subscription, tiers, annualised opportunity."""
+def conversion(d, s, settings, months, cohorts=None):
+    """Freemium conversion: practices in scope, monthly revenue, contract status, % of subscription, tiers, annualised opportunity.
+    `cohorts` ({ODS code: group 1 to 6}) is the Google sheet's list: a practice on it is in the group the sheet gives it, whatever its own figures work out to; the rest keep the group worked out here."""
     rows = d[(d["month"] >= months[0]) & (d["month"] <= months[-1])]
     rep = reports(rows)
     cn = credit_notes(rows, settings)
@@ -240,7 +241,7 @@ def conversion(d, s, settings, months):
     lim = 100 - settings["minShare"]
     o["contract"] = ["Breach" if (x is not None and not pd.isna(x) and x > lim) else "Compliant" for x in o["nonfee_pct"]]
     o["pct_sub"] = o["monthly_revenue"] / o["sub"] * 100
-    o["tier"] = [tier(c, s_, p) for c, s_, p in zip(o["contract"], o["sub"], o["pct_sub"])]
+    o["tier"] = [cohort_tier(code, tier(c, s_, p), cohorts) for code, c, s_, p in zip(o["code"], o["contract"], o["sub"], o["pct_sub"])]
     o["gap_year"] = ((o["sub"] - o["monthly_revenue"]).clip(lower=0) * 12).fillna(0)
     o["converted"] = o["stage"] == "Converted to Subscription"
     nc = o[~o["converted"]]
@@ -250,6 +251,12 @@ def conversion(d, s, settings, months):
 
 
 TIERS = ["Priority 1 (0–25%)", "Priority 2 (25–50%)", "Priority 3 (50–75%)", "Priority 4 (75–100%)", "Priority 5 (over 100%)", "Priority 6 (Compliant)", "No list size"]
+
+
+def cohort_tier(code, worked_out, cohorts):
+    """The group the Google sheet gives a practice (1 to 6) as its label; the group worked out from the practice's own figures when the sheet does not list it."""
+    g = (cohorts or {}).get(code)
+    return TIERS[int(g) - 1] if g is not None and 1 <= int(g) <= 6 else worked_out
 
 
 def tier(contract, sub, p):

@@ -615,3 +615,13 @@ def test_report_fees_vs_subscription_says_why_when_there_is_nothing_to_compare()
     assert "v.hasCover = !!C" in s and "net[o] / C.mrr" in s and "90-day pilot" in s and "MRR" in s
     with pytest.raises(AssertionError):
         cs_bind.cover_empty_state("", "")
+
+
+def test_conversion_groups_follow_the_google_sheet_where_it_lists_the_practice():
+    from src.cs import figures
+    sheet = {"A1": 5, "A2": 1, "A3": 6}
+    assert figures.cohort_tier("A1", "Priority 4 (75–100%)", sheet) == "Priority 5 (over 100%)"      # the sheet says 5, whatever the figures work out to
+    assert figures.cohort_tier("A2", "Priority 6 (Compliant)", sheet) == "Priority 1 (0–25%)"
+    assert figures.cohort_tier("A9", "Priority 3 (50–75%)", sheet) == "Priority 3 (50–75%)"          # not on the sheet: its own group
+    assert figures.cohort_tier("A1", "Priority 4 (75–100%)", None) == "Priority 4 (75–100%)" and figures.cohort_tier("A1", "x", {}) == "x"
+    assert figures.cohort_tier("A3", "x", {"A3": 7}) == "x"      # a group outside 1 to 6 is ignored

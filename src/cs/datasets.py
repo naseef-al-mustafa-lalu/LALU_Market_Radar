@@ -502,12 +502,12 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
     attn = attention.needs_attention(d, s, today, P["month"], P["prev"], settings, cur)
-    conv = figures.conversion(d, s, settings, P["months"])
+    conv = figures.conversion(d, s, settings, P["months"], cohorts)
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
