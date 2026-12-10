@@ -209,7 +209,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     dq = attention.data_quality(d, s, companies, today, year)
     if exp_gaps:
         dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
-    SALES_COMPANY = ("Model with no live service", "Freemium inactive")   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
+    SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
     url = lambda o, rid, issue: (f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}" if o == "Service"   # noqa: E731
                                  else f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}")
     dq_rows = [{"a": acct if acct not in ("", NV, None) else "–", "i": issue, "d": det, "n": cnt, "u": url(obj, rid, issue), "o": obj, "s": sev}

@@ -108,10 +108,7 @@ def data_quality(d, s, companies, today, year):
     nonhub = d[~d["bucket"].isin(["hub", "credit"])].drop_duplicates(["Deal ID", "Company ID"])
     pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"])].groupby(["Company ID", "Company name"]).size()
     out["Practice code missing on company"] = [(k[0], k[1], "%d report deals in %d can’t be filtered to a practice" % (n, year), int(n), "Company", 1) for k, n in pc.items()]
-    with_service = set(s["Company ID"])
-    cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies
-    out["Model with no live service"] = [(r["Company ID"], r.get("Name", NV), "Company is %s but has no service" % r["Commercial Model"], 1, "Company", 1)
-                                         for _, r in cm.iterrows() if r["Company ID"] not in with_service]
+    cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]
     free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()
     out["Freemium inactive"] = [(r["Company ID"], r["Company"], "Company still ReportSure Freemium but its service is Freemium Inactive, so it’s left out of PuM (%s patients)" % format(int(r["pls"] or 0), ","),
