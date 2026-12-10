@@ -352,6 +352,20 @@ def fee_chart_scale(pages):
         pages[name]["script"] = s.replace(_FEE_SCALE_OLD, _FEE_SCALE_NEW)
 
 
+_CHART_ROW_OPEN_OLD = '<section style="display: flex; flex-wrap: wrap; gap: 16px"><template data-sc="if" value="{{isFreeOrPayg}}"'
+_CHART_ROW_OPEN_NEW = '<section style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px"><div style="grid-column: span 3; display: flex; flex-wrap: wrap; gap: 16px; min-width: 0"><template data-sc="if" value="{{isFreeOrPayg}}"'
+_REJ_OLD = '</template><div style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1 1 320px"><div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Rejections by reason'
+_REJ_NEW = _REJ_OLD.replace('</template><div style=', '</template></div><div style=', 1).replace('min-width: 0; flex: 1 1 320px', 'min-width: 0; grid-column: 4', 1)
+
+
+def chart_row_columns(pages):
+    """Portfolio's chart row sits on the same four columns as the tiles above it: the charts share the first three, Rejections by reason is exactly the fourth column."""
+    t = pages["Portfolio"]["tpl"]
+    if t.count(_CHART_ROW_OPEN_OLD) != 1 or t.count(_REJ_OLD) != 1:
+        raise AssertionError("the Portfolio chart row was not found once")
+    pages["Portfolio"]["tpl"] = t.replace(_CHART_ROW_OPEN_OLD, _CHART_ROW_OPEN_NEW, 1).replace(_REJ_OLD, _REJ_NEW, 1)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""
