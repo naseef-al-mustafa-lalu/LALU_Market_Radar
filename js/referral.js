@@ -13,8 +13,16 @@ const refTierFor = (n, lead) => refTiers(lead).find(t => n >= t.threshold) || nu
 const refN = n => Math.round(n).toLocaleString("en-GB");
 
 // The practices in the lead's PCN that could sign (largest first); customers stay in the list but cannot be added (they already pay).
+// The ICB a PCN sits in: the ICB of its practices (a PCN carries no ICB of its own).
+let refIcbs = null;
+function refIcbOf(n) {
+  if (n.kind !== "pcn") return "";
+  if (!refIcbs) { refIcbs = new Map(); practices.forEach(p => { if (p.pcn_code && p.icb_name && p.icb_name !== "Unallocated ICB" && !refIcbs.has(p.pcn_code)) refIcbs.set(p.pcn_code, p.icb_name); }); }
+  return refIcbs.get(keyOf(n)) || "";
+}
+const refSameArea = (lead, x) => lead.route !== "pcn" || !refIcbOf(lead.net) || refIcbOf(x) === refIcbOf(lead.net);   // a PCN's group is the PCNs in its own ICB
 function refCandidates(lead) {
-  if (lead.net) return networks.filter(x => x.kind === lead.route && keyOf(x) !== keyOf(lead.net) && Number(x.patients) > 0).sort((a, b) => b.patients - a.patients).map(x => ({ code: "net:" + x.kind + "|" + keyOf(x), name: x.name, patients: Number(x.patients), customer: false, pcn: x.name }));   // a network's group: other networks of its kind
+  if (lead.net) return networks.filter(x => x.kind === lead.route && keyOf(x) !== keyOf(lead.net) && Number(x.patients) > 0 && refSameArea(lead, x)).sort((a, b) => b.patients - a.patients).map(x => ({ code: "net:" + x.kind + "|" + keyOf(x), name: x.name, patients: Number(x.patients), customer: false, pcn: x.name }));   // a network's group: other networks of its kind
   return practices.filter(x => x.ods_code !== lead.ods_code && lead.pcn_code && x.pcn_code === lead.pcn_code && x.status === "Active" && !x.merged_into && x.total_patients > 0)
     .sort((a, b) => b.total_patients - a.total_patients).map(x => ({ code: x.ods_code, name: x.practice_name, patients: x.total_patients, customer: !!x.hubspot_customer, pcn: x.pcn_name }));
 }
@@ -97,8 +105,8 @@ function referralPanel(lead, id) {
   const extras = s.extra.filter(e => !cands.some(c => c.code === e.code));
   const body = !open ? "" : `<div class="space-y-4 border-t border-slate-200 p-3">
     <div><div class="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Size discount by combined list size</div>${refLadder(lead, ref)}<p class="rounded-lg bg-lalu-teal-50 px-3 py-2 text-[12.5px]">${refTip(lead, ref)}</p></div>
-    ${cands.length ? `<div><div class="mb-1 flex items-center justify-between"><div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">${lead.net ? "Other " + ({ pcn: "PCNs / clusters", icb: "ICBs / health boards", group: "provider groups", federation: "federations" }[lead.route] || "networks") : "Practices in " + esc(lead.pcn_name)}</div><button type="button" class="rg-all text-xs font-semibold text-lalu-teal-700 underline" data-lead="${esc(refKeyOf(lead))}">${cands.filter(c => !c.customer).every(c => s.sel.has(c.code)) ? "Clear" : "Select all"}</button></div><div class="overflow-hidden rounded-lg border border-slate-200 bg-white">${cands.map(row).join("")}</div></div>`
-      : `<p class="text-xs text-slate-500">${lead.net ? "No other networks of this kind have a list size, so search for the practices they know." : lead.pcn_code ? "No other practices in this PCN have a list size." : "This practice is not in a PCN, so search for the practices they know."}</p>`}
+    ${cands.length ? `<div><div class="mb-1 flex items-center justify-between"><div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">${lead.net ? "Other " + ({ pcn: "PCNs / clusters", icb: "ICBs / health boards", group: "provider groups", federation: "federations" }[lead.route] || "networks") + (lead.route === "pcn" && refIcbOf(lead.net) ? " in " + esc(refIcbOf(lead.net)) : "") : "Practices in " + esc(lead.pcn_name)}</div><button type="button" class="rg-all text-xs font-semibold text-lalu-teal-700 underline" data-lead="${esc(refKeyOf(lead))}">${cands.filter(c => !c.customer).every(c => s.sel.has(c.code)) ? "Clear" : "Select all"}</button></div><div class="max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white">${cands.map(row).join("")}</div></div>`
+      : `<p class="text-xs text-slate-500">${lead.net ? (lead.route === "pcn" && refIcbOf(lead.net) ? "No other PCNs in " + esc(refIcbOf(lead.net)) + " have a list size, so search for the practices they know." : "No other networks of this kind have a list size, so search for the practices they know.") : lead.pcn_code ? "No other practices in this PCN have a list size." : "This practice is not in a PCN, so search for the practices they know."}</p>`}
     <div class="space-y-2"><div class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Others they know</div>
       <div class="relative"><input type="search" class="rg-q w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm" data-lead="${esc(refKeyOf(lead))}" placeholder="Search any practice by name, code or postcode" aria-label="Search practices to add" autocomplete="off"><div class="rg-results absolute left-0 right-0 top-full z-10 mt-1 hidden overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg"></div></div>
       ${extras.length ? `<div class="flex flex-wrap gap-1.5">${extras.map(e => `<span class="inline-flex items-center gap-1.5 rounded-full bg-lalu-teal-50 py-0.5 pl-2.5 pr-1 text-xs font-semibold">${esc(e.name)} · ${refN(e.patients)}<button type="button" class="rg-rm h-5 w-5 rounded-full bg-white text-slate-500 hover:text-slate-800" data-lead="${esc(refKeyOf(lead))}" data-code="${esc(e.code)}" aria-label="Remove ${esc(e.name)}">×</button></span>`).join("")}</div>` : ""}
