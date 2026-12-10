@@ -58,6 +58,7 @@ function csStrip() {   // a practice profile on All practices: Atlas's second ro
 }
 const dbMine = () => DASHBOARDS.filter(d => typeof WS === "undefined" || (d.biz === WS.biz && d.team === WS.team));
 let dbCurrent = "sales", dbParams = {}, dbUpdated = {}, dbViews = {};
+const dbParamsBy = {};   // each dashboard keeps its own page and filters: CS's page name must never reach the Sales frame
 const dbFrames = {};
 function dbDef(id) { const m = dbMine(); return m.find(d => d.id === id) || m[0] || null; }
 function dbRenderMenus() {
@@ -103,6 +104,7 @@ function dbSize() {
 }
 function setDashboard(id, fromUrl) {
   const def = dbDef(id); if (def) dbCurrent = def.id;
+  if (fromUrl) dbParamsBy[dbCurrent] = dbParams; else dbParams = dbParamsBy[dbCurrent] || {};
   dbStrip();
   document.querySelectorAll("#topnav [data-db]").forEach(b => (currentTab === "dashboards" && b.dataset.db === dbCurrent) ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   for (const [k, f] of Object.entries(dbFrames)) f.classList.toggle("hidden", k !== dbCurrent);
@@ -127,7 +129,7 @@ function dbShow() {
 window.addEventListener("resize", dbSize);
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || !e.data || e.data.source !== "atlas-dashboard") return;
-  if (e.data.type === "params") { dbParams = e.data.params || {}; if (currentTab === "dashboards") stateToUrl(false); }
+  if (e.data.type === "params") { dbParamsBy[e.data.dashboard] = e.data.params || {}; if (e.data.dashboard === dbCurrent) { dbParams = dbParamsBy[dbCurrent]; if (currentTab === "dashboards") stateToUrl(false); } }
   if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbFresh(); }
   if (e.data.type === "ready" && e.data.dashboard === "cs" && csPendingPractice) { const f = dbFrames.cs, n = csPendingPractice; csPendingPractice = ""; delete dbPending.cs; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
   if (e.data.type === "ready" && dbPending[e.data.dashboard]) { const pg = dbPending[e.data.dashboard]; delete dbPending[e.data.dashboard]; const f = dbFrames[e.data.dashboard]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: pg } }, location.origin); }

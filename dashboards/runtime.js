@@ -89,6 +89,7 @@
       try { for (const code of pg.scripts || []) { const s = document.createElement('script'); s.textContent = code; document.body.appendChild(s); } }
       catch (e) { console.error(e); status('The dashboard code could not start: ' + (e.message || e), 'err'); return; }
     }
+    { const nav = document.querySelector('.lx > nav.lx-tabs[data-seg=tab]'); if (nav && P.tab && !['fc', 'vel'].includes(P.tab) && !nav.querySelector('button[data-v="' + P.tab + '"]')) delete P.tab; }   // a tab this dashboard does not have (an old link, another dashboard's page) opens its first page, not a blank one
     ready = true; status('');
     window.dash.loadedAt = newest;
     runAll(); post({ type: 'ready', datasets: data.length, updated: newest });
