@@ -338,6 +338,20 @@ _COMBO_LABELS_NEW = '<div style="display: grid; grid-template-columns: repeat({{
 PROFILE_CHART_FIXES = [(_FEE_LABELS_OLD, _FEE_LABELS_NEW), (_FEE_VALUE_OLD, _FEE_VALUE_NEW), (_FEE_PLOT_OLD, _FEE_PLOT_NEW), (_COMBO_LABELS_OLD, _COMBO_LABELS_NEW)]
 
 
+_FEE_SCALE_OLD = "v.feeBars = bars(P.fee, 100, 160, function (x) { return x + '%'; }, '#7F9BD8', '#1F4FB8'); v.minLine = Math.round((CSS_.minShare || 60) / 100 * 160) + 24;"
+_FEE_SCALE_NEW = ("var feeTop = Math.min(100, Math.ceil((Math.max.apply(null, P.fee.concat([CSS_.minShare || 60])) + 5) / 10) * 10);\n"
+                  "  v.feeBars = bars(P.fee, feeTop, 160, function (x) { return x + '%'; }, '#7F9BD8', '#1F4FB8'); v.minLine = Math.round((CSS_.minShare || 60) / feeTop * 160) + 24;")
+
+
+def fee_chart_scale(pages):
+    """Fee-paying share by month: the bars scale to the data and the minimum line (rounded up to the next ten, at most 100%), so a practice at 40 to 60% does not get a half-empty chart."""
+    for name in ("Portfolio", "ReportMix"):
+        s = pages[name]["script"]
+        if s.count(_FEE_SCALE_OLD) != 1:
+            raise AssertionError("the fee chart scale was not found once in " + name)
+        pages[name]["script"] = s.replace(_FEE_SCALE_OLD, _FEE_SCALE_NEW)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""
