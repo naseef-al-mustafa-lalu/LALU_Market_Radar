@@ -426,3 +426,40 @@ def segs_columns(tpl):
     if tpl.count(_SEGS_GRID) < 1:
         raise AssertionError("the tile breakdown row was not found")
     return tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3,", "repeat({{k.segCols}},"))
+
+
+_SHADOW = "box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04)"
+_LINK = 'style="color: inherit; text-decoration: underline; text-decoration-color: #9DB4E8; text-underline-offset: 3px"'
+
+
+def _health_card(title, sub, rows):
+    return ('<div style="min-width: 0; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; ' + _SHADOW + '; padding: 20px; display: flex; flex-direction: column; gap: 14px">\n'
+            '<div style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">' + title + '</h2>'
+            + ('<span style="font-size: 12px; color: #6B7689">' + sub + '</span>' if sub else '') + '</div>\n'
+            '<template data-sc="for" list="{{' + rows + '}}" as="m" hint-placeholder-count="5">\n'
+            '<div style="display: grid; grid-template-columns: 150px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: 14px">\n'
+            '<span><a href="Practices.dc.html" onClick="{{m.go}}" ' + _LINK + '>{{m.label}}</a></span>\n'
+            '<div style="height: 14px; background: #EEF2F6; border-radius: 4px; overflow: hidden"><div style="height: 14px; width: {{m.w}}; background: {{m.color}}"></div></div>\n'
+            '<span style="text-align: right; font-weight: 600">{{m.n}}</span>\n</div>\n</template>\n</div>')
+
+
+HEALTH_CARDS = '<div style="flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">\n' + "\n".join([_health_card("Customer Health Score status", "{{tx.hsSub}}", "hsRows"), _health_card("Customer Health Score", "{{tx.scSub}}", "scoreRows"),
+                          _health_card("CSM sentiment", "", "sentiment"), _health_card("Customer engagement", "", "engagement")]) + "\n</div>"
+_HEALTH_END = '\n</template>\n</section>\n\n<template data-sc="if" value="{{tSummary}}"'
+
+
+def customer_health_cards(tpl):
+    """Customers & health: the Customer health widget had a stacked bar, a small column chart and two bar lists in one card. It is four cards of the same bar rows as Services by commercial model."""
+    h = tpl.index(">Customer health</h2>")
+    start = tpl.rindex('<div style="flex: 1 1 100%', 0, h)
+    end = tpl.index(_HEALTH_END, h)
+    return tpl[:start] + HEALTH_CARDS + tpl[end:]
+
+
+def profile_glance_full_width(pages):
+    """The 'at a glance' text on a practice's Portfolio page stopped at 1040px, short of its card; it also said 'of 10 months' whatever the number of months."""
+    t = pages["Portfolio"]["tpl"]
+    if t.count("; max-width: 1040px") != 4 or t.count("{{belowN}} of 10 months") != 1:
+        raise AssertionError("the Portfolio at a glance text was not found as expected")
+    pages["Portfolio"]["tpl"] = t.replace("; max-width: 1040px", "").replace("{{belowN}} of 10 months", "{{belowN}} of {{tx.nMonths}} months")
+

@@ -588,3 +588,18 @@ def test_finance_headline_tiles_sit_above_the_charts():
     out = cs_bind.finance_tiles_first("<main>" + cover + tiles + "<section>chart</section></main>")
     assert out.index("Headline figures") < out.index("Report fees vs subscription") < out.index("chart")
     assert out.count("Headline figures") == 1
+
+
+def test_customer_health_is_four_cards_of_bar_rows_and_the_glance_text_uses_the_card_width():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    tpl = ('<template data-sc="if" value="{{tCustomers}}">\n<div style="flex: 1 1 100%; padding: 20px">\n<div style="display: flex; justify-content: space-between"><h2 style="m">Customer health</h2></div>\n<div>x</div>\n</div>'
+           '\n</template>\n</section>\n\n<template data-sc="if" value="{{tSummary}}"')
+    out = cs_bind.customer_health_cards(tpl)
+    assert "Customer health</h2>" not in out and out.count("<template data-sc=\"for\"") == 4 and out.count("<h2") == 4
+    assert all(f"list=\"{{{{{k}}}}}\"" in out for k in ("hsRows", "scoreRows", "sentiment", "engagement")) and out.count("</div>") == out.count("<div")
+    pages = {"Portfolio": {"tpl": "<p style=\"a; max-width: 1040px\">" * 4 + "{{belowN}} of 10 months"}}
+    cs_bind.profile_glance_full_width(pages)
+    assert "max-width" not in pages["Portfolio"]["tpl"] and "of {{tx.nMonths}} months" in pages["Portfolio"]["tpl"]
+    with pytest.raises(AssertionError):
+        cs_bind.profile_glance_full_width({"Portfolio": {"tpl": ""}})
