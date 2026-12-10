@@ -448,6 +448,21 @@ def practice_tasks_tile(pages):
     pg["script"] = pg["script"].rstrip("\n") + _TASKS_SCRIPT
 
 
+_USAGE_A_OLD = "(P.usage || '').replace(' contract', '')"
+_USAGE_A_NEW = "(P.usage === 'Adering to contact' ? 'Adhering to contract' : (P.usage || '').replace(' contract', ''))"
+_USAGE_B_OLD = "v: P.usage || 'Not set'"
+_USAGE_B_NEW = "v: P.usage === 'Adering to contact' ? 'Adhering to contract' : (P.usage || 'Not set')"
+
+
+def usage_label(pages):
+    """HubSpot's Freemium Usage option is spelled 'Adering to contact'; the profile pages show it as 'Adhering to contract' (the sync still matches the HubSpot spelling)."""
+    for name in ("Portfolio", "Account"):
+        s = pages[name]["script"]
+        if _USAGE_A_OLD not in s and _USAGE_B_OLD not in s:
+            raise AssertionError("no Freemium usage text found in " + name)
+        pages[name]["script"] = s.replace(_USAGE_A_OLD, _USAGE_A_NEW).replace(_USAGE_B_OLD, _USAGE_B_NEW)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""
