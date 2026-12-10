@@ -179,7 +179,7 @@ function showTab(which, fromUrl) {
   document.documentElement.style.setProperty("--stick", document.querySelector("#app > nav").offsetHeight + $("subnav").offsetHeight + "px");   // where sticky page headers sit: under both bars
   if (which === "revenue") renderRevenue();
   if (which === "audiences") loadAudiences();
-  if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (typeof csGo === "function") csGo("Main"); }
+  if (which === "dashboards") { setDashboard(dbCurrent, fromUrl); if (!fromUrl && typeof csGo === "function") csGo("Main"); }   // a refresh keeps the page the address names
   if (typeof dbAliasOn === "function" && dbAliasOn(which)) openCsPage(which);
   if (which === "csexpansion" && typeof expStrip === "function") expStrip();
   if (which === "csconversion") { convStrip(); if (convSub === "pipeline" && typeof loadPipeline === "function") loadPipeline(); }
