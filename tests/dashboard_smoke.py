@@ -729,6 +729,18 @@ with sync_playwright() as p:
     assert nd == ["9", True] or nd == "no pcn", nd      # a practice in a network that has a deal says it is covered, instead of "no deal linked"
     pg.evaluate("showTab('networks'); openNetworkProfile(networks.find(n => n.network_tier && n.practices > 1) || networks[0])"); pg.wait_for_selector("#dr-body tfoot"); gt = pg.inner_text("#dr-body")
     assert "MRR in network" in gt.replace("\n", " ") or "MRR IN NETWORK" in gt, gt[:200]; assert "Total (" in gt      # a network's practices are priced at the network rate on their own list sizes, with totals that a group deal should equal
+    # Referral group on a network's price card: the practice card's section, on the network's own route (other networks of its kind, size discount from the network tiers)
+    pg.evaluate("""(() => { cfgTiers.push({ route: 'pcn', tier: 2, label: 'Large', threshold: 60000, size_discount: 0.175, speed_discount: 0.05 }, { route: 'pcn', tier: 3, label: 'Medium', threshold: 30000, size_discount: 0.15, speed_discount: 0.05 });
+      const w = networks.find(n => n.kind === 'pcn' && n.name === 'West PCN'); w.network_tier = 3; networks.push(Object.assign({}, w, { id: '9', name: 'East PCN', source_key: 'ods:U00009', patients: 25000, practices: 3, network_tier: 5 })); openNetworkProfile(w); })()""")
+    pg.wait_for_selector("#dr-body .rg-toggle"); assert pg.locator("#dr-body .rg-toggle").count() == 1 and "Referral group discount" not in pg.inner_text("#dr-body")
+    pg.click("#dr-body .rg-toggle"); nr = pg.inner_text("#dr-body"); assert "other pcns / clusters" in nr.lower() and "East PCN" in nr and "net:pcn" not in nr and "practices in" not in nr.lower(), (("Other PCNs / clusters" in nr, "East PCN" in nr, "Practices in" in nr), nr[nr.find("Referral group"):][:500])      # the list is the other networks of its kind, not practices
+    pg.click("#dr-body .rg-chk"); nr = pg.inner_text("#dr-body")
+    assert "Referral group discount" in nr and "Conditional on 1 network or practice signing within 90 days" in nr and "65,000 patients across 2 networks and practices" in nr and "2.5%" in nr, nr[:600]      # 40k alone 15% -> 65k group 17.5%: +2.5% on top
+    nw = pg.evaluate("(() => { const n = networks.find(x => x.id === '1'), p = hsNetEntity(n, practices.filter(x => x.pcn_code === 'U00001'), []), d = hsDesired(p); return { r: d.referral, g: d.group, t: d.total, k: p.refKey }; })()")      # the push writes the referral discount; there is no saved group to track for a network
+    assert nw["k"] == "net:pcn|U00001" and nw["g"] is None, nw
+    pg.screenshot(path=SHOTS + "/network_referral_panel.png")
+    pg.click("#dr-body .rg-chk"); assert "Referral group discount" not in pg.inner_text("#dr-body")
+    assert pg.evaluate("hsDesired(hsNetEntity(networks.find(x => x.id === '1'), practices.filter(x => x.pcn_code === 'U00001'), [])).referral") == 0
     pg.keyboard.press("Escape")
     pg.evaluate("showTab('contacts'); ctF.section = ''; ctMode = 'reengage'; ctLoadPage()"); pg.wait_for_function("document.querySelector('#ct-body').innerText.toLowerCase().includes('not due until 1 apr 2027')"); t = pg.inner_text('#ct-body').lower(); assert all(x in t for x in ('check reason', 're-engage reason', 'target contact', 'status label', 'due now', 'needs a new contact')), t[:600]
     assert "Bad Timing" in pg.inner_text("#ct-body") and "Ask again in Q1" in pg.inner_text("#ct-body") and "was a customer" in pg.inner_html("#ct-body"), pg.inner_text("#ct-body")[:300]   # the old reason is on hover (the title), the Re-engage reason is shown     # Re-engagement lists the database's candidates, with the Lead Disqualification Note and the lost-deal reason

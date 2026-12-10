@@ -1,6 +1,11 @@
 // Networks tab, the network profile panel and the Revenue tab.
 /* ---------- networks ---------- */
 const keyOf = n => n.kind === "group" ? (n.source_key.startsWith("cqc:provider:") ? n.source_key.slice("cqc:provider:".length) : n.source_key) : n.source_key.slice(4);   // a group HubSpot defines keeps its own key (hs:<company id>)
+const netRefKey = n => "net:" + n.kind + "|" + keyOf(n);
+function netRefLead(n) {   // the network as a referral-group lead: the price card's Referral group section keeps its state under this key (see referral.js)
+  const k = netRefKey(n); let l = refLeads.get(k); if (!l) refLeads.set(k, l = { refKey: k, ods_code: "", net: n, route: n.kind });
+  return Object.assign(l, { net: n, practice_name: n.name, total_patients: Number(n.patients), price_tier: n.network_tier });
+}
 function openNetwork(kind, key, label) {
   const fromTab = currentTab === "networks";
   clearFilters(); closeDrawer();
@@ -44,7 +49,7 @@ function openNetworkProfile(n) {
   $("dr-sub").innerHTML = `${chip(KIND, "bg-slate-100 text-slate-700")} ${n.network_tier ? chip("Tier " + n.network_tier + (row ? " · " + row.label : ""), TIER_CLS["Tier " + n.network_tier]) : ""} ${n.customers > 0 ? chip("Has a customer", "bg-emerald-100 text-emerald-800") : ""} ${n.confirmed === false ? chip("inferred: verify", "bg-amber-50 text-amber-700") + infoTip("This link between the practice and the network was inferred automatically (from Oscar or name matching) and nobody has confirmed it. Check it in the network profile or in HubSpot; confirmed links show no label.") : ""}`;
   const saving = n.arr_single != null && n.arr_network != null ? n.arr_single - n.arr_network : null;
   const price = !row || base == null ? '<div class="text-sm italic text-slate-500">No price route is configured for this kind of network (edit <code>pricing_tiers</code>).</div>' :
-    priceCard({ patients: Number(n.patients), tierRow: row, route: n.kind, arr: n.arr_network, who: "the network" }) +
+    priceCard({ patients: Number(n.patients), tierRow: row, route: n.kind, arr: n.arr_network, who: "the network", lead: netRefLead(n) }) +
     `<div class="net-disc ${discountsOn ? "" : "hidden"}"><div class="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-3 text-sm"><div class="flex justify-between"><span class="text-slate-600">The same ${n.practices} ${n.practices === 1 ? "practice" : "practices"} signed separately</span><span class="font-mono">${gbpFull(n.arr_single)}</span></div>
       <div class="flex justify-between mt-0.5"><span class="text-slate-600">Network price</span><span class="font-mono font-semibold">${gbpFull(n.arr_network)}</span></div>
       <div class="flex justify-between mt-0.5 border-t border-slate-200 pt-1"><span class="font-medium">${saving > 0 ? "Network discount" : "Difference"}</span><span class="font-mono font-semibold ${saving > 0 ? "text-emerald-700" : ""}">${saving == null ? "–" : (saving > 0 ? "−" : "+") + gbpFull(Math.abs(saving))} <span class="text-xs font-normal text-slate-500">${n.arr_single && saving != null ? "(" + pct(Math.abs(saving) / n.arr_single) + ")" : ""}</span></span></div></div>

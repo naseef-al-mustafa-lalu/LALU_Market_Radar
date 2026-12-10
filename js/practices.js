@@ -260,9 +260,9 @@ function priceCardBody({ patients, tierRow, route, who, lead }, id) {
   const disc = discountsOn && !monthly;   // size and term discounts: off (list price) until the salesperson switches them on; disc2 is the discretionary discount
   const size0 = Number(tierRow.size_discount), size = disc ? size0 : 0, speed = Number(tierRow.speed_discount), term = monthly ? 0 : termDiscount(termYrs), floor = setting("price_floor_per_patient");
   const useSpeed = speedOn && !monthly && speed > 0;   // the speed discount is its own switch and does not need the size discount
-  const refGrp0 = route === "practice" && lead && !monthly ? referralFor(lead) : null, extraMax = discMax(size, refGrp0 ? refGrp0.extra : 0, term, useSpeed ? speed : 0), disc2 = monthly ? 0 : Math.min(discretionary, extraMax), capped = !monthly && discretionary > extraMax + 1e-9;   // disc2 is the discretionary discount actually applied: never past the price floor
+  const refGrp0 = lead && !monthly ? referralFor(lead) : null, extraMax = discMax(size, refGrp0 ? refGrp0.extra : 0, term, useSpeed ? speed : 0), disc2 = monthly ? 0 : Math.min(discretionary, extraMax), capped = !monthly && discretionary > extraMax + 1e-9;   // disc2 is the discretionary discount actually applied: never past the price floor
   const anyDisc = disc || useSpeed || term > 0 || disc2 > 0;
-  const refGrp = route === "practice" && lead && !monthly ? referralFor(lead) : null, ref = refGrp ? refGrp.extra : 0, sizeAll = size + ref + disc2;   // sizeAll carries the size, referral and discretionary discounts into the rate   // a referral group adds its extra size discount (conditional on the others signing)
+  const refGrp = lead && !monthly ? referralFor(lead) : null, ref = refGrp ? refGrp.extra : 0, sizeAll = size + ref + disc2;   // sizeAll carries the size, referral and discretionary discounts into the rate   // a referral group adds its extra size discount (conditional on the others signing)
   // The speed discount applies to every year of the term and ends at renewal.
   const termRate = dealRate(sizeAll, term, useSpeed ? speed : 0), renewal = dealRate(sizeAll, term, 0);
   const sum = sizeAll + term + (useSpeed ? speed : 0), floored = !sar && !monthly && list * (1 - sum) < floor - 1e-9;
@@ -272,7 +272,7 @@ function priceCardBody({ patients, tierRow, route, who, lead }, id) {
   const rowsHtml = [
     line("List price", `${prodName} · ` + (monthly ? "monthly plan, rolling, no discounts" : (anyDisc || ref > 0) ? `annual plan, ${termYrs}-year commitment` : `annual plan, ${termYrs}-year commitment, list price, no discount`), "", `£${rate3(list)} <span class="text-xs font-normal text-slate-500">/ month</span>`, "border-t-0"),
     !disc ? "" : line("Size discount", chip("Tier " + tierRow.tier, TIER_CLS["Tier " + tierRow.tier] || ""), "−" + pct(size), amt(list * size)),
-    ref > 0 ? line("Referral group discount", `${refGrp.n} other practice${refGrp.n > 1 ? "s" : ""}, ${refGrp.combined.toLocaleString()} patients combined (${pct(refGrp.groupSize)} size discount, own ${pct(refGrp.ownSize)}) ${chip("Conditional", "bg-amber-100 text-amber-800")}`, "−" + pct(ref), amt(list * ref)) : "",
+    ref > 0 ? line("Referral group discount", `${refGrp.n} other ${refNoun(lead, refGrp.n)}, ${refGrp.combined.toLocaleString()} patients combined (${pct(refGrp.groupSize)} size discount, own ${pct(refGrp.ownSize)}) ${chip("Conditional", "bg-amber-100 text-amber-800")}`, "−" + pct(ref), amt(list * ref)) : "",
     disc2 > 0 ? line("Discretionary discount", "Extra discount agreed by the salesperson", "−" + pct(disc2), amt(list * disc2)) : "",
     term ? line("Term discount", `${termYrs}-year commitment`, "−" + pct(term), amt(list * term)) : "",
     useSpeed ? line("Speed discount", termYrs > 1 ? "Every year of the term, not guaranteed" : "Term year, not guaranteed", "−" + pct(speed), amt(list * speed)) : "",
@@ -302,7 +302,7 @@ function priceCardBody({ patients, tierRow, route, who, lead }, id) {
     ${monthly ? "" : `<div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">${toggle("disc-toggle", "Size discount", discountsOn, "dsc-l-" + id, pct(size0) + " off")}${speed > 0 ? toggle("speed-toggle", "Speed discount", speedOn, "spd-l-" + id, pct(speed) + " off, not guaranteed") : ""}${toggle("extra-toggle", "Discretionary discount", discExtraOn, "xtr-l-" + id, "")}<span class="relative inline-flex"><input type="number" ${discExtraOn ? "" : "disabled"} class="disc-extra w-20 rounded-md border border-slate-300 bg-white py-1 pl-2 pr-6 text-right font-mono text-sm disabled:bg-slate-100 disabled:text-slate-400" min="0" max="${Math.round(extraMax * 1000) / 10}" step="0.5" value="${discExtraPct ? Math.round(discExtraPct * 1000) / 10 : ""}" placeholder="0" aria-label="Discretionary discount, percent"><span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-500">%</span></span></div>${capped ? `<p class="mt-1 text-xs text-amber-700">Capped at ${pct(extraMax)}: any more would take the price below the £${rate3(setting("price_floor_per_patient"))} floor.</p>` : ""}`}
     ${monthly ? `<p class="mt-2 text-xs text-slate-500">Monthly plans are rolling with no commitment, so no discounts apply. Switch to Annual for size, term and speed discounts.</p>` :
       `<div class="mt-3"><div class="text-xs font-semibold text-slate-600 mb-1">Contract term <span class="font-normal text-slate-500">(longer commitments earn a discount)</span></div><div class="flex gap-2" role="group" aria-label="Contract term">${opts}</div></div>`}
-    ${route === "practice" && lead && !monthly && lead.total_patients > 0 ? referralPanel(lead, id) : ""}
+    ${lead && !monthly && lead.total_patients > 0 ? referralPanel(lead, id) : ""}
     ${steps}${yearTable}
     </div>`;
 }
