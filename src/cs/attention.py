@@ -2,7 +2,7 @@
 import pandas as pd
 
 from .figures import reports
-from .rules import BREACH_SIG, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, money
+from .rules import BREACH_SIG, FREEMIUM_PIPE, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, money
 
 REASONS = ["Notice date soon", "Notice date passed", "Renewal due", "Volume drop", "Backlog", "Breaching freemium", "Pilot ending", "Pilot overdue",
            "CSM sentiment At-Risk", "Leaving on 31st Jan", "Health status At-Risk"]
@@ -95,7 +95,7 @@ def data_quality(d, s, companies, today, year):
     dup = acv[acv.duplicated(["GP ODS Code", "acv"], keep=False)]
     out["Duplicate ACV"] = [(g.iloc[0]["Service ID"], g.iloc[0]["Company"], "%d services on %s carry the same ACV (£%s)" % (len(g), k[0], format(k[1], ",.2f")), len(g), "Service", 2)
                             for k, g in dup.groupby(["GP ODS Code", "acv"])]
-    mrr = s["stage"].isin(["In Contract", "Converted to Subscription", PILOT]) & s["Actual MRR Agreed"].map(money).isna() & (s["cpls"].fillna(0) > 0)   # no contracted list size on the finance record: no MRR can be agreed yet, so it is not flagged
+    mrr = s["stage"].isin(["In Contract", "Converted to Subscription", PILOT]) & s["Actual MRR Agreed"].map(money).isna() & (s["Pipeline"] != FREEMIUM_PIPE)   # a Freemium service has no contracted list size or MRR (its subscription is a separate service), so it is not flagged
     out["MRR missing"] = [(r["Service ID"], r["Company"], "%s but no Actual MRR Agreed on the finance record" % r["stage"], 1, "Service", 1) for _, r in s[mrr].iterrows()]
     over = s[(s["stage"] == PILOT) & (s["Pilot End Date _d"] < t)]
     out["Pilot overdue"] = [(r["Service ID"], r["Company"], "Pilot ended %s; still in the 90-day pilot stage" % r["Pilot End Date _d"].strftime("%-d %b %Y"), 1, "Service", 1) for _, r in over.iterrows()]
