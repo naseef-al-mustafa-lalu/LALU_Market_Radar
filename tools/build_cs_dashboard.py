@@ -201,6 +201,7 @@ cs_bind.month_aware_profiles(pages)   # the Period dropdown on the practice page
 pages['Finance']['tpl'] = cs_bind.finance_tiles_first(pages['Finance']['tpl'])   # headline tiles above the charts
 pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.fix_cover_chart(pages['Finance']['tpl'], pages['Finance']['script'])   # the 'Covered each month' bars scale to the data and follow the number of months
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
+pages['Main']['tpl'] = cs_bind.segs_columns(pages['Main']['tpl'])   # the pilot tile's four health statuses
 pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart
 pages['Practices']['script'] = cs_bind.month_aware_practices(pages['Practices']['script'])   # All practices follows the chosen month
 pages['Main']['tpl'] = cs_bind.wire_attention_filters(cs_bind.label_report_type_columns(pages['Main']['tpl']))   # the attention pills filter the list; the type-mix header names the period

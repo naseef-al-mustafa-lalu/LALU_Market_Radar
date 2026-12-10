@@ -198,6 +198,10 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert pub["meta"]["month"] == "2026-10"
     mo = pub["monthly"]["by"]["2026-10"]                                       # the Period dropdown's figures for the latest month agree with the overview
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
+    ov = pub["overview"]["kpis"]                                               # Overview tiles: reports and practices side by side first, the pilot tile with its health statuses last
+    assert len(ov) == 8 and ov[0]["pair"][1] == "Reports submitted" and ov[0]["pair"][3] == "Practices sending" and ov[-1]["label"] == "In the 90-day pilot"
+    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Not scored"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])
+    assert len(mo["kpis"]) == 5 and mo["kpis"][0]["label"] == "Reports and practices"                       # the Period dropdown swaps the five Period tiles
     assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
     assert pub["overview"]["top"] == [t for t in pub["overview"]["top"] if t["code"] != "No code"] and "topOther" in pub["overview"]
