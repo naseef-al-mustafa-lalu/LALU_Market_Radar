@@ -96,7 +96,8 @@ function dbStrip() {
   const fr = document.createElement("span"); fr.id = "db-fresh"; fr.className = "ml-auto self-center text-xs text-slate-500"; strip.appendChild(fr);
   dbFresh();
 }
-function dbFresh() { const f = document.getElementById("db-fresh"); if (!f) return; const u = dbUpdated[dbCurrent]; f.textContent = !u ? "" : /T\d/.test(u) ? "Data updated " + new Date(u).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Data to " + u; }   // a snapshot date (no time) reads "Data to …"
+const dbSynced = {};   // the Customer Success dashboard also tells the shell when its last sync ran
+function dbFresh() { const f = document.getElementById("db-fresh"); if (!f) return; const u = dbUpdated[dbCurrent], sy = dbSynced[dbCurrent]; f.textContent = !u ? "" : (/T\d/.test(u) ? "Data updated " + new Date(u).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Data to " + u) + (sy ? " \u00b7 synced " + new Date(sy).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""); }   // a snapshot date (no time) reads "Data to …"   // a snapshot date (no time) reads "Data to …"
 function dbSize() {
   const f = dbFrames[dbCurrent]; if (!f || f.classList.contains("hidden")) return;
   const top = f.getBoundingClientRect().top + window.scrollY;     // full-bleed: the frame fills the window below the menus,
@@ -130,7 +131,7 @@ window.addEventListener("resize", dbSize);
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || !e.data || e.data.source !== "atlas-dashboard") return;
   if (e.data.type === "params") { dbParamsBy[e.data.dashboard] = e.data.params || {}; if (e.data.dashboard === dbCurrent) { dbParams = dbParamsBy[dbCurrent]; if (currentTab === "dashboards") stateToUrl(false); } }
-  if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbFresh(); }
+  if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbSynced[e.data.dashboard] = e.data.synced || ""; dbFresh(); }
   if (e.data.type === "ready" && e.data.dashboard === "cs" && csPendingPractice) { const f = dbFrames.cs, n = csPendingPractice; csPendingPractice = ""; delete dbPending.cs; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
   if (e.data.type === "ready" && dbPending[e.data.dashboard]) { const pg = dbPending[e.data.dashboard]; delete dbPending[e.data.dashboard]; const f = dbFrames[e.data.dashboard]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: pg } }, location.origin); }
   if (e.data.type === "open-settings" && typeof openSettings === "function") { openSettings(e.data.scope); return; }
