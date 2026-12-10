@@ -323,7 +323,7 @@
       catch (e) { return { error: String(e.message || e) }; }
     };
     wire(); status('');
-    if (!SOLO) post({ type: 'ready', updated: V2() ? (window.CS.meta.dataTo || row.updated_at) : (BUNDLE.dataTo || row.updated_at) });
+    if (!SOLO) post({ type: 'ready', updated: V2() ? (window.CS.meta.dataTo || row.updated_at) : (BUNDLE.dataTo || row.updated_at), synced: V2() ? window.CS.meta.synced : undefined });
     show(START && START.tab && BUNDLE.pages[START.tab] ? START.tab : BUNDLE.nav[0].v, true);
     if (SOLO && window.ResizeObserver) new ResizeObserver(postHeight).observe(root);
   }
