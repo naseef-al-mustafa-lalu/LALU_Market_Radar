@@ -206,6 +206,7 @@ pages['Main']['tpl'] = cs_bind.customer_health_cards(pages['Main']['tpl'])   # f
 cs_bind.chart_row_columns(pages)   # the chart row lines up with the tile columns above
 cs_bind.compact_snapshot(pages)   # tighter Account snapshot rows, link at the top right
 cs_bind.report_type_columns(pages)   # Report types: submitted, completed, fee paying and rejected per type
+cs_bind.practice_tasks_tile(pages)   # a Tasks tile in the chart row
 cs_bind.fee_chart_scale(pages)   # the fee-paying share chart scales to its data
 cs_bind.profile_glance_full_width(pages)   # the 'at a glance' text uses the card's width
 pages['Main']['tpl'] = cs_bind.segs_columns(pages['Main']['tpl'])   # the pilot tile's four health statuses

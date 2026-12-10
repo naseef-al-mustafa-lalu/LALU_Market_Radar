@@ -177,3 +177,31 @@ def conv_rows(snap, lab):
             r[f'Date entered "{label} ({CONV_PIPELINE})"'] = _uk(p.get(f'hs_v2_date_entered_{sid}'))
         rows.append(r)
     return rows
+
+
+def _norm_practice(n):
+    """A practice name as the tasks name it, for matching: lower case, letters and digits only, 'the' and a trailing postcode dropped."""
+    n = re.sub(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", "", str(n or ""), flags=re.I)
+    n = re.sub(r"^the\s+", "", n.strip(), flags=re.I)
+    return re.sub(r"[^a-z0-9]+", "", n.lower())
+
+
+def attach_practice_tasks(out, tasks, cap=40):
+    """Each practice profile (out['p_<code>']) gets the CS tasks that name it: open first (soonest due), then completed (latest first). Matched by name, since a task carries no ODS code.
+    Returns (tasks matched to a practice, tasks in all)."""
+    by = {}
+    for t in tasks:
+        k = _norm_practice(t.get("practice"))
+        if k:
+            by.setdefault(k, []).append(t)
+    matched = set()
+    for name, prof in out.items():
+        if not name.startswith("p_") or not isinstance(prof, dict):
+            continue
+        mine = by.get(_norm_practice(prof.get("name")), [])
+        op = sorted((t for t in mine if t["open"]), key=lambda t: t["due"] or "9999")
+        done = sorted((t for t in mine if not t["open"]), key=lambda t: t["completed"] or t["due"] or "", reverse=True)
+        prof["tasks"] = [{"t": t["step"] or t["title"], "d": (t["due"] or "")[:10], "o": t["owner"], "s": t["status"] or ("Open" if t["open"] else "Completed"), "x": bool(t["open"]), "p": t["priority"], "f": t["flow"]}
+                         for t in (op + done)[:cap]]
+        matched.update(t["id"] for t in mine)
+    return len(matched), len(tasks)

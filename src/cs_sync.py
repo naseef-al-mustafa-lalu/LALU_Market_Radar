@@ -110,6 +110,7 @@ def build(rest, mode, dashboard, now=None):
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, dashboard, "cs_task"), lab)])}
+    work.attach_practice_tasks(out, out["tasks"]["tasks"])   # each practice profile carries its own tasks
     out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, dashboard, "conv_deal"), lab))}
     out["_settings"] = st
     ck = checks(d, s, co, out, lab, controls)

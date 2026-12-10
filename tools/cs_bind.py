@@ -401,6 +401,53 @@ def report_type_columns(pages):
     pg["tpl"] = pg["tpl"].replace(_TYPES_TPL_OLD, _TYPES_TPL_NEW, 1)
 
 
+_TASKS_TILE = (
+    '<div style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; grid-column: {{taskCol}}">'
+    '<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Tasks</h2>'
+    '<div role="group" aria-label="Which tasks" style="display: inline-flex; gap: 4px"><template data-sc="for" list="{{taskTabs}}" as="tb" hint-placeholder-count="2">'
+    '<button type="button" onClick="{{tb.on}}" aria-pressed="{{tb.pressed}}" style="min-height: 28px; padding: 0 10px; border: 1px solid {{tb.bd}}; border-radius: 999px; background: {{tb.bg}}; color: {{tb.fg}}; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">{{tb.label}}</button></template></div></div>'
+    '<template data-sc="if" value="{{hasTasks}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; overscroll-behavior: contain">'
+    '<template data-sc="for" list="{{taskRows}}" as="t" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; gap: 2px; padding: 7px 0; border-bottom: 1px solid #EEF2F6">'
+    '<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600"><span style="min-width: 0">{{t.title}}</span><span style="white-space: nowrap; color: {{t.dueColor}}">{{t.due}}</span></div>'
+    '<div style="font-size: 12px; color: #5B6678">{{t.sub}}</div></div></template></div></template>'
+    '<template data-sc="if" value="{{noTasks}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #6B7689">{{taskEmpty}}</p></template>'
+    '<span style="font-size: 12px; color: #6B7689">{{taskNote}}</span></div>')
+
+_TASKS_SCRIPT = r"""
+
+var __pv2 = Component.prototype.renderVals;
+Component.prototype.renderVals = function () {
+  var v = __pv2.call(this), P = PROFILES[this.state.key] || {}, self_ = this, all = !!this.state.taskAll, tk = P.tasks || [], open = tk.filter(function (t) { return t.x; });
+  var MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], today = new Date().toISOString().slice(0, 10);
+  function day(d) { return d ? (+d.slice(8, 10)) + ' ' + MN[+d.slice(5, 7) - 1] : 'No due date'; }
+  var shown = all ? tk : open;
+  v.chartSpan = v.isAll ? 2 : 4; v.rejCol = v.isAll ? '3' : '1 / span 2'; v.taskCol = v.isAll ? '4' : '3 / span 2';
+  v.taskTabs = [[false, 'Open (' + open.length + ')'], [true, 'All (' + tk.length + ')']].map(function (x) { var on = all === x[0]; return { label: x[1], pressed: on ? 'true' : 'false', bg: on ? '#1F4FB8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#3D4752', bd: on ? '#1F4FB8' : '#CBD3DE', on: function () { self_.setState({ taskAll: x[0] }); } }; });
+  v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
+  v.hasTasks = shown.length > 0; v.noTasks = !v.hasTasks;
+  v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks name this practice.';
+  v.taskNote = 'Customer Success tasks from HubSpot, matched to the practice by name.';
+  return v;
+};
+"""
+
+_ROW_SPAN_OLD = '<div style="grid-column: span 3; display: flex; flex-wrap: wrap; gap: 16px; min-width: 0">'
+_ROW_SPAN_NEW = '<div style="grid-column: span {{chartSpan}}; display: flex; flex-wrap: wrap; gap: 16px; min-width: 0">'
+_REJ_TAIL_OLD = '{{rejYtd}}</div></div></section>'
+
+
+def practice_tasks_tile(pages):
+    """Portfolio chart row: on the All reports layout the monthly chart takes two columns, Rejections by reason the third and a Tasks tile (open or all, on a toggle) the fourth; the other plans
+    keep their charts on a full row with Rejections and Tasks beneath it, half a row each."""
+    pg = pages["Portfolio"]
+    t = pg["tpl"]
+    if t.count(_ROW_SPAN_OLD) != 1 or t.count("min-width: 0; grid-column: 4") != 1 or t.count(_REJ_TAIL_OLD) != 1:
+        raise AssertionError("the Portfolio chart row was not found once")
+    t = t.replace(_ROW_SPAN_OLD, _ROW_SPAN_NEW, 1).replace("min-width: 0; grid-column: 4", "min-width: 0; grid-column: {{rejCol}}", 1)
+    pg["tpl"] = t.replace(_REJ_TAIL_OLD, _REJ_TAIL_OLD[:-len("</section>")] + _TASKS_TILE + "</section>", 1)
+    pg["script"] = pg["script"].rstrip("\n") + _TASKS_SCRIPT
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""

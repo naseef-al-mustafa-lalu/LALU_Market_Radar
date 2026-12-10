@@ -625,3 +625,14 @@ def test_conversion_groups_follow_the_google_sheet_where_it_lists_the_practice()
     assert figures.cohort_tier("A9", "Priority 3 (50–75%)", sheet) == "Priority 3 (50–75%)"          # not on the sheet: its own group
     assert figures.cohort_tier("A1", "Priority 4 (75–100%)", None) == "Priority 4 (75–100%)" and figures.cohort_tier("A1", "x", {}) == "x"
     assert figures.cohort_tier("A3", "x", {"A3": 7}) == "x"      # a group outside 1 to 6 is ignored
+
+
+def test_practice_tasks_are_matched_by_name_open_first():
+    from src.cs import work
+    tasks = [{"id": "1", "practice": "Brownlow Health @ Pembroke Place", "open": False, "completed": "2026-11-01", "due": "2026-10-30", "step": "Done step", "title": "t1", "owner": "A", "status": "Completed", "priority": "None", "flow": ""},
+             {"id": "2", "practice": "The Brownlow Health @ Pembroke Place L1 8JX", "open": True, "completed": None, "due": "2026-12-07", "step": "", "title": "Open title", "owner": "B", "status": "Not Started", "priority": "High", "flow": "x"},
+             {"id": "3", "practice": "", "open": True, "completed": None, "due": "2026-12-08", "step": "s", "title": "t3", "owner": "C", "status": "", "priority": "", "flow": ""}]
+    out = {"p_X1": {"name": "Brownlow Health @ Pembroke Place"}, "p_X2": {"name": "Somewhere Else"}, "other": {}}
+    assert work.attach_practice_tasks(out, tasks) == (2, 3)
+    assert [t["t"] for t in out["p_X1"]["tasks"]] == ["Open title", "Done step"] and out["p_X1"]["tasks"][0]["x"] is True
+    assert out["p_X2"]["tasks"] == []
