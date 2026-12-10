@@ -4,7 +4,7 @@
 function hsNetEntity(n, members, covers) {
   const cov = (covers || []).length ? members.filter(p => covers.includes(p.ods_code)) : members, pts = cov.reduce((t, p) => t + (p.total_patients > 0 ? p.total_patients : 0), 0);
   const tier = cfgTiers.filter(t => t.route === n.kind).sort((a, b) => b.threshold - a.threshold).find(t => pts >= t.threshold);
-  return { practice_name: n.name, ods_code: "", total_patients: pts, price_tier: tier ? tier.tier : n.network_tier, route: n.kind, net: n, covers: (covers || []).slice() };
+  return { practice_name: n.name, ods_code: "", refKey: netRefKey(n), total_patients: pts, price_tier: tier ? tier.tier : n.network_tier, route: n.kind, net: n, covers: (covers || []).slice() };
 }
 let hsNetCo = new Map();   // org id -> { company_id, company_name }: the HubSpot company remembered for a network
 async function hsNetSaveCo(n, c, how) {   // remember the company (matched by name, chosen from the list, or created) so the wizard never asks again
