@@ -208,6 +208,7 @@ cs_bind.compact_snapshot(pages)   # tighter Account snapshot rows, link at the t
 cs_bind.report_type_columns(pages)   # Report types: submitted, completed and rejected per type
 cs_bind.practice_tasks_tile(pages)   # a Tasks tile in the chart row
 cs_bind.usage_label(pages)   # 'Adering to contact' (HubSpot's spelling) reads Adhering to contract
+cs_bind.hide_period_on_data_quality(pages)   # no Period bar on the Data quality tab
 cs_bind.fee_chart_scale(pages)   # the fee-paying share chart scales to its data
 cs_bind.profile_glance_full_width(pages)   # the 'at a glance' text uses the card's width
 pages['Main']['tpl'] = cs_bind.segs_columns(pages['Main']['tpl'])   # the pilot tile's four health statuses

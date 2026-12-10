@@ -636,3 +636,17 @@ def test_practice_tasks_are_matched_by_name_open_first():
     assert work.attach_practice_tasks(out, tasks) == (2, 3)
     assert [t["t"] for t in out["p_X1"]["tasks"]] == ["Open title", "Done step"] and out["p_X1"]["tasks"][0]["x"] is True
     assert out["p_X2"]["tasks"] == []
+
+
+def test_data_quality_checks_skip_converted_freemium_services_and_non_practice_requesters():
+    from src.cs import attention
+    from src.cs.rules import FREEMIUM_PIPE
+    s = pd.DataFrame({"Service ID": ["1", "2", "3"], "Company ID": ["c1", "c1", "c3"], "Company": ["Alpha Surgery", "Alpha Surgery", "Gamma Surgery"], "Name": ["a freemium", "a sub", "g"],
+                      "Pipeline": [FREEMIUM_PIPE, "Subscription", "Subscription"], "stage": ["Converted to Subscription", "In Contract", "In Contract"], "live": [True, True, True],
+                      "Commercial Model": ["", "eMR+ Subscription", ""], "GP ODS Code": ["A1", "A1", "G1"], "acv": [5.0, 5.0, 5.0], "Actual MRR Agreed": ["10", "10", "10"],
+                      "Company ID ": ["", "", ""], "Contract Start Date _d": pd.to_datetime(["2025-01-01", "2026-01-01", "2026-01-01"]),
+                      "Cancellation Notice Date _d": pd.to_datetime([None, None, None]), "Pilot End Date _d": pd.to_datetime([None, None, None])})
+    d = pd.DataFrame({"Deal ID": ["d1", "d2", "d3", "d4"], "Company ID": ["x1", "x2", "x3", "x4"], "Company name": ["Alpha Surgery", "Aviva Underwriting", "Modality AWC - Long Lee Surgery", "Patient"],
+                      "ODS code": ["A1", "", "", ""], "practice": ["", "", "", ""], "bucket": ["completed"] * 4, "created": pd.to_datetime(["2026-11-01"] * 4)})
+    mask = attention.practice_like(d, s)
+    assert list(mask) == [True, False, True, False]          # a customer (by ODS code) and a Modality site are practices; an insurer and 'Patient' are not
