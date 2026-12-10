@@ -650,3 +650,14 @@ def test_data_quality_checks_skip_converted_freemium_services_and_non_practice_r
                       "ODS code": ["A1", "", "", ""], "practice": ["", "", "", ""], "bucket": ["completed"] * 4, "created": pd.to_datetime(["2026-11-01"] * 4)})
     mask = attention.practice_like(d, s)
     assert list(mask) == [True, False, True, False]          # a customer (by ODS code) and a Modality site are practices; an insurer and 'Patient' are not
+
+
+def test_commercial_model_missing_ignores_gp_emr_pipelines():
+    from src.cs import attention
+    from src.cs.rules import FREEMIUM_PIPE
+    cols = {"Service ID": ["1", "2", "3"], "Company ID": ["c1", "c2", "c3"], "Company": ["A", "B", "C"], "Name": ["a", "b", "c"], "Pipeline": ["GP eMR Conversion", "GP eMR - (Subscription)", "eMR+ Service (Subscription)"],
+            "stage": ["Leaving on 31st Jan", "In Contract", "In Contract"], "live": [True, True, True], "Commercial Model": ["", "", ""], "GP ODS Code": ["", "", ""], "acv": [None] * 3, "Actual MRR Agreed": [""] * 3,
+            "cpls": [None] * 3, "Contract Start Date _d": pd.to_datetime([None] * 3), "Cancellation Notice Date _d": pd.to_datetime([None] * 3), "Contract Renewal Date _d": pd.to_datetime([None] * 3), "Pilot End Date _d": pd.to_datetime([None] * 3)}
+    d = pd.DataFrame({"Deal ID": [], "Company ID": [], "Company name": [], "ODS code": [], "practice": [], "bucket": [], "created": pd.to_datetime([]), "Rejection reason": [], "type_group": [], "fee": []})
+    out = attention.data_quality(d, pd.DataFrame(cols), pd.DataFrame(columns=["Company ID", "Commercial Model", "Name"]), "2026-12-10", 2026)
+    assert [r[0] for r in out["Commercial model missing"]] == ["3"]

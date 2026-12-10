@@ -80,7 +80,7 @@ def practice_like(rows, s):
     codes = set(s.loc[~s["GP ODS Code"].isin(["", NV]), "GP ODS Code"])
     names = {_norm_practice(x) for x in s["Company"] if x not in ("", NV)} - {""}
     nm = rows["Company name"].map(_norm_practice)
-    return rows["ODS code"].isin(codes) | nm.isin(names) | rows["Company name"].str.contains("modality", case=False, na=False)
+    return rows["ODS code"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
 
 
 def data_quality(d, s, companies, today, year):
@@ -93,7 +93,7 @@ def data_quality(d, s, companies, today, year):
     left = renewal_leftovers(live)
     leftover_ids = {r["Service ID"] for r, _ in left}
     out["Commercial model missing"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "No Commercial Model on a live service", 1, "Service", 3)
-                                       for _, r in live[nocode(live["Commercial Model"])].iterrows() if r["Service ID"] not in leftover_ids]
+                                       for _, r in live[nocode(live["Commercial Model"]) & ~live["Pipeline"].astype(str).str.startswith("GP eMR")].iterrows() if r["Service ID"] not in leftover_ids]   # GP eMR pipelines (conversion and subscription) have no commercial model by design
     out["Renewed service still live"] = [(o["Service ID"], o["Company"] if o["Company"] not in ("", NV) else o["Name"],
                                           "Still in a live stage beside the current service (%s)%s: a renewal should extend the existing Service" % (c["Name"], ", both at £%s ACV" % format(o["acv"], ",.2f") if pd.notna(o["acv"]) and o["acv"] == c["acv"] else ""), 1, "Service", 1)
                                          for o, c in left]
