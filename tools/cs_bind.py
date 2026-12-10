@@ -338,6 +338,69 @@ _COMBO_LABELS_NEW = '<div style="display: grid; grid-template-columns: repeat({{
 PROFILE_CHART_FIXES = [(_FEE_LABELS_OLD, _FEE_LABELS_NEW), (_FEE_VALUE_OLD, _FEE_VALUE_NEW), (_FEE_PLOT_OLD, _FEE_PLOT_NEW), (_COMBO_LABELS_OLD, _COMBO_LABELS_NEW)]
 
 
+_FEE_SCALE_OLD = "v.feeBars = bars(P.fee, 100, 160, function (x) { return x + '%'; }, '#7F9BD8', '#1F4FB8'); v.minLine = Math.round((CSS_.minShare || 60) / 100 * 160) + 24;"
+_FEE_SCALE_NEW = ("var feeTop = Math.min(100, Math.ceil((Math.max.apply(null, P.fee.concat([CSS_.minShare || 60])) + 5) / 10) * 10);\n"
+                  "  v.feeBars = bars(P.fee, feeTop, 160, function (x) { return x + '%'; }, '#7F9BD8', '#1F4FB8'); v.minLine = Math.round((CSS_.minShare || 60) / feeTop * 160) + 24;")
+
+
+def fee_chart_scale(pages):
+    """Fee-paying share by month: the bars scale to the data and the minimum line (rounded up to the next ten, at most 100%), so a practice at 40 to 60% does not get a half-empty chart."""
+    for name in ("Portfolio", "ReportMix"):
+        s = pages[name]["script"]
+        if s.count(_FEE_SCALE_OLD) != 1:
+            raise AssertionError("the fee chart scale was not found once in " + name)
+        pages[name]["script"] = s.replace(_FEE_SCALE_OLD, _FEE_SCALE_NEW)
+
+
+_CHART_ROW_OPEN_OLD = '<section style="display: flex; flex-wrap: wrap; gap: 16px"><template data-sc="if" value="{{isFreeOrPayg}}"'
+_CHART_ROW_OPEN_NEW = '<section style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px"><div style="grid-column: span 3; display: flex; flex-wrap: wrap; gap: 16px; min-width: 0"><template data-sc="if" value="{{isFreeOrPayg}}"'
+_REJ_OLD = '</template><div style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; flex: 1 1 320px"><div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Rejections by reason'
+_REJ_NEW = _REJ_OLD.replace('</template><div style=', '</template></div><div style=', 1).replace('min-width: 0; flex: 1 1 320px', 'min-width: 0; grid-column: 4', 1)
+
+
+def chart_row_columns(pages):
+    """Portfolio's chart row sits on the same four columns as the tiles above it: the charts share the first three, Rejections by reason is exactly the fourth column."""
+    t = pages["Portfolio"]["tpl"]
+    if t.count(_CHART_ROW_OPEN_OLD) != 1 or t.count(_REJ_OLD) != 1:
+        raise AssertionError("the Portfolio chart row was not found once")
+    pages["Portfolio"]["tpl"] = t.replace(_CHART_ROW_OPEN_OLD, _CHART_ROW_OPEN_NEW, 1).replace(_REJ_OLD, _REJ_NEW, 1)
+
+
+_SNAP_HEAD_OLD = 'Internal \u00b7 Today</span></div></div><template data-sc="for" list="{{snapshot}}" as="s" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; padding: 7px 0; border-bottom: 1px solid #EEF2F6">'
+_SNAP_HEAD_NEW = 'Internal \u00b7 Today</span></div><a href="Account.dc.html" style="font-size: 13px; font-weight: 600; white-space: nowrap">Open Account &amp; health</a></div><template data-sc="for" list="{{snapshot}}" as="s" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid #EEF2F6">'
+_SNAP_LINK_OLD = '<a href="Account.dc.html" style="font-size: 14px; font-weight: 600; padding: 8px 0; align-self: flex-start">Open Account &amp; health</a><p style="margin: 0; font-size: 12px; color: #5B6678">Not included'
+_SNAP_LINK_NEW = '<p style="margin: 0; font-size: 12px; color: #5B6678">Not included'
+
+
+def compact_snapshot(pages):
+    """Account snapshot: tighter rows, and the link to Account & health at the top right, so the tile (and Report types beside it) is shorter."""
+    t = pages["Portfolio"]["tpl"]
+    if t.count(_SNAP_HEAD_OLD) != 1 or t.count(_SNAP_LINK_OLD) != 1:
+        raise AssertionError("the Account snapshot tile was not found once")
+    pages["Portfolio"]["tpl"] = t.replace(_SNAP_HEAD_OLD, _SNAP_HEAD_NEW, 1).replace(_SNAP_LINK_OLD, _SNAP_LINK_NEW, 1)
+
+
+_TYPES_SCRIPT_OLD = "n: P.octTypes[x], w: (P.octTypes[x] / tm * 100) + '%' }; });"
+_TYPES_SCRIPT_NEW = ("n: P.octTypes[x], w: (P.octTypes[x] / tm * 100) + '%', c: dash(P.octCompTypes, x), f: dash(P.octFeeTypes, x), r: dash(P.octRejTypes, x) }; });\n"
+                     "  function dash(o, x) { return o && o[x] != null ? o[x] : String.fromCharCode(8211); }")
+_TYPES_TPL_OLD = ('<template data-sc="for" list="{{typeBars}}" as="t" hint-placeholder-count="7"><div style="display: grid; grid-template-columns: 190px minmax(0, 1fr) 36px; align-items: center; gap: 10px; font-size: 14px"><span>{{t.label}}</span>'
+                  '<div style="height: 14px; background: #EEF2F6; border-radius: 4px; overflow: hidden"><div style="height: 14px; width: {{t.w}}; background: #1F4FB8"></div></div><span style="text-align: right; font-weight: 600">{{t.n}}</span></div></template>')
+_TYPES_COLS = "grid-template-columns: 150px minmax(40px, 1fr) 72px 76px 72px 68px; align-items: center; gap: 10px"
+_TYPES_TPL_NEW = ('<div style="display: grid; ' + _TYPES_COLS + '; font-size: 12px; color: #5B6678"><span>Report type</span><span></span><span style="text-align: right">Submitted</span><span style="text-align: right">Completed</span><span style="text-align: right">Fee paying</span><span style="text-align: right">Rejected</span></div>'
+                  '<template data-sc="for" list="{{typeBars}}" as="t" hint-placeholder-count="7"><div style="display: grid; ' + _TYPES_COLS + '; font-size: 14px"><span>{{t.label}}</span>'
+                  '<div style="height: 14px; background: #EEF2F6; border-radius: 4px; overflow: hidden"><div style="height: 14px; width: {{t.w}}; background: #1F4FB8"></div></div>'
+                  '<span style="text-align: right; font-weight: 600">{{t.n}}</span><span style="text-align: right">{{t.c}}</span><span style="text-align: right">{{t.f}}</span><span style="text-align: right">{{t.r}}</span></div></template>')
+
+
+def report_type_columns(pages):
+    """Portfolio's Report types tile: a header row and four counts per type (submitted, completed, fee paying, rejected) beside the bar."""
+    pg = pages["Portfolio"]
+    if pg["script"].count(_TYPES_SCRIPT_OLD) != 1 or pg["tpl"].count(_TYPES_TPL_OLD) != 1:
+        raise AssertionError("the Report types tile was not found once")
+    pg["script"] = pg["script"].replace(_TYPES_SCRIPT_OLD, _TYPES_SCRIPT_NEW, 1)
+    pg["tpl"] = pg["tpl"].replace(_TYPES_TPL_OLD, _TYPES_TPL_NEW, 1)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""

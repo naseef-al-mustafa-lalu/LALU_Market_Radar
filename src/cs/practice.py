@@ -115,6 +115,8 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
          "gross": [round(g, 2) for g, c in gc], "credit": [round(c, 2) for g, c in gc],
          "octTypes": {_ren(k): int(v) for k, v in m["type_group"].value_counts().items()},
          "octFeeTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["fee"].apply(lambda f: int((f == "Yes").sum())).items()},
+         "octCompTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "completed").sum())).items()},
+         "octRejTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "rejected").sum())).items()},
          "revTypes": {_ren(k): round(float(v), 2) for k, v in m[m["amount"] > 0].groupby("type_group")["amount"].sum().items()},
          "rejR": rejections(m), "rejYtd": rejections(ytd), "spread": list(tat_spread(m).values()),
          "nTat": int(comp["tat_days"].notna().sum()), "nComp": len(comp),
