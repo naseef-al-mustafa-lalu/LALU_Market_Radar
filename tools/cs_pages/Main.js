@@ -14,7 +14,7 @@ function maxOf(a) { return Math.max.apply(null, a.concat([1])); }
 function tile(k) {   // a tile as the template draws it: one figure, two figures side by side (pair) or segments
   var t = Object.assign({ hasValue: !k.segs && !k.pair, hasSegs: !!k.segs, hasPair: !!k.pair, valueDisplay: k.pair ? 'none' : 'block', pairColor: k.color || '#232A42', note: '', segCols: 3 }, k);
   if (k.pair) { t.p1n = k.pair[0]; t.p1l = k.pair[1]; t.p2n = k.pair[2]; t.p2l = k.pair[3]; }
-  if (k.segList) { t.hasSegs = true; t.segs = k.segList; t.segCols = k.segList.length; }   // a figure with its breakdown under it (the pilot tile)
+  if (k.segList) { t.hasValue = false; t.hasSegs = true; t.segs = k.segList; t.segCols = k.segList.length; }   // a figure with its breakdown under it (the pilot tile: the statuses only, no total)
   if (k.segs) t.segs = [{ n: k.segs[0], l: 'Healthy', bg: '#E3F4EE', fg: '#0F5B45', dot: '#2A9D8F' }, { n: k.segs[1], l: 'Neutral', bg: '#EEF2F6', fg: '#3D4752', dot: '#8A949E' }, { n: k.segs[2], l: 'At-Risk', bg: '#FBE7D5', fg: '#8A3B00', dot: '#C2410C' }];
   return t;
 }
