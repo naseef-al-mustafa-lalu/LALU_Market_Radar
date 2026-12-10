@@ -463,3 +463,31 @@ def profile_glance_full_width(pages):
         raise AssertionError("the Portfolio at a glance text was not found as expected")
     pages["Portfolio"]["tpl"] = t.replace("; max-width: 1040px", "").replace("{{belowN}} of 10 months", "{{belowN}} of {{tx.nMonths}} months")
 
+
+COVER_TPL_PAIRS = [
+    ('<span style="font-size: 12px; color: #6B7689">All report fees go to the practice; Lalu keeps only the subscription</span></div>\n<div style="display: flex; flex-wrap: wrap; gap: 24px">',
+     '<span style="font-size: 12px; color: #6B7689">All report fees go to the practice; Lalu keeps only the subscription</span></div>\n<template data-sc="if" value="{{hasCover}}" hint-placeholder-val="{{ true }}">\n<div style="display: flex; flex-wrap: wrap; gap: 24px">'),
+    ('{{coverCalc}}</p></details>\n</section></template>',
+     '{{coverCalc}}</p></details></template>\n<template data-sc="if" value="{{noCover}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; background: #F5F8FE; border-radius: 10px; padding: 14px 16px; font-size: 14px; line-height: 1.55; color: #3D4752">{{coverNone}}</p></template>\n</section></template>'),
+]
+COVER_JS_PAIRS = [
+    ("var C = P.cover; if (C) {", "var C = P.cover; v.hasCover = !!C; v.noCover = !C; if (C) {"),
+    ("value: C.oct + '%'", "value: (C.mrr ? Math.round(net[o] / C.mrr * 100) : C.oct) + '%'"),
+    ("} else { v.cover = []; v.coverMonths = []; v.coverTalk = ''; v.coverCalc = ''; }",
+     "} else { v.cover = []; v.coverMonths = []; v.coverTalk = ''; v.coverCalc = ''; v.coverNone = /pilot/i.test(P.stage || '') ? 'This practice is in its 90-day pilot. The subscription starts when the pilot ends, so there is no subscription cost to compare report fees against yet.' : 'There is nothing to compare yet: this service has no contract start date or monthly subscription fee (MRR) in HubSpot.'; }"),
+]
+
+
+def cover_empty_state(tpl, script):
+    """Revenue and invoicing, Report fees vs subscription: a practice with no contract start or monthly fee (in its pilot, ceased, no service) got a header and nothing under it. It now says why; the month
+    tile follows the month chosen in the Period dropdown instead of always showing the latest month's share."""
+    for old, new in COVER_TPL_PAIRS:
+        if tpl.count(old) != 1:
+            raise AssertionError("Report fees vs subscription layout not found: " + old[:50])
+        tpl = tpl.replace(old, new)
+    for old, new in COVER_JS_PAIRS:
+        if script.count(old) != 1:
+            raise AssertionError("Report fees vs subscription script not found: " + old[:50])
+        script = script.replace(old, new)
+    return tpl, script
+
