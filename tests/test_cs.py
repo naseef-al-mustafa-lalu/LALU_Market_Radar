@@ -654,7 +654,6 @@ def test_data_quality_checks_skip_converted_freemium_services_and_non_practice_r
 
 def test_commercial_model_missing_ignores_gp_emr_pipelines():
     from src.cs import attention
-    from src.cs.rules import FREEMIUM_PIPE
     cols = {"Service ID": ["1", "2", "3"], "Company ID": ["c1", "c2", "c3"], "Company": ["A", "B", "C"], "Name": ["a", "b", "c"], "Pipeline": ["GP eMR Conversion", "GP eMR - (Subscription)", "eMR+ Service (Subscription)"],
             "stage": ["Leaving on 31st Jan", "In Contract", "In Contract"], "live": [True, True, True], "Commercial Model": ["", "", ""], "GP ODS Code": ["", "", ""], "acv": [None] * 3, "Actual MRR Agreed": [""] * 3,
             "cpls": [None] * 3, "Contract Start Date _d": pd.to_datetime([None] * 3), "Cancellation Notice Date _d": pd.to_datetime([None] * 3), "Contract Renewal Date _d": pd.to_datetime([None] * 3), "Pilot End Date _d": pd.to_datetime([None] * 3)}
