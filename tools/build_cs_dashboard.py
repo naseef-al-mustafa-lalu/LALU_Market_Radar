@@ -200,6 +200,7 @@ cs_bind.month_names_in_text(pages)   # the wording names the month chosen, not O
 cs_bind.month_aware_profiles(pages)   # the Period dropdown on the practice pages lists every month and moves the figures
 pages['Finance']['tpl'] = cs_bind.finance_tiles_first(pages['Finance']['tpl'])   # headline tiles above the charts
 pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.fix_cover_chart(pages['Finance']['tpl'], pages['Finance']['script'])   # the 'Covered each month' bars scale to the data and follow the number of months
+pages['Finance']['tpl'], pages['Finance']['script'] = cs_bind.cover_empty_state(pages['Finance']['tpl'], pages['Finance']['script'])   # says why when there is no subscription to compare
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.wire_practice_csv(pages['Practices']['tpl'], pages['Practices']['script'])   # Download table (CSV) saves the table
 pages['Main']['tpl'] = cs_bind.customer_health_cards(pages['Main']['tpl'])   # four cards of bar rows, like the rest of the page
 cs_bind.profile_glance_full_width(pages)   # the 'at a glance' text uses the card's width

@@ -603,3 +603,15 @@ def test_customer_health_is_four_cards_of_bar_rows_and_the_glance_text_uses_the_
     assert "max-width" not in pages["Portfolio"]["tpl"] and "of {{tx.nMonths}} months" in pages["Portfolio"]["tpl"]
     with pytest.raises(AssertionError):
         cs_bind.profile_glance_full_width({"Portfolio": {"tpl": ""}})
+
+
+def test_report_fees_vs_subscription_says_why_when_there_is_nothing_to_compare():
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+    import cs_bind
+    tpl = "".join(o for o, _ in cs_bind.COVER_TPL_PAIRS)
+    script = "".join(o for o, _ in cs_bind.COVER_JS_PAIRS)
+    t, s = cs_bind.cover_empty_state(tpl, script)
+    assert "{{hasCover}}" in t and "{{noCover}}" in t and "{{coverNone}}" in t
+    assert "v.hasCover = !!C" in s and "net[o] / C.mrr" in s and "90-day pilot" in s and "MRR" in s
+    with pytest.raises(AssertionError):
+        cs_bind.cover_empty_state("", "")
