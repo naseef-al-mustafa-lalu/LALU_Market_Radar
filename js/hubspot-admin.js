@@ -10,7 +10,7 @@ async function hsNetworkSection(n, parts) {
   const own = n.kind === "pcn" || n.kind === "icb";
   const found = (parts ? [...parts.pcns, ...parts.icbs] : []).filter(o => { const x = networks.find(y => y.kind === o.kind && keyOf(y) === o.key); return x && byOrg.has(x.id); }).length, total = parts ? parts.pcns.length + parts.icbs.length : 0;
   const record = own ? (l ? `${kv(HS_NET[l.object_type].label + " record", hsLink(HS_NET[l.object_type].id, l.object_id, "Open in HubSpot"))}${kv("Matched on", esc(l.matched_on))}
-      ${kv("Practices in HubSpot record", l.associated_practices != null ? Number(l.associated_practices).toLocaleString() : "")}${kv("Active eMR+ practices", l.active_emr_practices != null ? Number(l.active_emr_practices).toLocaleString() : "")}
+      ${kv("Practices in HubSpot record", l.associated_practices != null ? Number(l.associated_practices).toLocaleString() : "")}${kv("Active ReportSure practices", l.active_emr_practices != null ? Number(l.active_emr_practices).toLocaleString() : "")}
       ${kv("Open deals", l.open_deals_amount != null ? gbpFull(l.open_deals_amount) : "")}${kv("Won deals", l.won_deals_amount != null ? gbpFull(l.won_deals_amount) : "")}`
     : `<div class="text-sm italic text-slate-500">No ${n.kind === "icb" ? "ICB" : "PCN"} record found in HubSpot (matched by ${n.kind === "icb" ? "name" : "ODS code"}). Scottish clusters and Welsh boards are not held there.</div>`)
     : `<div class="text-sm text-slate-600">${total ? `${found} of ${total} linked PCN / ICB records found in HubSpot.` : "No linked PCNs or ICB."}</div>`;
