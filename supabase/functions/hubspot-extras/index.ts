@@ -5,6 +5,7 @@
 //   add_network_contacts  find-or-create contacts by email and link them to a network's company (the practice flow's add_contacts needs a practice ODS code, which a network has not got)
 //   discretionary_read    a deal's Discretionary Discount % (the push preview needs it to show what changes)
 //   discretionary_write   set a deal's Discretionary Discount % (a fraction 0..1) after the pricing push, with a note on the deal
+//   network_group         after a network's pricing push: record its referral group (or its revert) in referral_groups, note the deal, label it against the member networks' and practices' deals
 // The HubSpot token lives only in this function's secrets. Callers must be signed in AND on the allowed_users list.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -50,6 +51,17 @@ async function noteOn(obj: string, id: string, body: string, warnings: string[])
     await hs(`/crm/v3/objects/notes`, { method: "POST", body: JSON.stringify({ properties: { hs_timestamp: new Date().toISOString(), hs_note_body: body },
       associations: [{ to: { id }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: NOTE_TO[obj] }] }] }) });
   } catch (e) { warnings.push(`Note not added on ${obj} ${id}: ${(e as Error).message}`); }
+}
+
+const REF_MEMBER = "Referred practice", REF_LEAD = "Referring practice";   // labels on the deal-to-deal association (the same ones hubspot-push uses for practices)
+const NET_LEAD_KEY = /^net:[a-z]{2,12}\|[\w .:\-\/()&'’,]{1,120}$/;
+async function referralLabelId(): Promise<number> {
+  const find = (r: any) => (r?.results ?? []).find((x: any) => x.label === REF_MEMBER);
+  let hit = find(await hs(`/crm/v4/associations/deals/deals/labels`));
+  if (!hit) { await hs(`/crm/v4/associations/deals/deals/labels`, { method: "POST", body: JSON.stringify({ label: REF_MEMBER, inverseLabel: REF_LEAD, name: "referred_practice" }) });
+    hit = find(await hs(`/crm/v4/associations/deals/deals/labels`)); }
+  if (!hit) throw new Fail("Could not create the referral group association labels");
+  return Number(hit.typeId);
 }
 
 const leadPipelines = async () => ((await cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)))?.results ?? []);
@@ -162,6 +174,50 @@ Deno.serve(async (req) => {
       await log({ actor: who, kind: "push", ods_code: b.ods ? String(b.ods).toUpperCase().slice(0, 12) : null, target: before.dealname ?? dealId, hubspot_type: "deal", hubspot_id: dealId,
         summary: `Set discretionary discount to ${(value * 100).toFixed(1)}% on ${before.dealname ?? dealId}`, detail: { before: before.discretionary_discount ?? null, after: value } });
       return reply({ ok: true, warnings });
+    }
+
+    if (b.action === "network_group") {       // a network's referral group, tracked like a practice's (the practice flow lives in hubspot-push, which is left alone)
+      const dealId = idOf(b.dealId), r = b.referral ?? {}, leadKey = String(r.leadKey ?? "");
+      if (!NET_LEAD_KEY.test(leadKey)) throw new Fail("Invalid network key");
+      const { data: nd } = await admin.from("hubspot_network_deals").select("deal_id,deal_name").eq("deal_id", dealId).maybeSingle();
+      if (!nd) throw new Fail("That deal is not a network deal made by Atlas");
+      const warnings: string[] = [], now = new Date().toISOString();
+      if (r.revert) {
+        const { data } = await admin.from("referral_groups").update({ status: "reverted", reverted_at: now, reverted_by: who }).eq("lead_ods", leadKey).eq("status", "active").select("id");
+        if (!data?.length) return reply({ ok: true, reverted: false, warnings });
+        await noteOn("deals", dealId, noteBody(who, `referral group discount removed on ${now.slice(0, 10)}`, ["The deal is priced for this network alone again."]), warnings);
+        return reply({ ok: true, reverted: true, warnings });
+      }
+      const members = (Array.isArray(r.members) ? r.members : []).slice(0, 40).map((m: any) => ({ ods: String(m.ods ?? "").toUpperCase().slice(0, 12), org: /^[0-9a-f-]{36}$/i.test(String(m.org ?? "")) ? String(m.org) : "", name: String(m.name ?? "").slice(0, 120), patients: Number(m.patients) || 0 }));
+      if (!members.length) return reply({ ok: true, members: 0, warnings });
+      const expires = new Date(Date.now() + 90 * 864e5).toISOString();
+      await admin.from("referral_groups").update({ status: "reverted", reverted_at: now, reverted_by: who }).eq("lead_ods", leadKey).eq("status", "active");
+      const ins = await admin.from("referral_groups").insert({ lead_ods: leadKey, lead_deal_id: dealId, members, combined_patients: Number(r.combined) || null, extra_discount: Number(r.extra) || null, created_by: who, expires_at: expires }).select("id").single();
+      if (ins.error) warnings.push(`Could not record the group: ${ins.error.message}`);
+      const list = members.map((m: any) => `${m.name} (${m.patients.toLocaleString("en-GB")} patients)`).join("; ");
+      await noteOn("deals", dealId, noteBody(who, `referral group discount of ${(Number(r.extra) * 100).toFixed(1)}% applied`, [`Conditional on these networks or practices signing within 90 days (by ${expires.slice(0, 10)}): ${list}`, `Combined list size ${Number(r.combined).toLocaleString("en-GB")}`, "If they do not sign, set Referral Discount back to 0."]), warnings);
+      const linked: string[] = [];
+      try {
+        const typeId = await referralLabelId();
+        const orgIds = members.map((m: any) => m.org).filter(Boolean), codes = members.map((m: any) => m.ods).filter(Boolean);
+        const [{ data: nl }, { data: pl }] = await Promise.all([
+          orgIds.length ? admin.from("hubspot_network_deals").select("org_id,deal_id").in("org_id", orgIds) : Promise.resolve({ data: [] as any[] }),
+          codes.length ? admin.from("hubspot_links").select("ods_code,deal_id").in("ods_code", codes) : Promise.resolve({ data: [] as any[] }),
+        ]);
+        const dealOf = (m: any) => (m.org ? (nl ?? []).find((x: any) => x.org_id === m.org)?.deal_id : (pl ?? []).find((x: any) => x.ods_code === m.ods)?.deal_id) ?? null;
+        const withDeals: any[] = [];
+        for (const m of members) {
+          const d = dealOf(m);
+          if (d && String(d) !== dealId) {
+            try { await hs(`/crm/v4/objects/deals/${dealId}/associations/deals/${idOf(d)}`, { method: "PUT", body: JSON.stringify([{ associationCategory: "USER_DEFINED", associationTypeId: typeId }]) }); linked.push(m.name); withDeals.push({ ...m, deal_id: String(d) }); continue; }
+            catch (e) { warnings.push(`Could not link ${m.name}'s deal: ${(e as Error).message}`); }
+          }
+          withDeals.push({ ...m, deal_id: null });
+        }
+        if (ins.data?.id) await admin.from("referral_groups").update({ members: withDeals }).eq("id", ins.data.id);
+      } catch (e) { warnings.push(`Deal links: ${(e as Error).message}`); }
+      await log({ actor: who, kind: "referral_group", target: nd.deal_name ?? dealId, hubspot_type: "deal", hubspot_id: dealId, summary: `Referral group recorded for ${nd.deal_name ?? dealId} (${members.length} member(s), ${linked.length} deal link(s))`, detail: { leadKey, linked: linked.length } });
+      return reply({ ok: true, members: members.length, linked, expires, warnings });
     }
 
     throw new Fail("Unknown action");

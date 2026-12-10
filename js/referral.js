@@ -22,7 +22,7 @@ function refIcbOf(n) {
 }
 const refSameArea = (lead, x) => lead.route !== "pcn" || !refIcbOf(lead.net) || refIcbOf(x) === refIcbOf(lead.net);   // a PCN's group is the PCNs in its own ICB
 function refCandidates(lead) {
-  if (lead.net) return networks.filter(x => x.kind === lead.route && keyOf(x) !== keyOf(lead.net) && Number(x.patients) > 0 && refSameArea(lead, x)).sort((a, b) => b.patients - a.patients).map(x => ({ code: "net:" + x.kind + "|" + keyOf(x), name: x.name, patients: Number(x.patients), customer: false, pcn: x.name }));   // a network's group: other networks of its kind
+  if (lead.net) return networks.filter(x => x.kind === lead.route && keyOf(x) !== keyOf(lead.net) && Number(x.patients) > 0 && refSameArea(lead, x)).sort((a, b) => b.patients - a.patients).map(x => ({ code: "net:" + x.kind + "|" + keyOf(x), org: String(x.id), name: x.name, patients: Number(x.patients), customer: false, pcn: x.name }));   // a network's group: other networks of its kind
   return practices.filter(x => x.ods_code !== lead.ods_code && lead.pcn_code && x.pcn_code === lead.pcn_code && x.status === "Active" && !x.merged_into && x.total_patients > 0)
     .sort((a, b) => b.total_patients - a.total_patients).map(x => ({ code: x.ods_code, name: x.practice_name, patients: x.total_patients, customer: !!x.hubspot_customer, pcn: x.pcn_name }));
 }
@@ -53,7 +53,7 @@ function referralFor(lead) {
 }
 const referralExtraFor = lead => (lead && lead.total_patients > 0 && billing !== "monthly" ? (referralFor(lead) || { extra: 0 }).extra : 0);
 // What the push sends alongside the discount: who was counted, for the note, the tracking table and the deal links.
-const referralPayload = lead => { const r = referralFor(lead); return r && r.extra > 0 && r.picked.length && !lead.net ? { extra: r.extra, combined: r.combined, members: r.picked.map(c => ({ ods: /^manual/.test(c.code) ? "" : c.code, name: c.name, patients: c.patients })) } : null; };
+const referralPayload = lead => { const r = referralFor(lead); return r && r.extra > 0 && r.picked.length ? { extra: r.extra, combined: r.combined, ...(lead.net ? { leadKey: refKeyOf(lead) } : {}), members: r.picked.map(c => ({ ods: /^(manual|net:)/.test(c.code) ? "" : c.code, org: c.org || "", name: c.name, patients: c.patients })) } : null; };
 const referralActive = lead => referralExtraFor(lead) > 0;
 
 // Ladder: the distinct size-discount steps of the single-practice table (equal discounts merged), the first step drawn twice as wide.
@@ -144,29 +144,30 @@ const refLead = el => byOds.get(el.dataset.lead) || refLeads.get(el.dataset.lead
 document.addEventListener("change", e => { const c = e.target.closest(".rg-chk"); if (!c) return; const lead = refLead(c), s = lead && refState(lead); if (!s) return; c.checked ? s.sel.add(c.dataset.code) : s.sel.delete(c.dataset.code); repaintPriceCards(); hsRefreshBars(); });
 /* ---------- the saved group: which members have a deal yet, and whether the 90 days have run out (flag only; nothing is changed automatically) ---------- */
 const refSaved = new Map();   // lead ODS -> { row, linked: Set of member ODS with a deal, loading }
+const refMemberKey = m => m.ods || (m.org ? "org:" + m.org : "");   // a member is a practice (ODS code) or a network (organisation id)
 async function refLinkedSet(members) {
-  const codes = members.map(m => m.ods).filter(Boolean), linked = new Set(members.filter(m => m.deal_id).map(m => m.ods));
+  const codes = members.map(m => m.ods).filter(Boolean), orgs = members.map(m => m.org).filter(Boolean), linked = new Set(members.filter(m => m.deal_id).map(refMemberKey));
   if (codes.length) { const { data } = await db.from("hubspot_links").select("ods_code,deal_id").in("ods_code", codes); (data || []).forEach(l => { if (l.deal_id) linked.add(l.ods_code); }); }
+  if (orgs.length) { const { data } = await db.from("hubspot_network_deals").select("org_id,deal_id").in("org_id", orgs); (data || []).forEach(l => { if (l.deal_id) linked.add("org:" + l.org_id); }); }   // a network member has a deal when a network deal was made for it
   return linked;
 }
 async function refLoadSaved(lead) {
   try {
-    const { data } = await db.from("referral_groups").select("*").eq("lead_ods", lead.ods_code).eq("status", "active").limit(1), row = (data || [])[0] || null;
-    refSaved.set(lead.ods_code, { row, linked: row ? await refLinkedSet(row.members || []) : new Set() }); repaintPriceCards();
-  } catch (e) { refSaved.set(lead.ods_code, { row: null, linked: new Set() }); }
+    const k = refKeyOf(lead), { data } = await db.from("referral_groups").select("*").eq("lead_ods", k).eq("status", "active").limit(1), row = (data || [])[0] || null;   // a practice's group is saved under its ODS code, a network's under its key
+    refSaved.set(k, { row, linked: row ? await refLinkedSet(row.members || []) : new Set() }); repaintPriceCards();
+  } catch (e) { refSaved.set(refKeyOf(lead), { row: null, linked: new Set() }); }
 }
-const refMemberState = (m, linked) => linked.has(m.ods) ? ["Deal linked", "text-emerald-700"] : byOds.get(m.ods)?.hubspot_company_id ? ["Waiting for a deal", "text-amber-700"] : ["Not in HubSpot", "text-slate-500"];
+const refMemberState = (m, linked) => linked.has(refMemberKey(m)) ? ["Deal linked", "text-emerald-700"] : (byOds.get(m.ods)?.hubspot_company_id || (m.org && hsOrgCo.get(m.org))) ? ["Waiting for a deal", "text-amber-700"] : ["Not in HubSpot", "text-slate-500"];
 const refStatusLines = (members, linked) => members.map(m => { const [t, c] = refMemberState(m, linked); return `<div class="flex justify-between gap-3 border-t border-slate-100 py-1 text-xs first:border-0"><span class="truncate">${esc(m.name)}</span><span class="shrink-0 font-semibold ${c}">${t}</span></div>`; }).join("");
 // A strip under the "Referral group" header once a group has been pushed for this lead.
 function refSavedHtml(lead) {
-  if (lead.net) return "";   // a network's group is not saved: the discount is written to the deal
-  let c = refSaved.get(lead.ods_code); if (!c) { refSaved.set(lead.ods_code, c = { row: null, linked: new Set() }); refLoadSaved(lead); }
+  let c = refSaved.get(refKeyOf(lead)); if (!c) { refSaved.set(refKeyOf(lead), c = { row: null, linked: new Set() }); refLoadSaved(lead); }
   const g = c.row; if (!g) return "";
-  const members = g.members || [], done = members.filter(m => c.linked.has(m.ods)).length, complete = done >= members.length, expired = !complete && g.expires_at && new Date(g.expires_at) < Date.now();
+  const members = g.members || [], done = members.filter(m => c.linked.has(refMemberKey(m))).length, complete = done >= members.length, expired = !complete && g.expires_at && new Date(g.expires_at) < Date.now();
   const pill = complete ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">Complete</span>'
     : expired ? '<span class="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">Expired: check the discount</span>'
     : `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Active · expires ${esc(fmtDate(g.expires_at))}</span>`;
-  return `<div class="border-t border-slate-200 bg-white px-3 py-2"><div class="mb-1 flex items-center justify-between gap-2 text-xs"><span class="font-semibold text-slate-600">Pushed group · ${done} of ${members.length} deals linked</span>${pill}</div>${refStatusLines(members, c.linked)}${!complete && !expired ? `<div class="mt-2 text-right"><button type="button" class="rg-create rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold hover:bg-slate-50" data-lead="${esc(refKeyOf(lead))}">Create the missing deals</button></div>` : ""}${expired ? '<p class="mt-1 text-[11px] text-rose-700">The 90 days have passed with members still unsigned. Untick them and push to reprice the lead.</p>' : ""}</div>`;
+  return `<div class="border-t border-slate-200 bg-white px-3 py-2"><div class="mb-1 flex items-center justify-between gap-2 text-xs"><span class="font-semibold text-slate-600">Pushed group · ${done} of ${members.length} deals linked</span>${pill}</div>${refStatusLines(members, c.linked)}${!complete && !expired && !lead.net ? `<div class="mt-2 text-right"><button type="button" class="rg-create rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold hover:bg-slate-50" data-lead="${esc(refKeyOf(lead))}">Create the missing deals</button></div>` : ""}${expired ? '<p class="mt-1 text-[11px] text-rose-700">The 90 days have passed with members still unsigned. Untick them and push to reprice the lead.</p>' : ""}</div>`;
 }
 
 document.addEventListener("click", e => {
