@@ -381,19 +381,19 @@ def compact_snapshot(pages):
 
 
 _TYPES_SCRIPT_OLD = "n: P.octTypes[x], w: (P.octTypes[x] / tm * 100) + '%' }; });"
-_TYPES_SCRIPT_NEW = ("n: P.octTypes[x], w: (P.octTypes[x] / tm * 100) + '%', c: dash(P.octCompTypes, x), f: dash(P.octFeeTypes, x), r: dash(P.octRejTypes, x) }; });\n"
+_TYPES_SCRIPT_NEW = ("n: P.octTypes[x], w: (P.octTypes[x] / tm * 100) + '%', c: dash(P.octCompTypes, x), r: dash(P.octRejTypes, x) }; });\n"
                      "  function dash(o, x) { return o && o[x] != null ? o[x] : String.fromCharCode(8211); }")
 _TYPES_TPL_OLD = ('<template data-sc="for" list="{{typeBars}}" as="t" hint-placeholder-count="7"><div style="display: grid; grid-template-columns: 190px minmax(0, 1fr) 36px; align-items: center; gap: 10px; font-size: 14px"><span>{{t.label}}</span>'
                   '<div style="height: 14px; background: #EEF2F6; border-radius: 4px; overflow: hidden"><div style="height: 14px; width: {{t.w}}; background: #1F4FB8"></div></div><span style="text-align: right; font-weight: 600">{{t.n}}</span></div></template>')
-_TYPES_COLS = "grid-template-columns: 150px minmax(40px, 1fr) 72px 76px 72px 68px; align-items: center; gap: 10px"
-_TYPES_TPL_NEW = ('<div style="display: grid; ' + _TYPES_COLS + '; font-size: 12px; color: #5B6678"><span>Report type</span><span></span><span style="text-align: right">Submitted</span><span style="text-align: right">Completed</span><span style="text-align: right">Fee paying</span><span style="text-align: right">Rejected</span></div>'
+_TYPES_COLS = "grid-template-columns: 150px minmax(40px, 1fr) 72px 76px 68px; align-items: center; gap: 10px"
+_TYPES_TPL_NEW = ('<div style="display: grid; ' + _TYPES_COLS + '; font-size: 12px; color: #5B6678"><span>Report type</span><span></span><span style="text-align: right">Submitted</span><span style="text-align: right">Completed</span><span style="text-align: right">Rejected</span></div>'
                   '<template data-sc="for" list="{{typeBars}}" as="t" hint-placeholder-count="7"><div style="display: grid; ' + _TYPES_COLS + '; font-size: 14px"><span>{{t.label}}</span>'
                   '<div style="height: 14px; background: #EEF2F6; border-radius: 4px; overflow: hidden"><div style="height: 14px; width: {{t.w}}; background: #1F4FB8"></div></div>'
-                  '<span style="text-align: right; font-weight: 600">{{t.n}}</span><span style="text-align: right">{{t.c}}</span><span style="text-align: right">{{t.f}}</span><span style="text-align: right">{{t.r}}</span></div></template>')
+                  '<span style="text-align: right; font-weight: 600">{{t.n}}</span><span style="text-align: right">{{t.c}}</span><span style="text-align: right">{{t.r}}</span></div></template>')
 
 
 def report_type_columns(pages):
-    """Portfolio's Report types tile: a header row and four counts per type (submitted, completed, fee paying, rejected) beside the bar."""
+    """Portfolio's Report types tile: a header row and four counts per type (submitted, completed, rejected) beside the bar."""
     pg = pages["Portfolio"]
     if pg["script"].count(_TYPES_SCRIPT_OLD) != 1 or pg["tpl"].count(_TYPES_TPL_OLD) != 1:
         raise AssertionError("the Report types tile was not found once")
