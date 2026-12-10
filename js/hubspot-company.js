@@ -358,6 +358,7 @@ async function hsWrite(checks) {
       lineItem: hs.lineItems == null ? undefined : { productId: w.productId, quantity: w.quantity, listUnit: w.listUnit, netUnit: w.netUnit, termMonths: w.termMonths, frequency: w.frequency, terms: w.terms, payments: w.payments } });
     hs.lineItems = wr.lineItems ?? hs.lineItems; hs.warnings = wr.warnings || [];
     if (discretionaryNext !== undefined) { try { await hsCall({ action: "discretionary_write", ods: p.net ? undefined : p.ods_code, companyId: company.id, dealId: deal.id, value: discretionaryNext }); deal.discretionary_discount = discretionaryNext; } catch (e) { hs.warnings.push("The discretionary discount could not be written: " + e.message); } }
+    if (p.net && referral) { try { const g = await hsCall({ action: "network_group", dealId: deal.id, referral }); hs.warnings.push(...(g.warnings || [])); } catch (e) { hs.warnings.push("The referral group was not recorded: " + e.message); } }
     refSaved.delete(p.net ? p.refKey : p.ods_code); refGroups = null; repaintPriceCards();   // the saved group strip reloads
     $("hs-write").classList.add("hidden"); $("hs-cancel").textContent = "Close";
     await hsValidate(6);

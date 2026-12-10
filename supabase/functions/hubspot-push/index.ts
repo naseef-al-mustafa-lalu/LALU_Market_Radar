@@ -180,42 +180,33 @@ async function referralLabelId(): Promise<number> {
   return Number(hit.typeId);
 }
 
-// A network's referral group is saved under its own key (net:<kind>|<key>) in the lead_ods column; a practice's under its ODS code.
-const NET_LEAD_KEY = /^net:[a-z]{2,12}\|[\w .:\-\/()&'\u2019,]{1,120}$/;
-const netLeadKey = (r: any) => { const k = String(r?.leadKey ?? ""); return NET_LEAD_KEY.test(k) ? k : ""; };
-
-// After a pricing write: record the group (or its revert) in our table, put a note on the deal and label the referring deal against each referred deal. Each step only warns on failure.
-// `ods` is the lead's key (a practice's ODS code, or a network's key); a group's members are practices (by ODS code) or networks (by organisation id).
-async function referralFollowUp(admin: any, who: string, ods: string, isNet: boolean, dealId: string, dealName: string, r: any, warnings: string[]) {
-  const now = new Date().toISOString(), lead = isNet ? "network" : "practice", others = isNet ? "networks or practices" : "practices";
+// After a pricing write: record the group (or its revert) in our table, put a note on the deal and label the referring practice's deal against each referred practice's deal. Each step only warns on failure.
+async function referralFollowUp(admin: any, who: string, ods: string, dealId: string, dealName: string, r: any, warnings: string[]) {
+  const now = new Date().toISOString();
   if (r.revert) {
     const { data } = await admin.from("referral_groups").update({ status: "reverted", reverted_at: now, reverted_by: who }).eq("lead_ods", ods).eq("status", "active").select("id");
     if (!data?.length) return { reverted: false };
-    await note(dealId, `Referral group discount removed by ${who} on ${now.slice(0, 10)}: the deal is priced for this ${lead} alone again.`, warnings);
+    await note(dealId, `Referral group discount removed by ${who} on ${now.slice(0, 10)}: the deal is priced for this practice alone again.`, warnings);
     return { reverted: true };
   }
-  const members = (Array.isArray(r.members) ? r.members : []).slice(0, 40).map((m: any) => ({ ods: String(m.ods ?? "").toUpperCase().slice(0, 12), org: String(m.org ?? "").replace(/[^\w-]/g, "").slice(0, 60), name: String(m.name ?? "").slice(0, 120), patients: Number(m.patients) || 0 }));
+  const members = (Array.isArray(r.members) ? r.members : []).slice(0, 40).map((m: any) => ({ ods: String(m.ods ?? "").toUpperCase().slice(0, 12), name: String(m.name ?? "").slice(0, 120), patients: Number(m.patients) || 0 }));
   if (!members.length) return null;
   const expires = new Date(Date.now() + 90 * 864e5).toISOString();
   await admin.from("referral_groups").update({ status: "reverted", reverted_at: now, reverted_by: who }).eq("lead_ods", ods).eq("status", "active");
   const ins = await admin.from("referral_groups").insert({ lead_ods: ods, lead_deal_id: dealId, members, combined_patients: Number(r.combined) || null, extra_discount: Number(r.extra) || null, created_by: who, expires_at: expires }).select("id").single();
   if (ins.error) warnings.push(`Could not record the group: ${ins.error.message}`);
-  const list = members.map((m: any) => `${m.name} (${m.ods ? m.ods + ", " : ""}${m.patients.toLocaleString()} patients)`).join("; ");
-  await note(dealId, `Referral group discount of ${(Number(r.extra) * 100).toFixed(1)}% applied by ${who} on ${now.slice(0, 10)}. Conditional on these ${others} signing within 90 days (by ${expires.slice(0, 10)}): ${list}. Combined list size ${Number(r.combined).toLocaleString()}. If they do not sign, set Referral Discount back to 0.`, warnings);
+  const list = members.map((m: any) => `${m.name} (${m.ods}, ${m.patients.toLocaleString()} patients)`).join("; ");
+  await note(dealId, `Referral group discount of ${(Number(r.extra) * 100).toFixed(1)}% applied by ${who} on ${now.slice(0, 10)}. Conditional on these practices signing within 90 days (by ${expires.slice(0, 10)}): ${list}. Combined list size ${Number(r.combined).toLocaleString()}. If they do not sign, set Referral Discount back to 0.`, warnings);
   const linked: string[] = [];
   try {
     const typeId = await referralLabelId();
-    const mk = (m: any) => m.ods || (m.org ? "org:" + m.org : "");   // how a member is told apart: the practice's ODS code, or the network's id
-    const codes = members.map((m: any) => m.ods).filter(Boolean), orgs = members.map((m: any) => m.org).filter(Boolean);
-    const found: { key: string; deal_id: string }[] = [];
-    if (codes.length) ((await admin.from("hubspot_links").select("ods_code,deal_id").in("ods_code", codes)).data ?? []).forEach((l: any) => { if (l.deal_id) found.push({ key: l.ods_code, deal_id: String(l.deal_id) }); });
-    if (orgs.length) ((await admin.from("hubspot_network_deals").select("org_id,deal_id").in("org_id", orgs)).data ?? []).forEach((l: any) => { if (l.deal_id) found.push({ key: "org:" + l.org_id, deal_id: String(l.deal_id) }); });
-    for (const l of found) {
-      if (l.deal_id === dealId) continue;
-      try { await hs(`/crm/v4/objects/deals/${dealId}/associations/deals/${idOf(l.deal_id)}`, { method: "PUT", body: JSON.stringify([{ associationCategory: "USER_DEFINED", associationTypeId: typeId }]) }); linked.push(l.key); }
-      catch (e) { warnings.push(`Could not link ${l.key}'s deal: ${(e as Error).message}`); }
+    const { data: links } = await admin.from("hubspot_links").select("ods_code,deal_id").in("ods_code", members.map((m: any) => m.ods));
+    for (const l of links ?? []) {
+      if (!l.deal_id || String(l.deal_id) === dealId) continue;
+      try { await hs(`/crm/v4/objects/deals/${dealId}/associations/deals/${idOf(l.deal_id)}`, { method: "PUT", body: JSON.stringify([{ associationCategory: "USER_DEFINED", associationTypeId: typeId }]) }); linked.push(l.ods_code); }
+      catch (e) { warnings.push(`Could not link ${l.ods_code}'s deal: ${(e as Error).message}`); }
     }
-    const withDeals = members.map((m: any) => ({ ...m, deal_id: found.find((l) => l.key === mk(m) && linked.includes(l.key))?.deal_id ?? null }));
+    const withDeals = members.map((m: any) => ({ ...m, deal_id: (links ?? []).find((l: any) => l.ods_code === m.ods && linked.includes(l.ods_code))?.deal_id ?? null }));
     if (ins.data?.id) await admin.from("referral_groups").update({ members: withDeals }).eq("id", ins.data.id);
   } catch (e) { warnings.push(`Deal links: ${(e as Error).message}`); }
   return { members: members.length, linked, expires };
@@ -456,8 +447,7 @@ Deno.serve(async (req) => {
         detail: { companyId, dealId, before: { company: before.company, deal: before.deal, lineItems: before.lineItems }, written: { company: companyProps, deal: dealProps, lineItem: li, lineResult } } });
       const warnings: string[] = [...noteWarn];
       const grouped = net || b.referral ? [] : await linkIntoGroup(admin, ods, dealId, warnings).catch(() => []);
-      const leadKey = net ? netLeadKey(b.referral) : ods;   // a network's group is saved under its own key; a push with no valid key saves nothing
-      const referral = b.referral && leadKey ? await referralFollowUp(admin, who, leadKey, !!net, dealId, String(before.deal.dealname ?? "deal"), b.referral, warnings).catch((e) => { warnings.push(`Referral group: ${(e as Error).message}`); return null; }) : null;
+      const referral = !net && b.referral ? await referralFollowUp(admin, who, ods, dealId, String(before.deal.dealname ?? "deal"), b.referral, warnings).catch((e) => { warnings.push(`Referral group: ${(e as Error).message}`); return null; }) : null;
       return reply({ ok: true, ...(await readPair(companyId, dealId)), referral, grouped, warnings });
     }
     if (b.action === "create_company" || b.action === "link_company") {
