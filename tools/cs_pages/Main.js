@@ -12,8 +12,9 @@ function fmt(n) { return Number(n || 0).toLocaleString('en-GB'); }
 function gbp(v) { return (v < 0 ? '−' : '') + '£' + Math.round(Math.abs(v)).toLocaleString('en-GB'); }
 function maxOf(a) { return Math.max.apply(null, a.concat([1])); }
 function tile(k) {   // a tile as the template draws it: one figure, two figures side by side (pair) or segments
-  var t = Object.assign({ hasValue: !k.segs && !k.pair, hasSegs: !!k.segs, hasPair: !!k.pair, valueDisplay: k.pair ? 'none' : 'block', pairColor: k.color || '#232A42', note: '' }, k);
+  var t = Object.assign({ hasValue: !k.segs && !k.pair, hasSegs: !!k.segs, hasPair: !!k.pair, valueDisplay: k.pair ? 'none' : 'block', pairColor: k.color || '#232A42', note: '', segCols: 3 }, k);
   if (k.pair) { t.p1n = k.pair[0]; t.p1l = k.pair[1]; t.p2n = k.pair[2]; t.p2l = k.pair[3]; }
+  if (k.segList) { t.hasSegs = true; t.segs = k.segList; t.segCols = k.segList.length; }   // a figure with its breakdown under it (the pilot tile)
   if (k.segs) t.segs = [{ n: k.segs[0], l: 'Healthy', bg: '#E3F4EE', fg: '#0F5B45', dot: '#2A9D8F' }, { n: k.segs[1], l: 'Neutral', bg: '#EEF2F6', fg: '#3D4752', dot: '#8A949E' }, { n: k.segs[2], l: 'At-Risk', bg: '#FBE7D5', fg: '#8A3B00', dot: '#C2410C' }];
   return t;
 }
@@ -136,12 +137,12 @@ renderVals() {
     hsRisk: drill(HE, 'Health score status = At-Risk', { hs: 'At-Risk' }),
     hsNone: drill(HE, 'Health score status = Not scored', { hs: '__none' }),
     tSummary: this.state.tab === 'summary', tReports: this.state.tab === 'reports', tCustomers: this.state.tab === 'customers', tRetention: this.state.tab === 'retention', tData: this.state.tab === 'data',
-    tabs: [['summary', 'Summary', fmt(O.flagged) + ' flagged'], ['reports', 'Reports', fmt(C.monthReports)], ['customers', 'Customers & health', fmt(C.services) + ' services'], ['retention', 'Retention', fmt(C.renewals) + ' renewals'], ['data', 'Data quality', (O.gaps || []).length + ' gaps']].map(function (t, i) {
+    tabs: [['summary', 'Summary', fmt(O.flagged) + ' flagged'], ['reports', 'Reports', fmt(C.monthReports)], ['customers', 'Customers & health', fmt(C.services) + ' services'], ['retention', 'Pilots & Retention', fmt(C.renewals) + ' renewals'], ['data', 'Data quality', (O.gaps || []).length + ' gaps']].map(function (t, i) {
       const on = self.state.tab === t[0];
       return { n: (i + 1) + '', label: t[1], badge: t[2], pressed: on ? 'true' : 'false', line: on ? '#30B0C0' : 'transparent', weight: '600', color: on ? '#232A42' : '#3D4752', badgeBg: on ? '#E6EDFB' : '#EEF2F6', badgeFg: on ? '#163A87' : '#3D4752', go: function () { self.setState({ tab: t[0] }); } };
     }),
     hasNext: this.state.tab !== 'data',
-    nextLabel: { summary: 'Reports', reports: 'Customers & health', customers: 'Retention', retention: 'Data quality', data: '' }[this.state.tab],
+    nextLabel: { summary: 'Reports', reports: 'Customers & health', customers: 'Pilots & Retention', retention: 'Data quality', data: '' }[this.state.tab],
     goNext: function () { self.setState({ tab: { summary: 'reports', reports: 'customers', customers: 'retention', retention: 'data', data: 'data' }[self.state.tab] }); },
     months: lab.map(function (l, i) {
       const shown = typeSeries.filter(function (t) { return !hidden[t[0]]; });

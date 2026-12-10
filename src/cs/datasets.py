@@ -113,9 +113,9 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     in_p, out_p = pl["outcomes"], pl["entered"] or 1
     retained = in_p.get("In Contract", 0) + in_p.get("Renewed", 0)
     pcn = s["PCN Pilot Status"][~s["PCN Pilot Status"].isin(["", NV])].value_counts()
+    reports_tile = {"label": "Reports submitted", "value": n(a["reports"]), "sub": f"{P['prevShort']} {n(ap['reports'])} ({sgn_pct(a['reports'], ap['reports'])})", "badge": "Period"}
     kpis = [
-        {"label": "Reports submitted", "value": n(a["reports"]), "sub": f"{P['prevShort']} {n(ap['reports'])} ({sgn_pct(a['reports'], ap['reports'])})", "badge": "Period"},
-        {"label": "Practices sending", "value": n(a["practices"]), "sub": f"At least 1 report · {P['prevShort']} {n(ap['practices'])}", "badge": "Period"},
+        reports_practices(a, ap, P["prevShort"], True),
         {"label": "Fee paying", "pair": [f"{a['fee_pct_all']}%", "Fee paying", n(a["fee_yes"]), "Reports"], "value": f"{a['fee_pct_all']}%", "sub": f"{n(a['fee_blank'])} not recorded", "badge": "Period"},
         {"label": "Avg turnaround", "value": f"{a['turnaround_days']} days", "sub": f"Fee {a['tat_fee']} · non-fee {a['tat_nonfee']}", "badge": "Period"},
         {"label": "Net revenue", "value": gbp(a["net"]), "sub": f"After {gbp(a['credit_notes'])} credit notes", "badge": "Period"},
@@ -123,12 +123,13 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
          "sub": f"{P['prevShort']} {svp['churned_month']} · {sv['churned_year']} so far in {year}", "badge": "Period"},
         {"label": "Customer health", "segs": [sv["healthy"], sv["neutral"], sv["at_risk"]], "sub": f"CSM sentiment · Healthy includes {sv['evangelist']} Evangelist", "badge": "Today"},
         {"label": "Renewals due", "pair": [n(sv["renewals"]), "Renewals", n(sv["renewal_patients"]), "PuM"], "value": n(sv["renewals"]),
-         "sub": " · ".join(x for x in [f"{peak[1]} in {peak[0]}" if peak else "", f"{ren_risk} At-Risk" if ren_risk else "", conf_txt] if x), "badge": "Next 90 days"}]
+         "sub": " · ".join(x for x in [f"{peak[1]} in {peak[0]}" if peak else "", f"{ren_risk} At-Risk" if ren_risk else "", conf_txt] if x), "badge": "Next 90 days"},
+        pilot_tile(pl, settings)]
     report_kpis = [
-        kpis[0],
+        reports_tile,
         {"label": "Gross amount", "value": gbp(a["gross"]), "sub": f"{P['prevShort']} {gbp(ap['gross'])} ({sgn_pct(a['gross'], ap['gross'])})", "badge": "Period"},
         {"label": "Net after credit notes", "value": gbp(a["net"]), "sub": f"Credit notes {gbp(a['credit_notes'])}", "badge": "Period"},
-        kpis[2], kpis[3],
+        kpis[1], kpis[2],
         {"label": "Rejected", "value": n(a["rejected"]), "sub": f"{round(100 * a['rejected'] / a['reports'], 1) if a['reports'] else 0}% of submitted", "badge": "Period"},
         {"label": "Average report amount", "value": gbp(a["avg_amount"] or 0, 2), "sub": f"Per fee-paying report · {P['prevShort']} {gbp(ap['avg_amount'] or 0, 2)} · median {gbp(a['median_amount'] or 0)}", "badge": "Period"},
         {"label": "Open over 30 days", "value": n(a["open_over_30"]), "sub": f"Of {n(a['open'])} open · across {n(a['open_practices_over_30'])} practices", "badge": "Today"}]
@@ -249,6 +250,25 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                           "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
 
 
+PILOT_HEALTH = [("Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), ("Neutral", "#EEF2F6", "#3D4752", "#8A949E"), ("At-Risk", "#FBE7D5", "#8A3B00", "#C2410C"), ("Not scored", "#F4F6F8", "#5B6678", "#B8C0CC")]
+
+
+def reports_practices(a, ap, pshort, has_prev):
+    """The Overview's first tile: reports submitted and the practices sending them, side by side. The first bracket of the line under it is the change on the month before (the Reports page reads it)."""
+    chg = f"{sgn_pct(a['reports'], ap['reports'])}" if ap else ""
+    sub = (f"{pshort} {n(ap['reports'])} ({chg}) · {pshort} {n(ap['practices'])} practices" if ap else "No earlier month in the data")
+    return {"label": "Reports and practices", "pair": [n(a["reports"]), "Reports submitted", n(a["practices"]), "Practices sending"], "value": n(a["reports"]), "sub": sub, "badge": "Period"}
+
+
+def pilot_tile(pl, settings):
+    """The Overview's pilot tile: how many services are in the 90-day pilot, and their Customer Health Score status."""
+    days = settings["a"].get("pilotEnd", 30)
+    bits = [f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else ""]
+    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": " · ".join(x for x in bits if x) or "None ending soon",
+            "segList": [{"n": n(pl["health"].get(k, 0)), "l": k, "bg": bg, "fg": fg, "dot": dot} for k, bg, fg, dot in PILOT_HEALTH]}
+
+
+
 def monthly(d, s, P, settings):
     """Month by month figures for the Period dropdown: every month of the sync window (13 months, the current one to date), each with what the Period tiles, the
     report-type mix, the top senders and the All practices columns show for it. The 'Today' tiles do not change with the month. A month with no earlier month in
@@ -280,8 +300,7 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
     fee = {"label": "Fee paying", "pair": [f"{a['fee_pct_all']}%", "Fee paying", n(a["fee_yes"]), "Reports"], "value": f"{a['fee_pct_all']}%", "sub": f"{n(a['fee_blank'])} not recorded", "badge": "Period"}
     tat = {"label": "Avg turnaround", "value": f"{a['turnaround_days']} days", "sub": f"Fee {a['tat_fee']} · non-fee {a['tat_nonfee']}", "badge": "Period"}
     net = {"label": "Net revenue", "value": gbp(a["net"]), "sub": f"After {gbp(a['credit_notes'])} credit notes", "badge": "Period"}
-    kpis = [reports,
-            {"label": "Practices sending", "value": n(a["practices"]), "sub": vs(f"At least 1 report · {pshort} {n(ap['practices']) if ap else ''}"), "badge": "Period"},
+    kpis = [reports_practices(a, ap, pshort, bool(prev)),
             fee, tat, net,
             {"label": "Services churned", "pair": [n(sv["churned_month"]), "Services", n(half_up(churn_m["pls"].fillna(0).sum())), "PuM"], "value": n(sv["churned_month"]),
              "sub": vs(f"{pshort} {svp['churned_month'] if svp else ''}") + f" · {sv['churned_year']} so far in {year}", "badge": "Period"}]

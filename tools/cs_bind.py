@@ -416,3 +416,13 @@ def finance_tiles_first(tpl):
         raise AssertionError("the Revenue and invoicing layout was not found as expected")
     tpl = tpl[:m.start()] + tpl[m.end():]
     return tpl.replace(_FIN_COVER, m.group(0) + _FIN_COVER, 1)
+
+
+_SEGS_GRID = '<template data-sc="if" value="{{k.hasSegs}}" hint-placeholder-val="{{ false }}"><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">'
+
+
+def segs_columns(tpl):
+    """A tile's breakdown row had three columns (Healthy, Neutral, At-Risk). The pilot tile shows four health statuses, so the column count comes from the tile."""
+    if tpl.count(_SEGS_GRID) < 1:
+        raise AssertionError("the tile breakdown row was not found")
+    return tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3,", "repeat({{k.segCols}},"))
