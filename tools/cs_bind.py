@@ -463,6 +463,21 @@ def usage_label(pages):
         pages[name]["script"] = s.replace(_USAGE_A_OLD, _USAGE_A_NEW).replace(_USAGE_B_OLD, _USAGE_B_NEW)
 
 
+_BAR_OPEN = '<div class="cs-bar" role="group" aria-label="Filters">'
+_BAR_CLOSE = '<option>Previous month</option></select></label>\n</div>'
+_DATA_TAB = "tData: this.state.tab === 'data',"
+
+
+def hide_period_on_data_quality(pages):
+    """The Overview's Data quality tab is a snapshot of every record, so the Period and comparison bar is not shown there."""
+    m = pages["Main"]
+    t, sc = m["tpl"], m["script"]
+    if t.count(_BAR_OPEN) != 1 or t.count(_BAR_CLOSE) != 1 or sc.count(_DATA_TAB) != 1:
+        raise AssertionError("the Overview period bar was not found once")
+    m["tpl"] = t.replace(_BAR_OPEN, '<template data-sc="if" value="{{notData}}" hint-placeholder-val="{{ true }}">' + _BAR_OPEN, 1).replace(_BAR_CLOSE, _BAR_CLOSE + "</template>", 1)
+    m["script"] = sc.replace(_DATA_TAB, _DATA_TAB + " notData: this.state.tab !== 'data',", 1)
+
+
 def fix_profile_charts(tpl):
     """Reports and time saved by month, and Fee-paying share by month, sit side by side: both put the month and its figure tight under the axis, then a legend, so the text under the two charts lines
     up (the fee chart's values move from above the bars to under the months, and its plot gets the same height as the other)."""

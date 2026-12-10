@@ -73,11 +73,21 @@ def renewal_leftovers(live):
     return out
 
 
+def practice_like(rows, s):
+    """Which report-deal rows come from a company that should have a GP practice code: one that is a customer (its ODS code or name is on a Service) or a Modality site.
+    The rest of the companies that send reports (patients, insurers, PIP assessors, DWP, solicitors) are not practices and never have one."""
+    from .work import _norm_practice
+    codes = set(s.loc[~s["GP ODS Code"].isin(["", NV]), "GP ODS Code"])
+    names = {_norm_practice(x) for x in s["Company"] if x not in ("", NV)} - {""}
+    nm = rows["Company name"].map(_norm_practice)
+    return rows["ODS code"].isin(codes) | nm.isin(names) | rows["Company name"].str.contains("modality", case=False, na=False)
+
+
 def data_quality(d, s, companies, today, year):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
     nocode = lambda x: x.isin(["", NV])   # noqa: E731
-    live = s[s["live"]]
+    live = s[s["live"] & ~((s["Pipeline"] == FREEMIUM_PIPE) & s["stage"].isin(ENDED))]   # a Freemium service that converted to a subscription is finished: the subscription is the live one
     out = {}
     out["No company linked"] = [(r["Service ID"], r["Name"], "Service has no associated company, so no ODS code to link its reports", 1, "Service", 2) for _, r in s[nocode(s["Company ID"])].iterrows()]
     left = renewal_leftovers(live)
@@ -91,10 +101,6 @@ def data_quality(d, s, companies, today, year):
     out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
                                 for _, r in late.iterrows()]
     out["Notice date after renewal date"] = notice_after_renewal(live)
-    acv = s[s["acv"].notna() & (s["acv"] > 0) & ~nocode(s["GP ODS Code"])]
-    dup = acv[acv.duplicated(["GP ODS Code", "acv"], keep=False)]
-    out["Duplicate ACV"] = [(g.iloc[0]["Service ID"], g.iloc[0]["Company"], "%d services on %s carry the same ACV (£%s)" % (len(g), k[0], format(k[1], ",.2f")), len(g), "Service", 2)
-                            for k, g in dup.groupby(["GP ODS Code", "acv"])]
     mrr = s["stage"].isin(["In Contract", "Converted to Subscription", PILOT]) & s["Actual MRR Agreed"].map(money).isna() & (s["Pipeline"] != FREEMIUM_PIPE)   # a Freemium service has no contracted list size or MRR (its subscription is a separate service), so it is not flagged
     out["MRR missing"] = [(r["Service ID"], r["Company"], "%s but no Actual MRR Agreed on the finance record" % r["stage"], 1, "Service", 1) for _, r in s[mrr].iterrows()]
     over = s[(s["stage"] == PILOT) & (s["Pilot End Date _d"] < t)]
@@ -106,7 +112,7 @@ def data_quality(d, s, companies, today, year):
     rj = co[(co["created"] >= pd.Timestamp(f"{year}-07-01")) & (co["bucket"] == "rejected") & nocode(co["Rejection reason"])].groupby(["Company ID", "Company name"]).size()
     out["Rejection reason missing"] = [(k[0], k[1], "%d rejected deals since July with no reason" % n, int(n), "Company", 3) for k, n in rj[rj >= 3].items()]
     nonhub = d[~d["bucket"].isin(["hub", "credit"])].drop_duplicates(["Deal ID", "Company ID"])
-    pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"])].groupby(["Company ID", "Company name"]).size()
+    pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"]) & practice_like(nonhub, s)].groupby(["Company ID", "Company name"]).size()
     out["Practice code missing on company"] = [(k[0], k[1], "%d report deals in %d can’t be filtered to a practice" % (n, year), int(n), "Company", 1) for k, n in pc.items()]
     cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]
