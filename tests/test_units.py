@@ -1387,7 +1387,7 @@ def test_contact_links_keep_emailless_contacts_and_duplicates_are_counted():
     assert got[2]["hubspot_contact_id"] == "5" and got[3]["hubspot_contact_id"] is None
     rows = [dict(ods_code="A1", email="x@nhs.net", hubspot_contact_id="1", source="hubspot"), dict(ods_code="A1", email="x@nhs.net", hubspot_contact_id="2", source="hubspot"), dict(ods_code="A1", email=None, hubspot_contact_id="1", source="oscar"),
             dict(ods_code="A1", email=None, hubspot_contact_id=None, source="hubspot"), dict(ods_code="A2", email="x@nhs.net", hubspot_contact_id="1", source="oscar")]
-    assert hsy.duplicate_contact_counts(rows) == {"same_id_same_practice": 1, "same_email_same_practice": 1, "nameless_without_id": 1}      # the same id may appear at different practices; at one practice it is a duplicate
+    assert hsy.duplicate_contact_counts(rows) == {"same_id_same_practice": 1, "same_email_same_practice": 1, "nameless_without_id": 1, "one_contact_two_addresses": 0}      # the same id may appear at different practices; at one practice it is a duplicate
 
 
 def test_a_customer_with_only_a_signed_deal_is_linked_to_it():
@@ -1548,14 +1548,14 @@ def test_contact_eligibility_follows_atlas_status_and_writes_only_changes():
     assert ce.status_for("excluded", "shared mailbox, not a person", ["mkt_optout", "bounced"]) == ("suppressed", "mkt_optout")      # held, but also opted out: Suppressed
     assert ce.value_for("excluded", None, "shared mailbox, not a person", []) == "shared" and ce.value_for("excluded", None, "held back at import: shared mailbox, not a person", None) == "shared"
     assert ce.value_for("excluded", None, "shared mailbox, not a person", ["optout"]) == "none" and ce.value_for("excluded", None, "role switched off: Marked as dropped", []) == "none"   # opted out, or a role switched off: not a usable shared inbox
-    assert ce.merge_values("main", "shared") == "shared" and ce.merge_values("shared", "none") == "none" and ce.merge_values("other", "shared") == "shared"
+    assert ce.merge_values(("main", False), ("shared", False)) == ("main", False) and ce.merge_values(("shared", False), ("none", False)) == ("shared", False) and ce.merge_values(("main", False), ("none", True)) == ("none", True)
     class Rest2:
         def select_all(self, table, columns="*", order="id", params=None, page=1000):
             if table == "contacts":
                 return [{"contact_urn": 1, "hubspot_contact_id": "11"}, {"contact_urn": 2, "hubspot_contact_id": "11"}, {"contact_urn": 3, "hubspot_contact_id": "22"}, {"contact_urn": 4, "hubspot_contact_id": "33"}]
             return [{"contact_urn": 1, "status": "excluded", "role_id": "clinical"}, {"contact_urn": 2, "status": "eligible", "role_id": "pm"}, {"contact_urn": 3, "status": "excluded", "role_id": "partner"}, {"contact_urn": 4, "status": "suppressed", "role_id": None}]
     assert ce.desired_role(Rest2()) == {"11": "pm", "22": "partner"}      # the eligible row's role wins; a shared inbox keeps its role; no role, none written
-    assert ce.merge_status(("eligible", ""), ("held", "shared_mailbox")) == ("held", "shared_mailbox") and ce.merge_status(("held", "shared_mailbox"), ("suppressed", "bounced")) == ("suppressed", "bounced")
+    assert ce.merge_status(("eligible", ""), ("held", "shared_mailbox")) == ("eligible", "") and ce.merge_status(("held", "shared_mailbox"), ("suppressed", "bounced")) == ("suppressed", "bounced")
     assert ce.merge_status(("suppressed", "bounced"), ("suppressed", "optout")) == ("suppressed", "optout")      # same severity: the more serious reason wins
 
     calls = []
@@ -2367,6 +2367,28 @@ def test_hubspot_contacts_atlas_does_not_hold_are_set_to_not_eligible_in_id_orde
     assert ce.fill_unlinked(Hub(), set(), apply=False) == (1, 0) and not any(p.endswith("/batch/update") for p, _ in calls)   # a count-only run writes nothing
 
 
+def test_a_person_with_a_shared_inbox_row_and_an_eligible_personal_row_stays_eligible_but_an_unsubscribe_on_either_wins():
+    from src import contact_eligibility as ce
+
+    class Rest:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def select_all(self, table, cols, order=None, params=None):
+            if table == "contacts":
+                return [{"contact_urn": u, "hubspot_contact_id": h} for u, h, _ in self.rows]
+            return [dict(contact_urn=u, **st) for u, _, st in self.rows]
+
+    inbox = {"status": "excluded", "section": "main", "excluded": "Shared mailbox", "reasons": []}
+    mine = {"status": "eligible", "section": "main"}
+    off = {"status": "suppressed", "section": "main", "reasons": ["optout"]}
+    for order in ([("1", "9", inbox), ("2", "9", mine)], [("1", "9", mine), ("2", "9", inbox)]):
+        assert ce.desired(Rest(order)) == {"9": "main"} and ce.desired_status(Rest(order)) == {"9": ("eligible", "")}
+    for order in ([("1", "9", off), ("2", "9", mine)], [("1", "9", mine), ("2", "9", off)]):
+        assert ce.desired(Rest(order)) == {"9": "none"} and ce.desired_status(Rest(order))["9"][0] == "suppressed"
+    assert ce.desired(Rest([("1", "9", inbox)])) == {"9": "shared"}
+
+
 def test_a_hubspot_contact_shared_by_two_atlas_rows_is_only_as_eligible_as_its_least_eligible_row():
     from src import contact_eligibility as ce
 
@@ -2376,7 +2398,7 @@ def test_a_hubspot_contact_shared_by_two_atlas_rows_is_only_as_eligible_as_its_l
                 return [{"contact_urn": 1, "hubspot_contact_id": "9"}, {"contact_urn": 2, "hubspot_contact_id": "9"}, {"contact_urn": 3, "hubspot_contact_id": "8"}, {"contact_urn": 4, "hubspot_contact_id": "8"}]
             return [{"contact_urn": 1, "status": "eligible", "section": "main"}, {"contact_urn": 2, "status": "suppressed", "section": "main"}, {"contact_urn": 3, "status": "eligible", "section": "other"}, {"contact_urn": 4, "status": "eligible", "section": "main"}]
 
-    assert ce.desired(Rest()) == {"9": "none", "8": "other"}   # the same answer whichever row comes first
+    assert ce.desired(Rest()) == {"9": "none", "8": "main"}   # a suppressed row wins; otherwise the best eligible row, whichever comes first
 
 
 def test_a_big_apollo_run_waits_only_briefly_on_each_waterfall_so_it_finishes_inside_the_time_limit():
@@ -2593,6 +2615,23 @@ def test_marketing_optin_covers_every_source_by_default_and_leaves_only_opt_outs
     assert (dry["candidates"], dry["to_subscribe"], dry["already_subscribed"], dry["left_alone_opted_out"]) == (5, 3, 1, 1) and not sent      # a dry run writes nothing
     done = mo.run(Rest(), Hub(), apply=True, report=False)
     assert sorted(sent) == ["a@x.nhs.net", "b@x.nhs.net", "c@x.nhs.net"] and done["subscribed_now"] == 3      # HubSpot-sourced, Oscar and Apollo alike; the opted-out and already subscribed are not written
+
+
+def test_marketing_optin_leaves_a_person_with_two_addresses_alone_so_an_unsubscribe_on_either_holds():
+    from src import marketing_optin as mo
+    contacts = [{"contact_urn": 1, "email": "jo@x.nhs.net", "hubspot_contact_id": "11", "source": "hubspot"}, {"contact_urn": 2, "email": "general@x.nhs.net", "hubspot_contact_id": "11", "source": "oscar"}]
+
+    class Rest:
+        def select_all(self, table, columns="*", order="id", params=None, page=1000):
+            return contacts if table == "contacts" else []
+
+    class Hub:
+        def call(self, method, path, **kw):
+            if path.endswith("/contacts/search"):
+                return {"results": []}
+            raise AssertionError(path)       # nothing is read or written for that person
+    out = mo.run(Rest(), Hub(), apply=True, report=False)
+    assert out["candidates"] == 0 and out["left_alone_two_addresses"] == 1
 
 
 def test_reengage_fields_follow_the_rules_of_7_dec():
@@ -2853,3 +2892,10 @@ def test_a_person_held_with_no_address_gets_the_new_one_as_their_main_address():
     hub = AdoptHub([nurse])
     done = ca.adopt(hub, nurse, "ann.lee@nhs.net", "Ann", "Lee")
     assert done["second_email"] and done["main_set"] and [j for m, p, j, _ in hub.calls if m == "PATCH"][0]["properties"] == {"email": "ann.lee@nhs.net"}
+
+
+def test_one_person_with_two_addresses_is_counted_apart_and_never_raises_the_duplicate_alert():
+    from src import hubspot_sync as hsy
+    rows = [dict(ods_code="A1", email="jo.morgan@nhs.net", hubspot_contact_id="1", source="oscar"), dict(ods_code="A1", email="general.wargrave@nhs.net", hubspot_contact_id="1", source="hubspot"),
+            dict(ods_code="A1", email="same@nhs.net", hubspot_contact_id="2", source="oscar"), dict(ods_code="A1", email="same@nhs.net", hubspot_contact_id="2", source="oscar")]
+    assert hsy.duplicate_contact_counts(rows) == {"same_id_same_practice": 1, "same_email_same_practice": 0, "nameless_without_id": 0, "one_contact_two_addresses": 1}      # two different addresses on one id: normal; the same address twice: a duplicate

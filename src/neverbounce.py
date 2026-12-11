@@ -310,7 +310,7 @@ def report(out, link=""):
         return f":white_check_mark: *NeverBounce push*: {out.get('pushed', 0)} contacts pushed to HubSpot ({out.get('created', 0)} new there){'; ' + str(out['errors']) + ' errors, last: ' + slack.mrkdwn(out.get('last_error', '')) if out.get('errors') else ''}{' ' + link if link else ''}"
     return (f":white_check_mark: *NeverBounce run*: {out.get('checked', 0)} checked ({st}); {out.get('created', 0)} created in HubSpot (not added to any list: they wait for review in Atlas)"
             f"{'; ' + str(out['waiting_push']) + ' passed and wait to be pushed to HubSpot' if out.get('waiting_push') else ''}"
-            f"{'; ' + str(out['waiting']) + ' still waiting' if out.get('waiting') else ''}{'; credits left ' + str(out['credits_remaining']) if out.get('credits_remaining') is not None else ''}"
+            f"{'; ' + str(out['waiting']) + ' still waiting' if out.get('waiting') else ''}{'; ' + str(out['review']) + ' held for a possible duplicate (not created)' if out.get('review') else ''}{'; credits left ' + str(out['credits_remaining']) if out.get('credits_remaining') is not None else ''}"
             f"{'; ' + str(out['errors']) + ' errors, last: ' + slack.mrkdwn(out.get('last_error', '')) if out.get('errors') else ''}{' ' + link if link else ''}")
 
 
