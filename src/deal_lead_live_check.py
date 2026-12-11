@@ -1,6 +1,6 @@
 """Live check of the HubSpot side of "Atlas links a lead when it creates a deal", on the dummy ZZ TEST practices (src/deal_lead_test_data.py). The Atlas edge function needs a signed-in person, so this makes the
 same HubSpot calls it makes (deal created with the lead linked in the same POST, then the lead moved to Qualified, else Progressed to Sales), waits for the attribution workflow, and reads back:
-  A one open lead: the deal takes its lead source fields; the lead is Qualified; converted_sql = Yes; no 'missing lead' task
+  A one open lead: the deal takes its lead source fields; the lead is Qualified; converted_sql = Yes on the lead; no 'missing lead' task
   B no lead: a lead is created first and the deal straight after (as 'Create lead first'): the deal still gets the lead's source, not Unknown
   C an SBD lead: the lead moves to Progressed to Sales
 Nothing is deleted here (python -m src.deal_lead_test_data delete does that). Prints PASS / FAIL lines; exits 1 if any FAIL."""
@@ -86,8 +86,9 @@ def main():
         check(f"{code}: the lead moved to {moved}", moved is not None and lab(stage) == moved, f"(lead now {lab(stage)})")
         filled = {k: v for k, v in dprops.items() if v not in (None, "", "Unknown")}
         check(f"{code}: the deal has source fields from the lead", bool(filled) and not any(str(v).lower() == "unknown" for k, v in dprops.items() if "lead_source" in k), f"deal {dprops} | lead {lprops}")
-        sql = (hub.call("GET", f"/crm/v3/objects/contacts/{contact}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")
-        check(f"{code}: converted_sql is Yes on the contact", str(sql).lower() in ("yes", "true"), f"(is {sql})")
+        if code != "C":   # converted_sql is a property of the lead, set by the 'Converted to SQL' workflow when the lead goes to Qualified (an SBD lead moves to Progressed to Sales, which does not start it)
+            sql = (hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")
+            check(f"{code}: converted_sql is Yes on the lead", str(sql).lower() in ("yes", "true"), f"(is {sql})")
         try:
             tids = first(hub, f"/crm/v4/objects/deals/{deal}/associations/tasks")
             subj = [(hub.call("GET", f"/crm/v3/objects/tasks/{t}", params={"properties": "hs_task_subject"}).get("properties") or {}).get("hs_task_subject", "") for t in tids]
