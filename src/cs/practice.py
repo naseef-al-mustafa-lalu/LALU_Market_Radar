@@ -73,6 +73,19 @@ def current_service(s, code, cur=None):
     return current_services(s[s["GP ODS Code"] == code]).get(code)
 
 
+def month_snapshot(m):
+    """The figures one month of a practice's reports gives (report types, completed and rejected per type, fees, rejection reasons, turnaround spread): the profile pages show the month chosen in the Period dropdown."""
+    comp = m[m["bucket"] == "completed"]
+    return {"octTypes": {_ren(k): int(v) for k, v in m["type_group"].value_counts().items()},
+            "octFeeTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["fee"].apply(lambda f: int((f == "Yes").sum())).items()},
+            "octCompTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "completed").sum())).items()},
+            "octRejTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "rejected").sum())).items()},
+            "revTypes": {_ren(k): round(float(v), 2) for k, v in m[m["amount"] > 0].groupby("type_group")["amount"].sum().items()},
+            "rejR": rejections(m), "spread": list(tat_spread(m).values()),
+            "nTat": int(comp["tat_days"].notna().sum()), "nComp": len(comp),
+            "feeSub": int((m["fee"] == "Yes").sum()), "feeComp": int(((m["fee"] == "Yes") & (m["bucket"] == "completed")).sum())}
+
+
 def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
     """The profile in the shape the profile pages read (the design's PROFILES entry)."""
     rows = rows_of(d, code)
@@ -84,7 +97,6 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
     year = int(month[:4])
     by = lambda f: [f(r[r["month"] == mm]) for mm in months]   # noqa: E731
     gc = [gross_credit(rows[rows["month"] == mm], settings) for mm in months]
-    comp = m[m["bucket"] == "completed"]
     ytd = r[r["created"].dt.year == year]
     plan = PLAN.get(svc["Commercial Model"]) if svc is not None else None
     key = PROFILE_KEY.get(plan, "all")   # a practice with no service (or a Modality one) is shown on the All reports layout, marked noService
@@ -113,17 +125,13 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
          "fee": by(lambda x: fee_pct_flagged(x) or 0), "feeYes": by(lambda x: int((x["fee"] == "Yes").sum())), "tatF": by(lambda x: avg_tat(x, "Yes") or 0), "tatN": by(lambda x: avg_tat(x, "No") or 0), "tatA": by(lambda x: avg_tat(x) or 0),
          "sar": by(lambda x: int((x["type_group"] == "SAR").sum())), "oth": by(lambda x: int((x["type_group"] != "SAR").sum())),
          "gross": [round(g, 2) for g, c in gc], "credit": [round(c, 2) for g, c in gc],
-         "octTypes": {_ren(k): int(v) for k, v in m["type_group"].value_counts().items()},
-         "octFeeTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["fee"].apply(lambda f: int((f == "Yes").sum())).items()},
-         "octCompTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "completed").sum())).items()},
-         "octRejTypes": {_ren(k): int(v) for k, v in m.groupby("type_group")["bucket"].apply(lambda f: int((f == "rejected").sum())).items()},
-         "revTypes": {_ren(k): round(float(v), 2) for k, v in m[m["amount"] > 0].groupby("type_group")["amount"].sum().items()},
-         "rejR": rejections(m), "rejYtd": rejections(ytd), "spread": list(tat_spread(m).values()),
-         "nTat": int(comp["tat_days"].notna().sum()), "nComp": len(comp),
+         "rejYtd": rejections(ytd),
          "open": [{"id": x["Deal ID"], "type": x["Report Type"] if x["Report Type"] not in ("", NV) else "Not recorded", "fee": feelab.get(x["fee"], "Not recorded"),
                    "stage": stg(x["Deal Stage"]), "days": int(x["days"])} for _, x in opn.head(8).iterrows()],
          "openN": len(opn), "ytdFee": fee_pct_flagged(ytd) or 0, "ytdN": len(ytd), "ytdHrs": round(sum(by(lambda x: time_saved(x, settings)["hours"])), 1),
-         "inv": invoice_counts(ytd), "feeSub": int((m["fee"] == "Yes").sum()), "feeComp": int(((m["fee"] == "Yes") & (m["bucket"] == "completed")).sum())}
+         "inv": invoice_counts(ytd)}
+    p.update(month_snapshot(m))   # the latest month, as before
+    p["byM"] = [month_snapshot(r[r["month"] == mm]) for mm in months]   # every month, so the Period dropdown moves the report types, rejections, fees and turnaround spread too
     gy, cy = gross_credit(rows[rows["month"].isin(months)], settings)
     p["grossYtd"], p["creditYtd"] = round(gy, 2), round(cy, 2)
     p["net"] = round(p["gross"][i] + p["credit"][i], 2)

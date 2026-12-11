@@ -100,6 +100,10 @@ def test_profile_is_the_practice_own():
     assert p["feeYes"] == [4, 5]      # the fee-paying reports of each month, shown beside the share on a freemium profile
     assert p["tot"] == [4, 5] and p["rej"] == [0, 1] and p["rejR"] == {"Duplicate Request": 1}
     assert p["subAll"] == round(12000 * 0.1 * 0.95) and p["cover"]["oct"] == round(160 / 1000 * 100)
+    sep, octo = p["byM"]
+    assert sum(sep["octTypes"].values()) == 4 and sum(octo["octTypes"].values()) == 5 and sep["rejR"] == {} and octo["rejR"] == {"Duplicate Request": 1}   # each month has its own report types and rejection reasons
+    assert octo["octTypes"] == p["octTypes"] and octo["rejR"] == p["rejR"] and octo["feeSub"] == p["feeSub"]                                              # the latest month is the one the page showed before
+    assert sep["octTypes"] != octo["octTypes"] or sep["octCompTypes"] != octo["octCompTypes"]
 
 
 def test_guarded_hub_refuses_anything_off_the_allowlist():
