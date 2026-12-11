@@ -2675,3 +2675,55 @@ def test_a_person_hubspot_already_holds_on_the_practice_under_another_address_is
     assert (cid, created) == ("99", True)                                                        # a different person is created as before
     cid, created, calls = run({"firstname": "Ann", "lastname": "Lee", "email": ""}, source="apollo")
     assert (cid, created) == ("7", False) and any(m == "PATCH" for m, _, _ in calls)             # Apollo still gives a person with no address the address
+
+
+def test_cqc_providers_are_found_linked_and_written_to_hubspot_without_duplicates():
+    from src import cqc_hubspot as ch
+
+    def prac(ods, pid, name, company, loc="1-LOC", **kw):
+        return {**dict(ods_code=ods, practice_name=ods, status="Active", merged_into=None, org_kind="gp", country="England", hubspot_company_id=company, cqc_location_id=loc,
+                       cqc_provider_id=pid, cqc_provider_name=name), **kw}
+    practices = [prac("A1", "1-111111", "Alpha Partnership", "101"), prac("A2", "1-111111", "Alpha Partnership", "102"), prac("B1", "1-222222", "Beta Ltd", "201"), prac("B2", "1-222222", "Beta Ltd", "202"),
+                 prac("C1", "1-333333", "Single Surgery", "301"), prac("D1", "1-444444", "Dup Group", "401"), prac("D2", "1-444444", "Dup Group", "402"), prac("W1", "1-111111", "Alpha Partnership", "103", country="Wales")]
+    assert set(ch.providers_from_atlas(practices)) == {"1-111111", "1-222222", "1-444444"}      # single-site and non-English practices are not providers to import
+    calls = []
+
+    class Hub:
+        def call(self, method, path, **kw):
+            calls.append((method, path, kw.get("json")))
+            j = kw.get("json") or {}
+            if path.endswith("/companies/labels"):
+                return {"results": [{"label": "Operating Provider", "category": "USER_DEFINED", "typeId": 77}]}
+            if path.endswith("/companies/search"):
+                q = j.get("query") or ""
+                if "filterGroups" in j:
+                    return {"results": []}
+                if q == "Beta Ltd":
+                    return {"results": [{"id": "900", "properties": {"name": "Beta Limited", "org_type": "Group"}}]}      # same name apart from Ltd / Limited: found, not created again
+                if q == "Dup Group":
+                    return {"results": [{"id": "910", "properties": {"name": "Dup Group", "org_type": "Group"}}, {"id": "911", "properties": {"name": "Dup Group", "org_type": "Federation"}}]}
+                return {"results": []}
+            if path.endswith("/associations/companies/companies/batch/read"):
+                return {"results": [{"from": {"id": "201"}, "to": [{"toObjectId": 900, "associationTypes": [{"typeId": 77, "label": "Operating Provider"}]}]}]}      # B1 is already linked
+            if path.endswith("/objects/companies/batch/read"):
+                return {"results": [{"id": i["id"], "properties": {"cqc_location_id": "1-LOC" if i["id"] in ("101", "201") else ""}} for i in j["inputs"]]}
+            if method == "POST" and path == "/crm/v3/objects/companies":
+                return {"id": "555"}
+            return {}
+
+    class Rest:
+        def select_all(self, table, *a, **k):
+            return {"gp_practices": practices, "organisations": [], "hubspot_org_companies": []}[table]
+    hub = Hub()
+    plan, provs = ch.build_plan(hub, Rest())
+    c = plan["counts"]
+    assert c["providers_with_2plus_practices"] == 3 and c["ambiguous"] == 1 and c["provider_companies_found"] == 1 and c["provider_companies_to_create"] == 1    # Alpha is created, Beta found by name, Dup left alone
+    assert c["practice_links_to_add"] == 3 and c["practices_with_another_operating_provider"] == 0      # A1, A2 and B2 (B1 already linked)
+    assert c["provider_ids_to_write"] == 1 and plan["provider_writes"][0]["company"] == "900"
+    assert {w["ods"] for w in plan["location_writes"]} == {"A2", "B2", "C1", "D1", "D2"} and c["location_ids_blank_in_hubspot"] == 5
+    done = ch.apply_plan(hub, plan, provs)
+    assert done["provider_companies_created"] == 1 and done["practice_links_added"] == 3 and done["location_ids_written"] == 5
+    made = next(j for m, p, j in calls if m == "POST" and p == "/crm/v3/objects/companies")
+    assert made["properties"]["cqc_id"] == "1-111111" and made["properties"]["org_type"] == "Group"
+    linked = [i for m, p, j in calls if p.endswith("/associations/companies/companies/batch/create") for i in j["inputs"]]
+    assert {(i["from"]["id"], i["to"]["id"]) for i in linked} == {("101", "555"), ("102", "555"), ("202", "900")} and all(i["types"][0]["associationTypeId"] == 77 for i in linked)
