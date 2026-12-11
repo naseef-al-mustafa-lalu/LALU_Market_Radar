@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from . import slack
+from . import contact_adopt
 from .common import Rest, refresh_contact_status
 
 API = "https://api.neverbounce.com/v4"
@@ -135,24 +136,6 @@ def apollo_existing_props(cur, today=None):
     return out
 
 
-def same_person_on_company(hub, c, company_id):
-    """HubSpot may already hold this person on the practice's company under another address (or with none): the contact with the same first and last name, as (id, email, opted out), else None. HubSpot matches
-    contacts by email alone, so without this a person whose address differs from the one HubSpot holds (a typo, a new work address, a shared inbox) is created a second time."""
-    if not company_id:
-        return None
-    ids = [str(x["toObjectId"]) for x in hub.call("GET", f"/crm/v4/objects/companies/{company_id}/associations/contacts", params={"limit": 100}).get("results", [])]
-    if not ids:
-        return None
-    first, last = str(c.get("first_name") or "").strip().lower(), str(c.get("last_name") or "").strip().lower()
-    if not (first and last):
-        return None
-    for r in hub.call("POST", "/crm/v3/objects/contacts/batch/read", json={"properties": ["firstname", "lastname", "email", "hs_email_optout"], "inputs": [{"id": i} for i in ids[:100]]}).get("results", []):
-        p = r.get("properties") or {}
-        if str(p.get("firstname") or "").strip().lower() == first and str(p.get("lastname") or "").strip().lower() == last:
-            return str(r["id"]), (p.get("email") or "").strip().lower(), str(p.get("hs_email_optout") or "").lower() == "true"
-    return None
-
-
 def apollo_targets(rest):
     """Where Apollo's finds belong in HubSpot, by address: the HubSpot contact to update (when HubSpot already held the person), who found them, and the practices involved, for the note. None when it cannot be read."""
     try:
@@ -189,8 +172,10 @@ def hubspot_contact(hub, c, company_id, status, targets=None):
     found = hub.call("POST", "/crm/v3/objects/contacts/search", json={"limit": 1, "properties": ["email"], "filterGroups": [{"filters": [{"propertyName": "email", "operator": "EQ", "value": email}]}]}).get("results", [])
     props = {"neverbounce_status": status}
     target_id = str((t or {}).get("hubspot_contact_id") or "") or None
-    same = None if found or target_id else same_person_on_company(hub, c, company_id)
-    adopt = same[0] if same and apollo and not same[1] else None   # an Apollo address for a person HubSpot holds with no address at all
+    kind, same = ("none", None) if found or target_id else contact_adopt.match(hub, c, company_id)
+    if kind == "review":
+        raise contact_adopt.PossibleDuplicate(same)   # more than one contact, or only a partial name match: never created, never adopted
+    adopt = same["id"] if same and apollo and not (same.get("email") or "").strip() else None   # an Apollo address for a person HubSpot holds with no address at all
     if found:
         cid, created = str(found[0]["id"]), False
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": props})
@@ -198,8 +183,12 @@ def hubspot_contact(hub, c, company_id, status, targets=None):
         cid, created = target_id or adopt, False
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": {**props, "email": email}})
     elif same:   # the person is already on the practice under another address: linked to that record, never created again (and never re-subscribed if they had opted out); the new address is not written
-        cid, created = same[0], False
-        print(f"Atlas contact {email}: HubSpot already holds this person on the practice (contact {cid}, {same[1] or 'no address'}{', opted out' if same[2] else ''}); no second record made", file=sys.stderr)
+        cid, created = same["id"], False
+        if contact_adopt.enabled():
+            done = contact_adopt.adopt(hub, same, email, c.get("first_name"), c.get("last_name"))
+            print(f"Atlas contact: HubSpot already holds this person on the practice (contact {cid}); {', '.join(k for k, v in done.items() if v is True) or 'linked only'}{'; ' + done['stopped'] if done.get('stopped') else ''}", file=sys.stderr)
+        else:
+            print(f"Atlas contact: HubSpot already holds this person on the practice (contact {cid}); linked, no second record made", file=sys.stderr)
     else:
         props.update(email=email, firstname=c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or None, lastname=c.get("last_name") or " ".join((c.get("full_name") or "").split(" ")[1:]) or None,
                      jobtitle=c.get("job_title"), phone=c.get("phone"), job_role_standardised=standard_role(c.get("job_title")), **creation_props("apollo" if apollo else "oscar", hub=hub))
@@ -232,6 +221,9 @@ def push_waiting(rest, hub, now=None):
     for c in rows:
         try:
             cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), c["nb_result"], targets)
+        except contact_adopt.PossibleDuplicate:   # a person decides; the contact waits and nothing is created
+            out["review"] = out.get("review", 0) + 1
+            continue
         except Exception as e:  # noqa: BLE001  it stays waiting for the next push
             out["errors"] += 1
             out["last_error"] = str(e)[:200]
@@ -285,6 +277,8 @@ def run(rest, hub, key, now=None, get=requests.get, force=False, settings=None, 
                     cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), status, targets)
                     patch.update(hubspot_contact_id=cid, hubspot_status="Imported", hubspot_imported_at=now.isoformat())
                     out["created"] += int(created)
+                except contact_adopt.PossibleDuplicate:   # the result is recorded; the contact waits for a person to decide and nothing is created
+                    out["review"] = out.get("review", 0) + 1
                 except Exception as e:  # noqa: BLE001  the result is still recorded in Atlas; HubSpot is retried by hand
                     out["errors"] += 1
                     out["last_error"] = str(e)[:200]

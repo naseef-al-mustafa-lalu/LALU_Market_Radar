@@ -2675,3 +2675,118 @@ def test_a_person_hubspot_already_holds_on_the_practice_under_another_address_is
     assert (cid, created) == ("99", True)                                                        # a different person is created as before
     cid, created, calls = run({"firstname": "Ann", "lastname": "Lee", "email": ""}, source="apollo")
     assert (cid, created) == ("7", False) and any(m == "PATCH" for m, _, _ in calls)             # Apollo still gives a person with no address the address
+
+
+class AdoptHub:
+    """A HubSpot stand-in for adopting a person who is already on the practice: records every call."""
+
+    def __init__(self, contacts, unsub=(), refuse_patch=False, unreadable=False):
+        self.calls, self.contacts, self.unsub, self.refuse_patch, self.unreadable = [], contacts, set(unsub), refuse_patch, unreadable
+
+    def call(self, method, path, **kw):
+        self.calls.append((method, path, kw.get("json"), kw.get("params")))
+        if method == "GET" and "/associations/contacts" in path:
+            return {"results": [{"toObjectId": c["id"]} for c in self.contacts]}
+        if path.endswith("/batch/read"):
+            return {"results": [{"id": c["id"], "properties": {k: v for k, v in c.items() if k != "id"}} for c in self.contacts]}
+        if method == "GET" and "/communication-preferences/v4/statuses/" in path:
+            if self.unreadable:
+                raise RuntimeError("HubSpot GET -> 500")
+            email = path.rsplit("/", 1)[1].replace("%40", "@")
+            return {"results": [{"subscriptionId": "1", "status": "UNSUBSCRIBED" if email in self.unsub else "SUBSCRIBED"}]}
+        if method == "PATCH" and self.refuse_patch:
+            raise RuntimeError("HubSpot PATCH -> 409: contact already exists")
+        return {}
+
+    def paths(self):
+        return [(m, p) for m, p, _, _ in self.calls]
+
+
+def test_adopting_a_known_person_unsubscribes_first_then_adds_the_second_email_and_never_opts_in():
+    from src import contact_adopt as ca
+    shared = {"id": "7", "firstname": "Jo", "lastname": "Morgan", "email": "general.wargrave@nhs.net", "hs_additional_emails": ""}
+    hub = AdoptHub([shared], unsub={"general.wargrave@nhs.net"})
+    done = ca.adopt(hub, shared, "jo.morgan@nhs.net", "Jo", "Morgan")
+    order = [(m, p.split("/")[-1] if "unsubscribe" in p else "patch") for m, p in hub.paths() if m in ("POST", "PATCH") and "/notes" not in p]
+    assert done["unsubscribed_new"] and done["second_email"] and done["main_swapped"]
+    assert order[0] == ("POST", "unsubscribe-all") and order[1][0] == "PATCH"                    # the unsubscribe is written before anything else
+    patches = [j for m, p, j, _ in hub.calls if m == "PATCH"]
+    assert patches[0]["properties"] == {"hs_additional_emails": "jo.morgan@nhs.net"}
+    assert patches[1]["properties"] == {"email": "jo.morgan@nhs.net", "hs_additional_emails": "general.wargrave@nhs.net"}      # the shared inbox is kept as the second email
+    assert not any("/subscribe" in p and "unsubscribe" not in p for _, p in hub.paths())          # no opt-in for an adopted contact
+    assert not any(j and "um_source" in str(j) for _, _, j, _ in hub.calls)                       # First Touch is never written
+
+
+def test_adopting_keeps_a_personal_main_email_and_does_not_unsubscribe_someone_who_has_not():
+    from src import contact_adopt as ca
+    mine = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "ann.lee@nhs.net", "hs_additional_emails": "old@x.nhs.net"}
+    hub = AdoptHub([mine])
+    done = ca.adopt(hub, mine, "ann.lee2@nhs.net", "Ann", "Lee")
+    assert done == {"unsubscribed_new": False, "second_email": True, "main_swapped": False}
+    patches = [j for m, p, j, _ in hub.calls if m == "PATCH"]
+    assert len(patches) == 1 and patches[0]["properties"] == {"hs_additional_emails": "old@x.nhs.net;ann.lee2@nhs.net"}
+    assert not any("unsubscribe" in p for _, p in hub.paths())
+
+
+def test_adopting_stops_without_writing_when_the_subscription_cannot_be_read_or_the_address_clashes():
+    from src import contact_adopt as ca
+    one = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "practice.manager@x.nhs.net", "hs_additional_emails": ""}
+    hub = AdoptHub([one], unreadable=True)
+    assert "stopped" in ca.adopt(hub, one, "ann.lee@nhs.net", "Ann", "Lee") and not any(m in ("PATCH", "POST") and "/notes" not in p for m, p in hub.paths())
+    hub = AdoptHub([one], refuse_patch=True)
+    done = ca.adopt(hub, one, "ann.lee@nhs.net", "Ann", "Lee")
+    assert done["second_email"] is False and "stopped" in done and not done["main_swapped"]       # an address that belongs to another contact is refused, nothing else changes
+
+
+def test_a_person_is_matched_by_name_on_the_practice_ignoring_case_accents_and_hyphens_and_doubtful_matches_go_to_review():
+    from src import contact_adopt as ca
+    def kind(existing, first, last):
+        return ca.match(AdoptHub(existing), {"first_name": first, "last_name": last}, "55")[0]
+    one = [{"id": "1", "firstname": "JOSÉ", "lastname": "Smith-Jones", "email": "a@x.nhs.net"}]
+    assert kind(one, "Jose", "SmithJones") == "one"                                              # case, accents and the hyphen do not matter
+    assert kind([{"id": "1", "firstname": "Ann", "lastname": "Lee"}], "Sam", "Other") == "none"   # a different person (or a different practice's company): not a match
+    assert kind([{"id": "1", "firstname": "Ann", "lastname": "Lee"}, {"id": "2", "firstname": "Ann", "lastname": "Lee"}], "Ann", "Lee") == "review"        # two same-name contacts
+    assert kind([{"id": "1", "firstname": "Christopher", "lastname": "Williams"}], "Chris", "Williams") == "review"      # a short form: a person decides
+    assert kind([{"id": "1", "firstname": "Ann", "lastname": "Smith"}], "Ann", "Smith-Jones") == "review"                # a married or double-barrelled name
+
+
+def test_a_possible_duplicate_is_never_created_and_an_adopted_contact_is_never_subscribed_or_given_the_old_tag():
+    from src import contact_adopt as ca
+    from src import neverbounce
+    two = [{"id": "1", "firstname": "Ann", "lastname": "Lee", "email": "a@x.nhs.net"}, {"id": "2", "firstname": "Ann", "lastname": "Lee", "email": "b@x.nhs.net"}]
+
+    class H(AdoptHub):
+        def call(self, method, path, **kw):
+            if path.endswith("/contacts/search"):
+                self.calls.append((method, path, kw.get("json"), None))
+                return {"results": []}
+            return super().call(method, path, **kw)
+    c = {"email": "ann.lee@nhs.net", "first_name": "Ann", "last_name": "Lee", "job_title": "Practice Manager", "source": "oscar"}
+    hub = H(two)
+    try:
+        neverbounce.hubspot_contact(hub, c, "55", "Valid")
+        raise AssertionError("expected a possible duplicate")
+    except ca.PossibleDuplicate as e:
+        assert {x["id"] for x in e.candidates} == {"1", "2"}
+    assert not any(m == "POST" and p == "/crm/v3/objects/contacts" for m, p in hub.paths())
+    one = H([two[0]])
+    import os
+    os.environ["ADOPT_SECOND_EMAIL"] = "1"
+    try:
+        cid, created = neverbounce.hubspot_contact(one, c, "55", "Valid")
+    finally:
+        del os.environ["ADOPT_SECOND_EMAIL"]
+    assert (cid, created) == ("1", False) and not any("/subscribe" in p and "unsubscribe" not in p for _, p in one.paths())
+    assert "Lalu Atlas Import" not in str(neverbounce.creation_props("oscar"))                   # the old tag is never part of what Atlas writes
+
+
+def test_a_second_email_on_a_hubspot_contact_links_the_atlas_row_that_holds_it():
+    from src import hubspot_sync as hsy
+    contacts = {"1": {"email": "jo.morgan@nhs.net", "hs_additional_emails": "general.wargrave@nhs.net;other@nhs.net", "createdate": "d1"}, "2": {"email": "other@nhs.net", "createdate": "d2"}}
+    m = hsy.contact_email_map(["1", "2"], contacts)
+    assert m["jo.morgan@nhs.net"][0] == "1" and m["general.wargrave@nhs.net"][0] == "1"
+    assert m["other@nhs.net"][0] == "2"                                                          # a main email wins over a second email another contact holds
+    ours = [dict(contact_urn=1, ods_code="A1", email="general.wargrave@nhs.net", hubspot_status="Not imported", hubspot_contact_id=None),
+            dict(contact_urn=2, ods_code="A1", email="jo.morgan@nhs.net", hubspot_status="Not imported", hubspot_contact_id=None)]
+    got = {r["contact_urn"]: r for r in hsy.contact_link_updates(ours, {"A1": [{"id": "10"}]}, {"A1": m}, {"A1": {"1", "2"}})}
+    assert got[1]["hubspot_contact_id"] == "1" and got[2]["hubspot_contact_id"] == "1" and got[1]["hubspot_status"] == "Imported"      # both rows now link to the one contact
