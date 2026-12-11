@@ -136,6 +136,10 @@ async function leadsOf(companyId: string) {
   return (d?.results ?? []).map((x: any) => ({ id: x.id, name: x.properties?.hs_lead_name ?? "Lead", stage: stage.get(String(x.properties?.hs_pipeline_stage)) ?? "", open: String(x.properties?.hs_lead_is_open_v2) !== "false" }));
 }
 
+// The stage a lead moves to when a deal is made from it: "Qualified", else "Progressed to Sales" (the Strategic Business Development pipeline has no Qualified stage); null when a pipeline has neither.
+// lead-stage:start (tests/test_deal_lead_logic.py runs this block and dealLeads under node)
+const qualifiedStage = (stages: any[]): any | null => { const by = (l: string) => stages.find((x: any) => String(x.label).trim().toLowerCase() === l); return by("qualified") ?? by("progressed to sales") ?? null; };
+
 // The leads a new deal can be linked to: open, linked to the company or to the primary contact, and with no deal yet (a lead converts to one deal). The deal's lead source, converting touch, campaign and SDR are copied from this lead by HubSpot's "Deal attribution from primary lead" workflow.
 async function dealLeads(companyId: string, contactId?: string) {
   const ids = new Set<string>();
@@ -155,6 +159,7 @@ async function dealLeads(companyId: string, contactId?: string) {
     .map((x: any) => ({ id: String(x.id), name: x.properties?.hs_lead_name ?? "Lead", pipeline: pipe.get(String(x.properties?.hs_pipeline)) ?? "", stage: stage.get(String(x.properties?.hs_pipeline_stage)) ?? "", created: x.properties?.hs_createdate ?? "" }))
     .sort((a: any, b: any) => String(b.created).localeCompare(String(a.created)));
 }
+// lead-stage:end
 
 // Find-or-create each contact by email and associate it with the company; mirrors the result onto the tool's own contacts table.
 // name-match:start (kept identical in hubspot-push and hubspot-extras; tests/test_name_match_shared.py checks both against tests/fixtures/name_match_cases.json)
@@ -746,8 +751,7 @@ Deno.serve(async (req) => {
       let qualified = "";   // the HubSpot UI moves the lead to Qualified when it creates a deal; linking through the API does not, so Atlas does it (that starts the "Converted to SQL" workflow, as in the UI)
       try {
         const lp = await hs(`/crm/v3/objects/leads/${leadId}?properties=hs_pipeline`), pls = (await cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)))?.results ?? [];
-        const stages = pls.find((x: any) => String(x.id) === String(lp?.properties?.hs_pipeline))?.stages ?? [], byLabel = (l: string) => stages.find((x: any) => String(x.label).trim().toLowerCase() === l);
-        const st = byLabel("qualified") ?? byLabel("progressed to sales");   // the Strategic Business Development pipeline has no Qualified stage: Progressed to Sales is its equivalent
+        const st = qualifiedStage(pls.find((x: any) => String(x.id) === String(lp?.properties?.hs_pipeline))?.stages ?? []);
         if (!st) warnings.push(`The lead's pipeline has no Qualified or Progressed to Sales stage: the lead was linked but not moved. Move ${lead.name} on in HubSpot.`);
         else { await hs(`/crm/v3/objects/leads/${leadId}`, { method: "PATCH", body: JSON.stringify({ properties: { hs_pipeline_stage: st.id } }) }); qualified = st.label; }
       } catch (e) { warnings.push(`The deal is linked to ${lead.name} but the lead could not be moved to Qualified: ${(e as Error).message}`); }
@@ -789,7 +793,7 @@ Deno.serve(async (req) => {
       const open = lids.length ? ((await hs(`/crm/v3/objects/leads/batch/read`, { method: "POST", body: JSON.stringify({ properties: ["hs_lead_name", "hs_pipeline", "hs_pipeline_stage", "hs_lead_is_open_v2"], inputs: lids.map((id: string) => ({ id })) }) }))?.results ?? [])
         .filter((l: any) => String(l.properties?.hs_lead_is_open_v2) !== "false").map((l: any) => ({ id: l.id, name: l.properties?.hs_lead_name ?? "Lead", pipeline: l.properties?.hs_pipeline })) : [];
       if (open.length && b.force !== true) return reply({ ok: false, existing: open });
-      const props: Record<string, unknown> = { hs_lead_name: name, hs_pipeline: LEAD_PIPELINE, hs_pipeline_stage: LEAD_STAGE_NEW, hs_lead_type: type, gp_ods_code: ods };
+      const props: Record<string, unknown> = { hs_lead_name: name, hs_pipeline: LEAD_PIPELINE, hs_pipeline_stage: LEAD_STAGE_NEW, hs_lead_type: type };   // gp_ods_code is calculated by HubSpot (400 READ_ONLY_VALUE if written)
       if (campaign) props.prospecting_campaign = campaign;
       if (b.ownerId) props.hubspot_owner_id = idOf(b.ownerId);
       const l = await hs(`/crm/v3/objects/leads`, { method: "POST", body: JSON.stringify({ properties: props, associations: [
