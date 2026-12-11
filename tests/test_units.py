@@ -2643,3 +2643,35 @@ def test_apollo_coverage_counts_the_buyer_titles_in_england_only():
                     {"ods_code": "A2", "job_title": "Practice Systems & Data Manager", "email": "c"}, {"ods_code": "A2", "job_title": "Office Manager", "email": "d"}]
     r = apollo.coverage(Rest())
     assert r == {"practices": 3, "no_practice_manager": 2, "fewer_than_two": 1, "covered": 1}      # A1 has a buyer and a second contact; A2 has no buyer; A3 has nobody; Wales, Y codes, merged and closed are not counted
+
+
+def test_a_person_hubspot_already_holds_on_the_practice_under_another_address_is_not_created_again():
+    from src import neverbounce
+
+    def run(existing_props, source="oscar", name=("Ann", "Lee")):
+        calls = []
+
+        class Hub:
+            def call(self, method, path, **kw):
+                calls.append((method, path, kw))
+                if path.endswith("/contacts/search"):
+                    return {"results": []}
+                if method == "GET" and "/associations/contacts" in path:
+                    return {"results": [{"toObjectId": 7}]}
+                if path.endswith("/batch/read"):
+                    return {"results": [{"id": "7", "properties": existing_props}]}
+                return {"id": "99"}
+        c = {"email": "ann.lee4@x.wales.nhs.uk", "first_name": name[0], "last_name": name[1], "job_title": "Practice Manager", "source": source}
+        cid, created = neverbounce.hubspot_contact(Hub(), c, "55", "Valid", targets={})
+        return cid, created, calls
+
+    cid, created, calls = run({"firstname": "ANN", "lastname": "lee", "email": "practice.manager@x.wales.nhs.uk"})
+    assert (cid, created) == ("7", False)                                                      # same name, other address: linked to the record HubSpot has
+    assert not any(m == "POST" and p in ("/crm/v3/objects/contacts", "/communication-preferences/v3/subscribe") for m, p, _ in calls)   # nothing created, nobody subscribed
+    assert not any(m == "PATCH" for m, _, _ in calls)                                            # the new address and its NeverBounce status are not written to the old record
+    cid, created, calls = run({"firstname": "Ann", "lastname": "Lee", "email": "ann.old@x.nhs.net", "hs_email_optout": "true"})
+    assert (cid, created) == ("7", False) and not any(m == "POST" and p in ("/crm/v3/objects/contacts", "/communication-preferences/v3/subscribe") for m, p, _ in calls)   # an opted-out person is not made again and subscribed
+    cid, created, calls = run({"firstname": "Sam", "lastname": "Other", "email": "sam@x.nhs.net"})
+    assert (cid, created) == ("99", True)                                                        # a different person is created as before
+    cid, created, calls = run({"firstname": "Ann", "lastname": "Lee", "email": ""}, source="apollo")
+    assert (cid, created) == ("7", False) and any(m == "PATCH" for m, _, _ in calls)             # Apollo still gives a person with no address the address
