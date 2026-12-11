@@ -43,7 +43,7 @@ def check(ok, msg):
 
 
 def tile_text(fr, label):
-    return fr.evaluate("(l) => { const h = [...document.querySelectorAll('#dash-root h2, #dash-root h3, #dash-root span')].find(e => e.textContent.trim().toLowerCase().startsWith(l)); return h ? h.closest('section, div[style*=\"border-radius: 14px\"]').innerText : ''; }", label)
+    return fr.evaluate("(l) => { const h = [...document.querySelectorAll('#dash-root h2, #dash-root h3, #dash-root span')].find(e => e.textContent.trim().toLowerCase().includes(l) && e.textContent.length < 80); return h ? h.closest('section, div[style*=\"border-radius: 14px\"]').innerText : ''; }", label)
 
 
 def main():
