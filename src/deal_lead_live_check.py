@@ -91,9 +91,8 @@ def main():
         check(f"{code}: the deal's Lead Source, Detail 1 and Detail 2 equal the lead's", not diffs and {"lead_source_category", "lead_source_detail_1"} <= set(compared) and "unknown" not in str(dprops.get("lead_source_category", "")).lower(),
               f"(compared {sorted(compared)}; differences: {diffs or 'none'})")
         check(f"{code}: the deal's campaign and SDR equal the lead's", not [d for d in diffs if "campaign" in d or "sdr" in d], f"(differences: {[d for d in diffs if 'campaign' in d or 'sdr' in d] or 'none'})")
-        if code != "C":   # converted_sql is a property of the lead, set by the 'Converted to SQL' workflow when the lead goes to Qualified (an SBD lead moves to Progressed to Sales, which does not start it)
-            sql = (hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")
-            check(f"{code}: converted_sql is Yes on the lead", str(sql).lower() in ("yes", "true"), f"(is {sql})")
+        sql = (hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")   # a lead property, set by 'UM | Converted to SQL? = Yes' when it reaches Qualified or (since 11 Dec) Progressed to Sales
+        check(f"{code}: converted_sql is Yes on the lead", str(sql).lower() in ("yes", "true"), f"(is {sql})")
         try:
             tids = first(hub, f"/crm/v4/objects/deals/{deal}/associations/tasks")
             subj = [(hub.call("GET", f"/crm/v3/objects/tasks/{t}", params={"properties": "hs_task_subject"}).get("properties") or {}).get("hs_task_subject", "") for t in tids]
