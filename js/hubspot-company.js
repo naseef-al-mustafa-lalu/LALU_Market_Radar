@@ -221,9 +221,9 @@ async function hsDealForm(company) {
       box2.innerHTML = '<p class="text-xs text-slate-500">Finding the open leads…</p>'; ndReady();
       let leads = []; try { leads = (await hsCall({ action: "deal_leads", companyId: company.id, primaryContactId: primary })).leads || []; } catch (e) { box2.innerHTML = `<p class="text-xs text-rose-700">${esc(e.message)}</p>`; return; }
       if (!leads.length) { box2.innerHTML = `<div class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">This company has no open lead without a deal, and a deal must be linked to one. <button id="nd-newlead" type="button" class="ml-1 font-semibold underline">Create lead first</button></div><input type="hidden" id="nd-lead" value="">`; $("nd-newlead").onclick = () => { hs.afterLead = true; hs.picked = [primary]; hsLeadForm(company); }; ndReady(); return; }
-      const want = hs.leadPick && leads.some(l => l.id === hs.leadPick) ? hs.leadPick : leads[0].id;
-      box2.innerHTML = hsField("Lead", `<select id="nd-lead" class="${inp}">${opts(leads.map(l => [l.id, l.name + " · " + [l.pipeline, l.stage].filter(Boolean).join(" · ")]), want)}</select>`, true)
-        + '<p class="mt-1 text-xs text-slate-500">The deal takes its lead source, converting touch, campaign and SDR from this lead, and the lead moves to Qualified when the deal is created.</p>';
+      const want = hs.leadPick && leads.some(l => l.id === hs.leadPick) ? hs.leadPick : leads.length === 1 ? leads[0].id : "";   // one lead is chosen for you; with several, nothing is chosen until you pick
+      box2.innerHTML = hsField("Lead", `<select id="nd-lead" class="${inp}">${leads.length > 1 && !want ? '<option value="">Choose the lead…</option>' : ""}${opts(leads.map(l => [l.id, l.name + " · " + [l.pipeline, l.stage].filter(Boolean).join(" · ")]), want)}</select>`, true)
+        + '<p class="mt-1 text-xs text-slate-500">The deal takes its lead source, converting touch, campaign and SDR from this lead, and the lead moves to Qualified when the deal is created. Lead source appears on the deal about 15 minutes after it is created.</p>';
       $("nd-lead").onchange = ndReady; ndReady();
     };
     if ($("nd-primary")) $("nd-primary").addEventListener("change", leadBox);

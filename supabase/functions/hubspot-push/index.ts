@@ -38,7 +38,7 @@ const ASSOC_DEAL_TO_COMPANY = 5, ASSOC_DEAL_TO_CONTACT = 3;   // HubSpot-defined
 const LEAD_PIPELINE = "1654501563", LEAD_STAGE_NEW = "2248591599";   // Prospecting Pipeline, stage New
 const LEAD_TO_PRIMARY_CONTACT = 578;   // HubSpot-defined association type: lead -> primary contact
 const LEAD_TYPES = new Set(["NEW_BUSINESS", "RE_ATTEMPTING"]);
-const LEAD_CAMPAIGNS = new Set(["PCN Prospecting", "ICB April 26", "Field Based Lead", "ICB Prospecting", "Atlas"]);
+const LEAD_CAMPAIGNS = new Set(["PCN Prospecting", "ICB April 26", "Field Based Lead", "ICB Prospecting", "Atlas", "General Group-Network-ICB-PCN-Fed-Expansion-Campaign"]);
 const NOTE_TO_DEAL = 214;   // HubSpot-defined association type: note -> deal
 const REF_MEMBER = "Referred practice", REF_LEAD = "Referring practice";   // labels on the deal-to-deal association
 const LINE_TO_DEAL = 20;   // HubSpot-defined association type: line item -> deal
@@ -740,14 +740,15 @@ Deno.serve(async (req) => {
       if (!(onCompany?.results ?? []).some((x: any) => String(x.toObjectId) === companyId)) throw new Fail("The primary contact must be one of the company's contacts");
       const d = await hs(`/crm/v3/objects/deals`, { method: "POST", body: JSON.stringify({ properties: props, associations: [
         { to: { id: companyId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_COMPANY }] },
-        { to: { id: leadId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_LEAD }] },   // in the same call: the attribution workflow reads the linked lead 2 minutes after the deal is created and does not run again
+        { to: { id: leadId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_LEAD }] },   // in the same call: the attribution workflow reads the linked lead about 15 minutes after the deal is created and does not run again
         ...contactIds.map((id: string) => ({ to: { id }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_CONTACT }, ...(id === primaryId ? [{ associationCategory: primaryLabel.category, associationTypeId: primaryLabel.typeId }] : [])] }))] }) });
       const warnings: string[] = [], linked: string[] = [];
       let qualified = "";   // the HubSpot UI moves the lead to Qualified when it creates a deal; linking through the API does not, so Atlas does it (that starts the "Converted to SQL" workflow, as in the UI)
       try {
         const lp = await hs(`/crm/v3/objects/leads/${leadId}?properties=hs_pipeline`), pls = (await cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)))?.results ?? [];
-        const st = (pls.find((x: any) => String(x.id) === String(lp?.properties?.hs_pipeline))?.stages ?? []).find((x: any) => String(x.label).trim().toLowerCase() === "qualified");
-        if (!st) warnings.push(`The lead's pipeline has no Qualified stage: the lead was linked but not moved. Move ${lead.name} to Qualified in HubSpot.`);
+        const stages = pls.find((x: any) => String(x.id) === String(lp?.properties?.hs_pipeline))?.stages ?? [], byLabel = (l: string) => stages.find((x: any) => String(x.label).trim().toLowerCase() === l);
+        const st = byLabel("qualified") ?? byLabel("progressed to sales");   // the Strategic Business Development pipeline has no Qualified stage: Progressed to Sales is its equivalent
+        if (!st) warnings.push(`The lead's pipeline has no Qualified or Progressed to Sales stage: the lead was linked but not moved. Move ${lead.name} on in HubSpot.`);
         else { await hs(`/crm/v3/objects/leads/${leadId}`, { method: "PATCH", body: JSON.stringify({ properties: { hs_pipeline_stage: st.id } }) }); qualified = st.label; }
       } catch (e) { warnings.push(`The deal is linked to ${lead.name} but the lead could not be moved to Qualified: ${(e as Error).message}`); }
       const objs = net ? (Array.isArray(b.networkObjects) ? b.networkObjects : []).filter((o: any) => NETWORK_TYPES.has(String(o.type))).slice(0, 60).map((o: any) => ({ type: String(o.type), id: idOf(o.id), name: String(o.name ?? "").slice(0, 80) })) : [];
