@@ -15,14 +15,14 @@ PROSPECTING = "1654501563"
 CASES = [("A", ["prospecting"]), ("B", []), ("C", ["sbd"]), ("D", ["prospecting", "prospecting"]), ("E", [])]
 
 
-def search(hub, obj, prop, extra=None):
+def search(hub, obj, prop, start=PREFIX):
     out, after = [], None
     while True:
         body = {"limit": 100, "properties": [prop], "filterGroups": [{"filters": [{"propertyName": prop, "operator": "CONTAINS_TOKEN", "value": "ZZ"}]}]}
         if after:
             body["after"] = after
         d = hub.call("POST", f"/crm/v3/objects/{obj}/search", json=body)
-        out += [r for r in d.get("results", []) if str((r.get("properties") or {}).get(prop) or "").startswith(PREFIX)]
+        out += [r for r in d.get("results", []) if str((r.get("properties") or {}).get(prop) or "").startswith(start)]
         after = ((d.get("paging") or {}).get("next") or {}).get("after")
         if not after:
             return out
@@ -42,7 +42,7 @@ def create(hub):
     for code, leads in CASES:
         name = f"{PREFIX} {code} {stamp}"
         co = hub.call("POST", "/crm/v3/objects/companies", json={"properties": {"name": name + " Surgery", "partner_organisation_code": f"ZZT{code}", "company_status": "Prospective Customer", "org_type": "practice", "operating_status": "active"}})["id"]
-        ct = hub.call("POST", "/crm/v3/objects/contacts", json={"properties": {"email": f"zz.test.{code.lower()}.{stamp.lower()}@example.com", "firstname": "ZZ TEST", "lastname": f"Contact {code}", "jobtitle": "Practice Manager"}})["id"]
+        ct = hub.call("POST", "/crm/v3/objects/contacts", json={"properties": {"email": f"zz.test.{code.lower()}.{stamp.lower()}@example.com", "firstname": PREFIX, "lastname": f"Contact {code}", "jobtitle": "Practice Manager"}})["id"]
         hub.call("PUT", f"/crm/v4/objects/contacts/{ct}/associations/default/companies/{co}")
         ids = []
         for i, kind in enumerate(leads, 1):
@@ -63,7 +63,7 @@ def create(hub):
 def delete(hub):
     n = 0
     for obj, prop in (("deals", "dealname"), ("leads", "hs_lead_name"), ("contacts", "firstname"), ("companies", "name")):
-        for r in search(hub, obj, prop):
+        for r in search(hub, obj, prop, "ZZ TEST" if obj == "contacts" else PREFIX):
             hub.call("DELETE", f"/crm/v3/objects/{obj}/{r['id']}")
             n += 1
     print(f"deleted {n} dummy records")
