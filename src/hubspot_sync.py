@@ -145,6 +145,22 @@ def made_by_atlas(pr):
             or str(pr.get("um_source_detail_2") or "").startswith("Lalu Atlas Import"))
 
 
+def contact_email_map(contact_ids, contacts):
+    """{email: (HubSpot contact id, create date)} for the contacts on a practice: each contact's main email, and its second emails (hs_additional_emails) too, so an Atlas row holding the person's other address
+    links to the same contact. A main email always wins over a second email that another contact holds."""
+    out = {}
+    for i in contact_ids:
+        c = contacts.get(i, {})
+        if (c.get("email") or "").strip():
+            out[c["email"].strip().lower()] = (i, c.get("createdate"))
+    for i in contact_ids:
+        c = contacts.get(i, {})
+        for e in str(c.get("hs_additional_emails") or "").split(";"):
+            if e.strip():
+                out.setdefault(e.strip().lower(), (i, c.get("createdate")))
+    return out
+
+
 def contact_link_updates(ours, by_ods, hs_contacts, hs_ids):
     """Rows to write so each Atlas contact's HubSpot link matches HubSpot: found by email on its practice's companies, else kept when its HubSpot id is still on them (a contact with no email, a nurse say,
     is matched by id: clearing its link would make the next run store it again, which is how duplicates once built up)."""
@@ -1415,7 +1431,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
             by_ods.setdefault(ods, []).append(props)
     cids = [str(c["id"]) for cs in by_ods.values() for c in cs]
     to_contacts, to_deals = associations(hub, "contacts", cids), associations(hub, "deals", cids)
-    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail"])
+    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail", "hs_additional_emails"])
     deals = read_objects(hub, "deals", [i for v in to_deals.values() for i in v], ["hs_is_closed_won", "hs_is_closed", "amount", "pipeline", "dealname", "hs_lastmodifieddate", *TERM_PROPS])
     link_open_deals(rest, by_ods, to_deals, deals)
     line_qty = deal_line_quantities(hub, won_deal_ids(deals))
@@ -1445,7 +1461,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
         la = lifecycle_audit(ods, practices[ods]["practice_name"], cs, service_ids, services, rows[-1].get("hubspot_churned_date"), now) if to_services else None
         if la:
             life_audit.append(la)
-        hs_contacts[ods] = {(contacts[i].get("email") or "").strip().lower(): (i, contacts[i].get("createdate")) for i in contact_ids if contacts.get(i, {}).get("email")}
+        hs_contacts[ods] = contact_email_map(contact_ids, contacts)
         hs_ids[ods] = set(contact_ids)
     for ods, p in practices.items():   # a practice that had a company before but no longer does: clear the link and flags
         if ods not in by_ods and p.get("hubspot_company_id"):
