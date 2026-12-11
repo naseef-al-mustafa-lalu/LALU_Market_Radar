@@ -56,20 +56,23 @@ def value_for(status, section, excluded=None, reasons=None):
 
 
 def merge_status(old, new):
-    """A HubSpot contact shared by several Atlas rows shows its worst row: Suppressed, then Held back, then Eligible; ties go to the more serious reason."""
+    """A HubSpot contact shared by several Atlas rows (one person with two addresses, or a duplicate). A Suppressed row (a person-level block, such as an unsubscribe) wins; otherwise an Eligible row beats a Held back one, because a held row is about one address (for example a shared inbox kept as the second address of a person who has a direct one); ties go to the more serious reason, so the result never depends on row order."""
     if old is None:
         return new
-    ko = (_SEVERITY[old[0]], -_ORDER.index(old[1]) if old[1] in _ORDER else -99)
-    kn = (_SEVERITY[new[0]], -_ORDER.index(new[1]) if new[1] in _ORDER else -99)
+    rank = {"suppressed": 2, "eligible": 1, "held": 0}
+    ko = (rank[old[0]], -_ORDER.index(old[1]) if old[1] in _ORDER else -99)
+    kn = (rank[new[0]], -_ORDER.index(new[1]) if new[1] in _ORDER else -99)
     return new if kn > ko else old
 
 
 def merge_values(old, new):
-    """Two Atlas rows can point at one HubSpot contact (a duplicate). The contact is only as eligible as its least eligible row: "Not eligible" wins, then Shared inbox, then Other, then Main, so the result never depends on row order."""
+    """Two values for one HubSpot contact with several Atlas rows (value, suppressed). A suppressed row anywhere gives Not eligible; otherwise the best row wins (Main, Other, Shared inbox, Not eligible), whichever comes first."""
     if old is None:
         return new
-    rank = {"none": 0, "shared": 1, "other": 2, "main": 3}
-    return old if rank[old] <= rank[new] else new
+    rank = {"main": 4, "other": 3, "shared": 2, "none": 1}
+    if old[1] or new[1]:
+        return ("none", True)
+    return old if rank[old[0]] >= rank[new[0]] else new
 
 
 def desired(rest):
@@ -82,8 +85,8 @@ def desired(rest):
         if not hid:
             continue
         s = status.get(c["contact_urn"]) or {}
-        out[hid] = merge_values(out.get(hid), value_for(s.get("status"), s.get("section"), s.get("excluded"), s.get("reasons")))
-    return out
+        out[hid] = merge_values(out.get(hid), (value_for(s.get("status"), s.get("section"), s.get("excluded"), s.get("reasons")), status_for(s.get("status"), s.get("excluded"), s.get("reasons"))[0] == "suppressed"))
+    return {h: v[0] for h, v in out.items()}
 
 
 def desired_status(rest):

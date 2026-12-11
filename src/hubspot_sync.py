@@ -179,18 +179,21 @@ def contact_link_updates(ours, by_ods, hs_contacts, hs_ids):
 
 
 def duplicate_contact_counts(rows):
-    """What would show duplicate contacts: one HubSpot id twice at a practice, one email twice among HubSpot-sourced contacts at a practice, and HubSpot-sourced rows with neither an id nor an email."""
+    """What would show duplicate contacts: one HubSpot id on several Atlas rows at a practice unless each row has its own address (one person with two addresses is normal, so it is counted apart and never alerts),
+    one email twice among HubSpot-sourced contacts at a practice, and HubSpot-sourced rows with neither an id nor an email."""
     ids, emails = {}, {}
     nameless = 0
     for r in rows:
         if r.get("hubspot_contact_id"):
-            k = (r["ods_code"], str(r["hubspot_contact_id"])); ids[k] = ids.get(k, 0) + 1
+            ids.setdefault((r["ods_code"], str(r["hubspot_contact_id"])), []).append((r.get("email") or "").strip().lower())
         if r.get("source") == "hubspot":
             if r.get("email"):
                 k = (r["ods_code"], r["email"].strip().lower()); emails[k] = emails.get(k, 0) + 1
             if not r.get("hubspot_contact_id") and not r.get("email"):
                 nameless += 1
-    return {"same_id_same_practice": sum(1 for v in ids.values() if v > 1), "same_email_same_practice": sum(1 for v in emails.values() if v > 1), "nameless_without_id": nameless}
+    shared = [v for v in ids.values() if len(v) > 1]
+    real = [v for v in shared if "" in v or len(set(v)) < len(v)]
+    return {"same_id_same_practice": len(real), "same_email_same_practice": sum(1 for v in emails.values() if v > 1), "nameless_without_id": nameless, "one_contact_two_addresses": len(shared) - len(real)}
 
 
 def import_hubspot_contacts(rest, by_ods, to_contacts, contacts, known, cap=25000, known_emails=frozenset()):
@@ -1536,7 +1539,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
         print("Apollo queue from HubSpot skipped:", e)
     try:   # a guard against the duplicate-contact problem coming back: counted after every run, said loudly in the log and on Slack when anything shows
         dupes = duplicate_contact_counts(rest.select_all("contacts", "contact_urn,ods_code,email,hubspot_contact_id,source", order="contact_urn"))
-        if any(dupes.values()):
+        if any(v for k, v in dupes.items() if k != "one_contact_two_addresses"):   # one person with two addresses is normal; it is only counted
             print("DUPLICATE CONTACTS:", dupes)
             send_alert("Atlas contact duplicates found after the HubSpot sync", f"{dupes}")
     except Exception as e:  # noqa: BLE001
