@@ -31,6 +31,34 @@ async function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const v = await fn(); memo.set(key, { at: Date.now(), v }); return v;
 }
 class Fail extends Error { constructor(msg: string, public status = 400) { super(msg); } }
+// name-match:start (kept identical in hubspot-push and hubspot-extras; tests/test_name_match_shared.py checks both against tests/fixtures/name_match_cases.json)
+const nameKey = (s: unknown): string => String(s ?? "").normalize("NFKD").toLowerCase().replace(/[^a-z]/g, "");
+function sameOrPartialName(f1: string, l1: string, f2: string, l2: string): "exact" | "partial" | "no" {
+  if (!(f1 && l1 && f2 && l2)) return "no";
+  if (f1 === f2 && l1 === l2) return "exact";
+  const short = f1.length <= f2.length ? f1 : f2, shortL = l1.length <= l2.length ? l1 : l2;
+  if ((l1 === l2 && short.length >= 2 && f1.startsWith(short) && f2.startsWith(short)) || (f1 === f2 && shortL.length >= 3 && (l1.includes(l2) || l2.includes(l1)))) return "partial";
+  return "no";
+}
+// The contacts already on the company that are, or may be, the person (by name), whatever address they hold. Never create a second contact for them: the practice flow warns and leaves it to a person.
+async function peopleOnCompany(hsCall: (p: string, i?: any) => Promise<any>, companyId: string, name: string): Promise<{ id: string; email: string; how: string }[]> {
+  const [first, ...rest] = String(name ?? "").trim().split(/\s+/), f = nameKey(first), l = nameKey(rest.join(" "));
+  if (!(f && l)) return [];
+  const ids: string[] = []; let after: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const d = await hsCall(`/crm/v4/objects/companies/${companyId}/associations/contacts?limit=500${after ? `&after=${after}` : ""}`);
+    for (const x of d?.results ?? []) ids.push(String(x.toObjectId));
+    after = d?.paging?.next?.after; if (!after) break;
+  }
+  const out: { id: string; email: string; how: string }[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await hsCall(`/crm/v3/objects/contacts/batch/read`, { method: "POST", body: JSON.stringify({ properties: ["firstname", "lastname", "email"], inputs: ids.slice(i, i + 100).map((id) => ({ id })) }) });
+    for (const x of r?.results ?? []) { const how = sameOrPartialName(f, l, nameKey(x.properties?.firstname), nameKey(x.properties?.lastname)); if (how !== "no") out.push({ id: String(x.id), email: String(x.properties?.email ?? ""), how }); }
+  }
+  return out;
+}
+// name-match:end
+
 async function hs(path: string, init: RequestInit = {}) {
   const r = await fetch(HS + path, {
     ...init,
@@ -136,6 +164,10 @@ Deno.serve(async (req) => {
         try {
           const found = (await hs(`/crm/v3/objects/contacts/search`, { method: "POST", body: JSON.stringify({ properties: ["email"], limit: 1, filterGroups: [{ filters: [{ propertyName: "email", operator: "EQ", value: email }] }] }) }))?.results ?? [];
           const [first, ...rest] = String(c.name ?? "").trim().split(/\s+/);
+          if (!found[0]) {   // no contact has this address: but the person may already be on the network under another one. Never make a second contact for them.
+            const same = await peopleOnCompany(hs, companyId, String(c.name ?? ""));
+            if (same.length) { warnings.push(`Not created: ${c.name ?? email} (${email}) may already be in HubSpot on this network as ${same.map((x) => `${x.email || "a contact with no email"} (${x.how === "exact" ? "same name" : "similar name"})`).join(", ")}. Check and add the address to that contact if it is the same person.`); continue; }
+          }
           let cid: string = found[0]?.id, made = false;
           if (!cid) { cid = String((await hs(`/crm/v3/objects/contacts`, { method: "POST", body: JSON.stringify({ properties: { email, firstname: first || undefined, lastname: rest.join(" ") || undefined, phone: c.phone || undefined, jobtitle: c.jobtitle || undefined } }) })).id); made = true; }
           if (made) {   // a contact Atlas creates is opted in to Marketing Information at once (team decision); a failure never undoes the creation
