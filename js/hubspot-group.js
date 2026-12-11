@@ -51,6 +51,8 @@ function hsGroupRender() {
   $("hs-cancel").onclick = hsClose;
   if ($("gp-go")) $("gp-go").onclick = hsGroupRun;
 }
+const HS_PROSPECTING_PIPELINE = "1654501563";   // Prospecting Pipeline: a lead made here starts at its New stage
+const HS_GROUP_CAMPAIGN = "General Group-Network-ICB-PCN-Fed-Expansion-Campaign";   // the campaign a lead made for a bulk group deal carries
 async function hsGroupRun() {
   const go = $("gp-go"), owner = $("gp-owner")?.value || "", close = $("gp-close").value, pipe = (hs.pre.pipelines.find(x => x.id === "default") || hs.pre.pipelines[0]);
   go.disabled = true; go.textContent = "Creating…";
@@ -64,19 +66,30 @@ async function hsGroupRun() {
       const pick = document.querySelector(`.gp-primary[data-i="${i}"]`)?.value || "", asContact = c => ({ name: c.full_name || "", email: c.email, phone: c.phone || "", jobtitle: c.job_title || "" });
       if (!pick) throw new Error("Pick a primary contact");
       const atl = pick.startsWith("at:") ? r.atlas.find(c => "at:" + c.contact_urn === pick) : null; let primary = pick.startsWith("hs:") ? pick.slice(3) : "";
+      // The practice's leads are checked first, so a row that cannot go ahead leaves nothing half-made: several open leads means a person chooses (practice page); none means one is made below.
+      const earlier = companyId ? ((await hsCall({ action: "deal_leads", companyId: String(companyId), primaryContactId: pick.startsWith("hs:") ? pick.slice(3) : undefined })).leads || []) : [];
+      if (earlier.length > 1) throw new Error("Several open leads: create this deal from the practice page");
       if (!companyId) { const cc = await hsCall({ action: "create_company", ods: p.ods_code, company: hsCompanyProps(p), contacts: atl ? [asContact(atl)] : [], networks: [] }); companyId = cc.companyId; if (atl) primary = String((cc.contacts || [])[0]?.id || ""); }
       else if (atl) primary = String(((await hsCall({ action: "add_contacts", ods: p.ods_code, companyId: String(companyId), contacts: [asContact(atl)] })).contacts || [])[0]?.id || "");
       if (!primary) throw new Error("The primary contact could not be added to HubSpot");
       const want = hsDesired(p, { referral: r.extra, member: hs.p ? refSaved.get(hs.p.ods_code).row : null }), amount = Math.round(p.total_patients * want.rate * 12 * 100) / 100;
-      const leads = ((await hsCall({ action: "deal_leads", companyId: String(companyId), primaryContactId: primary })).leads || []);   // every new deal is linked to one open lead that has no deal yet; with none or several to choose from the practice page is used
-      let d = await hsCall({ action: "create_deal", ods: p.ods_code, companyId: String(companyId), primaryContactId: primary, leadId: leads.length === 1 ? leads[0].id : "", contactIds: [], deal: { dealname: p.practice_name, pipeline: pipe.id, dealstage: (pipe.stages.find(s => s.id === "appointmentscheduled") || pipe.stages[0]).id,
+      const lead1 = earlier.length === 1 ? earlier[0].id : "";   // exactly one open lead without a deal: the deal is linked to it
+      const mkDeal = leadId => hsCall({ action: "create_deal", ods: p.ods_code, companyId: String(companyId), primaryContactId: primary, leadId, contactIds: [], deal: { dealname: p.practice_name, pipeline: pipe.id, dealstage: (pipe.stages.find(s => s.id === "appointmentscheduled") || pipe.stages[0]).id,
         dealtype: "newbusiness", product___service: "eMR+", hubspot_owner_id: owner, closedate: close ? close + "T00:00:00Z" : "", amount } });
+      let d, madeLead = false;
+      try { d = await mkDeal(lead1); }   // an open deal is reported before the lead is looked at, so no lead is made for a practice whose open deal is simply updated
+      catch (e) {
+        if (lead1 || !/^Pick an open lead/.test(e.message)) throw e;
+        const cl = await hsCall({ action: "create_lead", ods: p.ods_code, companyId: String(companyId), contactId: primary, name: p.practice_name + " | Atlas group deal", ownerId: owner, leadType: "NEW_BUSINESS", campaign: HS_GROUP_CAMPAIGN, pipeline: HS_PROSPECTING_PIPELINE });
+        if (!cl.leadId) throw new Error("The contact already has an open lead: create this deal from the practice page");
+        d = await mkDeal(cl.leadId); madeLead = true;
+      }
       let updated = false; if (d.ok === false && d.existing && d.existing.length) { d = { dealId: d.existing[0].id }; updated = true; }   // an open deal is updated with the group price, not duplicated
       const w = want.line;
       await hsCall({ action: "write", ods: p.ods_code, companyId: String(companyId), dealId: d.dealId, company: { patient_list_size: p.total_patients },
         deal: { size_discount: hsPct(want.size), speed_discount: hsPct(want.speed), term_length_discount: hsPct(want.term), term_length_years: String(want.termYears), referral_discount: hsPct(want.referral), size_tier: want.tier, commercial_model: want.model, value_per_patient: want.vpp, contracted_patient_list_size: w.quantity },
         lineItem: { productId: w.productId, quantity: w.quantity, listUnit: w.listUnit, netUnit: w.netUnit, termMonths: w.termMonths, frequency: w.frequency, terms: w.terms, payments: w.payments } });
-      done++; row(i, `<span class="text-emerald-700">${updated ? "✓ Updated existing deal" : "✓ Created"}</span> ${hsLink("0-3", d.dealId, "Open deal")}`);
+      done++; row(i, `<span class="text-emerald-700">${updated ? "✓ Updated existing deal" : "✓ Created"}${madeLead ? " · lead created" : ""}</span> ${hsLink("0-3", d.dealId, "Open deal")}`);
     } catch (e) { failed++; row(i, `<span class="text-rose-700" title="${esc(e.message)}">✗ ${esc(e.message.slice(0, 90))}</span>`); }
   }
   refSaved.delete(hs.p.ods_code); refGroups = null; repaintPriceCards();

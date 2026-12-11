@@ -21,7 +21,7 @@ const reply = (body: unknown, status = 200) =>
 const LEAD_TO_PRIMARY_CONTACT = 578;   // HubSpot-defined association type: lead -> primary contact
 const LEAD_TYPES = new Set(["NEW_BUSINESS", "UPSELL", "RE_ATTEMPTING"]);
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const LEAD_CAMPAIGNS = new Set(["PCN Prospecting", "ICB April 26", "Field Based Lead", "ICB Prospecting", "Atlas"]);
+const LEAD_CAMPAIGNS = new Set(["PCN Prospecting", "ICB April 26", "Field Based Lead", "ICB Prospecting", "Atlas", "General Group-Network-ICB-PCN-Fed-Expansion-Campaign"]);
 const NOTE_TO: Record<string, number> = { companies: 190, deals: 214 };   // HubSpot-defined association types: note -> company / deal
 
 const memo = new Map<string, { at: number; v: unknown }>();
