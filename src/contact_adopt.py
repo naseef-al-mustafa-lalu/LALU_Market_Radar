@@ -59,7 +59,7 @@ def partial(f1, l1, f2, l2):
     if not (f1 and l1 and f2 and l2):
         return False
     short = min(f1, f2, key=len)
-    return (l1 == l2 and len(short) >= 3 and (f1.startswith(short) and f2.startswith(short))) or (f1 == f2 and len(min(l1, l2, key=len)) >= 3 and (l1 in l2 or l2 in l1))
+    return (l1 == l2 and len(short) >= 2 and (f1.startswith(short) and f2.startswith(short))) or (f1 == f2 and len(min(l1, l2, key=len)) >= 3 and (l1 in l2 or l2 in l1))
 
 
 def match(hub, c, company_id):
@@ -99,31 +99,51 @@ def unsubscribe_all(hub, email):
     hub.call("POST", f"/communication-preferences/v4/statuses/{quote(email, safe='')}/unsubscribe-all", params={"channel": "EMAIL"})
 
 
+def decide(hub, existing, new_email, first="", last=""):
+    """What adopting would do, reading only (never writing): {unsubscribe, already_held, swap, error}. adopt() follows exactly this, so a dry run and the real thing cannot differ."""
+    new = new_email.strip().lower()
+    main, extra = _emails(existing)
+    try:
+        unsub = str(existing.get("hs_email_optout")).lower() == "true" or any(unsubscribed(hub, a) for a in [main] + extra if a)
+    except RuntimeError as e:
+        return {"error": "subscription status unreadable: " + str(e)[:120], "unsubscribe": False, "already_held": False, "swap": False, "no_main": False}
+    held = new == main or new in extra
+    swap = bool(not held and main and email_quality(main, first, last)[0] == "shared" and email_quality(new, first, last)[0] in PERSONAL)
+    return {"unsubscribe": unsub, "already_held": held, "swap": swap, "no_main": not main and not held, "error": None}
+
+
 def adopt(hub, existing, new_email, first="", last=""):
     """Take `new_email` into the existing contact (see the module note). Returns what was done; nothing here raises for a HubSpot refusal, the contact simply stays linked as it was."""
     new = new_email.strip().lower()
     main, extra = _emails(existing)
+    plan = decide(hub, existing, new, first, last)
     done = {"unsubscribed_new": False, "second_email": False, "main_swapped": False}
+    if plan["error"]:
+        return {**done, "stopped": plan["error"]}
     try:
-        if str(existing.get("hs_email_optout")).lower() == "true" or any(unsubscribed(hub, a) for a in [main] + extra if a):   # 1. unsubscribe first
+        if plan["unsubscribe"]:   # 1. unsubscribe first, whether or not the address turns out to be held already
             unsubscribe_all(hub, new)
             done["unsubscribed_new"] = True
     except RuntimeError as e:
-        return {**done, "stopped": "subscription status unreadable: " + str(e)[:120]}
-    if new == main or new in extra:
+        return {**done, "stopped": "unsubscribe refused: " + str(e)[:120]}
+    if plan["already_held"]:
         return {**done, "already_held": True}
-    try:   # 2. the second email
-        extra_new = extra + [new]
-        hub.call("PATCH", f"/crm/v3/objects/contacts/{existing['id']}", json={"properties": {"hs_additional_emails": ";".join(extra_new)}})
-        done["second_email"] = True
+    try:   # 2. the second email (a person HubSpot holds with no main address, a nurse say, gets it as their main address)
+        if plan["no_main"]:
+            hub.call("PATCH", f"/crm/v3/objects/contacts/{existing['id']}", json={"properties": {"email": new}})
+            done["main_set"] = True
+            done["second_email"] = True
+        else:
+            hub.call("PATCH", f"/crm/v3/objects/contacts/{existing['id']}", json={"properties": {"hs_additional_emails": ";".join(extra + [new])}})
+            done["second_email"] = True
     except RuntimeError as e:
         return {**done, "stopped": "second email refused (it may belong to another contact): " + str(e)[:120]}
-    if main and email_quality(main, first, last)[0] == "shared" and email_quality(new, first, last)[0] in PERSONAL:   # 3. the shared inbox becomes the second email
+    if plan["swap"]:   # 3. the shared inbox becomes the second email
         try:
             hub.call("PATCH", f"/crm/v3/objects/contacts/{existing['id']}", json={"properties": {"email": new, "hs_additional_emails": ";".join([main] + extra)}})
             done["main_swapped"] = True
         except RuntimeError as e:
             done["swap_error"] = str(e)[:120]
-    lines = [f"Second email added: {new}"] + ([f"Main email changed: {main} → {new} (the shared inbox is kept as a second email)"] if done["main_swapped"] else []) + (["The new address was unsubscribed from all email because the person had already unsubscribed"] if done["unsubscribed_new"] else [])
+    lines = [(f"Main email set (the contact had none): {new}" if done.get("main_set") else f"Second email added: {new}")] + ([f"Main email changed: {main} → {new} (the shared inbox is kept as a second email)"] if done["main_swapped"] else []) + (["The new address was unsubscribed from all email because the person had already unsubscribed"] if done["unsubscribed_new"] else [])
     add_notes(hub, "contacts", [(existing["id"], note_text("second email address added by Atlas (the person was already on this practice)", lines))])
     return done

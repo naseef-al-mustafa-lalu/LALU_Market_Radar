@@ -2790,3 +2790,66 @@ def test_a_second_email_on_a_hubspot_contact_links_the_atlas_row_that_holds_it()
             dict(contact_urn=2, ods_code="A1", email="jo.morgan@nhs.net", hubspot_status="Not imported", hubspot_contact_id=None)]
     got = {r["contact_urn"]: r for r in hsy.contact_link_updates(ours, {"A1": [{"id": "10"}]}, {"A1": m}, {"A1": {"1", "2"}})}
     assert got[1]["hubspot_contact_id"] == "1" and got[2]["hubspot_contact_id"] == "1" and got[1]["hubspot_status"] == "Imported"      # both rows now link to the one contact
+
+
+class StatefulHub(AdoptHub):
+    """Applies PATCHes to its contacts, so a second run sees what the first one wrote."""
+
+    def call(self, method, path, **kw):
+        if method == "PATCH":
+            cid = path.rsplit("/", 1)[1]
+            c = next(x for x in self.contacts if x["id"] == cid)
+            c.update(kw["json"]["properties"])
+            self.calls.append((method, path, kw.get("json"), None))
+            return {}
+        return super().call(method, path, **kw)
+
+
+def test_adopting_twice_changes_nothing_the_second_time_and_keeps_every_address():
+    from src import contact_adopt as ca
+    ex = {"id": "7", "firstname": "Jo", "lastname": "Morgan", "email": "general.wargrave@nhs.net", "hs_additional_emails": "old.one@x.nhs.net;old.two@x.nhs.net"}
+    hub = StatefulHub([ex])
+    first = ca.adopt(hub, ex, "jo.morgan@nhs.net", "Jo", "Morgan")
+    assert first["main_swapped"] and ex["email"] == "jo.morgan@nhs.net"
+    assert ex["hs_additional_emails"] == "general.wargrave@nhs.net;old.one@x.nhs.net;old.two@x.nhs.net"      # the inbox and both earlier second emails are all kept
+    patches_before = len([c for c in hub.calls if c[0] == "PATCH"])
+    again = ca.adopt(hub, ex, "jo.morgan@nhs.net", "Jo", "Morgan")
+    assert again.get("already_held") and not again["second_email"] and len([c for c in hub.calls if c[0] == "PATCH"]) == patches_before
+
+
+def test_the_decision_reads_only_and_covers_every_unsubscribe_route():
+    from src import contact_adopt as ca
+    base = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "ann.lee@nhs.net", "hs_additional_emails": "old@x.nhs.net"}
+    for ex, hub in (({**base, "hs_email_optout": "true"}, AdoptHub([base])), (base, AdoptHub([base], unsub={"old@x.nhs.net"})), (base, AdoptHub([base], unsub={"ann.lee@nhs.net"}))):
+        d = ca.decide(hub, ex, "ann.lee2@nhs.net", "Ann", "Lee")
+        assert d["unsubscribe"] and not d["error"]                                                # the main address, a second address, or the contact's own opt-out: each unsubscribes the new address
+        assert not any(m in ("PATCH", "POST", "PUT", "DELETE") for m, _ in hub.paths())           # deciding never writes
+    assert not ca.decide(AdoptHub([base]), base, "ann.lee2@nhs.net", "Ann", "Lee")["unsubscribe"]
+    assert ca.decide(AdoptHub([base], unreadable=True), base, "ann.lee2@nhs.net", "Ann", "Lee")["error"]
+
+
+def test_company_contacts_are_read_in_pages_and_short_forms_and_other_practices_are_handled():
+    from src import contact_adopt as ca
+    pages = [{"results": [{"toObjectId": i} for i in range(1, 4)], "paging": {"next": {"after": "3"}}}, {"results": [{"toObjectId": 4}]}]
+
+    class Paged:
+        def __init__(self):
+            self.n = 0
+
+        def call(self, method, path, **kw):
+            if method == "GET":
+                return pages[self.n if self.n < 2 else 1] if not kw["params"].get("after") else pages[1]
+            return {"results": [{"id": str(i["id"]), "properties": {"firstname": "A", "lastname": str(i["id"])}} for i in kw["json"]["inputs"]]}
+    assert len(ca.company_contacts(Paged(), "55")) == 4                                          # every page of associations is read, past the first
+    assert ca.partial("jo", "morgan", "joanne", "morgan") and ca.partial("sam", "lee", "samantha", "lee")      # two-letter short forms count too
+    assert not ca.partial("ann", "lee", "bob", "lee")
+    other = AdoptHub([{"id": "9", "firstname": "Someone", "lastname": "Else", "email": "x@x.nhs.net"}])
+    assert ca.match(other, {"first_name": "Ann", "last_name": "Lee"}, "55")[0] == "none"          # the same name at another practice is a new person: its company holds nobody of that name
+
+
+def test_a_person_held_with_no_address_gets_the_new_one_as_their_main_address():
+    from src import contact_adopt as ca
+    nurse = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "", "hs_additional_emails": ""}
+    hub = AdoptHub([nurse])
+    done = ca.adopt(hub, nurse, "ann.lee@nhs.net", "Ann", "Lee")
+    assert done["second_email"] and done["main_set"] and [j for m, p, j, _ in hub.calls if m == "PATCH"][0]["properties"] == {"email": "ann.lee@nhs.net"}
