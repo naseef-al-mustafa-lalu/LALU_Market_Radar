@@ -497,6 +497,7 @@ function pSync(P) {
   var n = (P.tot || []).length, ms = CSM_LATEST.months || [], i = ms.indexOf(window.CS && window.CS.month);
   if (i < 1 || i >= n) i = n - 1;
   PSEL = i; CSM = CSM_LATEST;
+  var bm = (P.byM || [])[i]; if (bm) { for (var k in bm) P[k] = bm[k]; }   // the month's own report types, rejection reasons, fees and turnaround spread
   if (i !== n - 1 && ms[i]) { var m = +ms[i].slice(5, 7); CSM = Object.assign({}, CSM_LATEST, { monthName: PMN[m - 1], monthLabel: pLabel(ms[i]), prevName: PMN[(m + 10) % 12], prevShort: MON[i - 1] }); }
   return i;
 }
