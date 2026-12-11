@@ -169,7 +169,7 @@ def made_up_portals():
                     {"0-162": [{"id": "SP", "label": "eMR+ Service (Subscription)", "stages": [{"id": "st1", "label": "In Contract"}]},
                                {"id": "FP", "label": "eMR+ Service (Freemium & PAYG)", "stages": [{"id": "st2", "label": "Freemium utilising"}]}],
                      "deals": [{"id": "CV", "label": "Conversion (CS) Pipeline", "stages": [{"id": s, "label": label} for s, label in
-                                                                                       (("31", "Confirmed Conversion"), ("32", "Contract Sent"), ("33", "Closed Won"), ("34", "Closed Lost"))]}]},
+                                                                                       (("31", "Awaiting Conversion Decision"), ("32", "Contract Sent"), ("33", "Closed Won"), ("34", "Closed Lost"))]}]},
                     "222", owners=[{"id": "o1", "firstName": "Casey", "lastName": "Example", "teams": [{"id": "9", "name": "Customer Success", "primary": True}]},
                             {"id": "o2", "firstName": "Robin", "lastName": "Example", "teams": [{"id": "8", "name": "UM", "primary": True}]}])
     sales.p["tasks"] = [opt("hs_task_status", {"NOT_STARTED": "Not Started", "COMPLETED": "Completed"}), opt("hs_task_type", {"CALL": "Call"}), opt("hs_task_priority", {"HIGH": "High"})]
