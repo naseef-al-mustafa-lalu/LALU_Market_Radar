@@ -21,7 +21,7 @@ def get(hub, cid):
 
 
 def make_contact(hub, company, email, first, last):
-    cid = str(hub.call("POST", "/crm/v3/objects/contacts", json={"properties": {"email": email, "firstname": first, "lastname": last, "um_source_detail_1": "Atlas Test"}})["id"])
+    cid = str(hub.call("POST", "/crm/v3/objects/contacts", json={"properties": {"email": email, "firstname": first, "lastname": last}})["id"])
     hub.call("PUT", f"/crm/v4/objects/contacts/{cid}/associations/default/companies/{company}")
     return cid
 
