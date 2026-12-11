@@ -135,18 +135,21 @@ def apollo_existing_props(cur, today=None):
     return out
 
 
-def adopt_unaddressed(hub, c, company_id):
-    """HubSpot may already hold this person on the practice's company with no email address (that is how Apollo came to look them up): return that contact's id, else None."""
+def same_person_on_company(hub, c, company_id):
+    """HubSpot may already hold this person on the practice's company under another address (or with none): the contact with the same first and last name, as (id, email, opted out), else None. HubSpot matches
+    contacts by email alone, so without this a person whose address differs from the one HubSpot holds (a typo, a new work address, a shared inbox) is created a second time."""
     if not company_id:
         return None
     ids = [str(x["toObjectId"]) for x in hub.call("GET", f"/crm/v4/objects/companies/{company_id}/associations/contacts", params={"limit": 100}).get("results", [])]
     if not ids:
         return None
     first, last = str(c.get("first_name") or "").strip().lower(), str(c.get("last_name") or "").strip().lower()
-    for r in hub.call("POST", "/crm/v3/objects/contacts/batch/read", json={"properties": ["firstname", "lastname", "email"], "inputs": [{"id": i} for i in ids[:100]]}).get("results", []):
+    if not (first and last):
+        return None
+    for r in hub.call("POST", "/crm/v3/objects/contacts/batch/read", json={"properties": ["firstname", "lastname", "email", "hs_email_optout"], "inputs": [{"id": i} for i in ids[:100]]}).get("results", []):
         p = r.get("properties") or {}
-        if first and last and not (p.get("email") or "").strip() and str(p.get("firstname") or "").strip().lower() == first and str(p.get("lastname") or "").strip().lower() == last:
-            return str(r["id"])
+        if str(p.get("firstname") or "").strip().lower() == first and str(p.get("lastname") or "").strip().lower() == last:
+            return str(r["id"]), (p.get("email") or "").strip().lower(), str(p.get("hs_email_optout") or "").lower() == "true"
     return None
 
 
@@ -186,13 +189,17 @@ def hubspot_contact(hub, c, company_id, status, targets=None):
     found = hub.call("POST", "/crm/v3/objects/contacts/search", json={"limit": 1, "properties": ["email"], "filterGroups": [{"filters": [{"propertyName": "email", "operator": "EQ", "value": email}]}]}).get("results", [])
     props = {"neverbounce_status": status}
     target_id = str((t or {}).get("hubspot_contact_id") or "") or None
-    adopt = None if found or target_id or not apollo else adopt_unaddressed(hub, c, company_id)
+    same = None if found or target_id else same_person_on_company(hub, c, company_id)
+    adopt = same[0] if same and apollo and not same[1] else None   # an Apollo address for a person HubSpot holds with no address at all
     if found:
         cid, created = str(found[0]["id"]), False
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": props})
     elif target_id or adopt:   # the person is already in HubSpot without an address: it gets the address (and keeps its own first touch); no second record is made
         cid, created = target_id or adopt, False
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": {**props, "email": email}})
+    elif same:   # the person is already on the practice under another address: linked to that record, never created again (and never re-subscribed if they had opted out); the new address is not written
+        cid, created = same[0], False
+        print(f"Atlas contact {email}: HubSpot already holds this person on the practice (contact {cid}, {same[1] or 'no address'}{', opted out' if same[2] else ''}); no second record made", file=sys.stderr)
     else:
         props.update(email=email, firstname=c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or None, lastname=c.get("last_name") or " ".join((c.get("full_name") or "").split(" ")[1:]) or None,
                      jobtitle=c.get("job_title"), phone=c.get("phone"), job_role_standardised=standard_role(c.get("job_title")), **creation_props("apollo" if apollo else "oscar", hub=hub))
