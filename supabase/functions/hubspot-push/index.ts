@@ -29,6 +29,7 @@ const VALUE_PER_PATIENT = new Set(["£0.05", "£0.06", "£0.07", "£0.08", "£0.
 const LINE_PRODUCTS = new Set(["440423339237", "440425147578", "440434162881", "440498134244"]);   // All Report annual / monthly, SAR Only annual / monthly
 const LINE_READ = ["name", "hs_product_id", "quantity", "price", "discount", "hs_discount_percentage", "amount", "hs_recurring_billing_period", "recurringbillingfrequency",
   "hs_recurring_billing_terms", "hs_recurring_billing_number_of_payments"];
+const ASSOC_DEAL_TO_LEAD = 583;   // deal to lead, "Primary", HubSpot defined (lead to deal is 582)
 const DEAL_CREATE = new Set(["dealname", "pipeline", "dealstage", "dealtype", "product___service", "hubspot_owner_id", "closedate", "amount"]);
 const DEAL_TYPES = new Set(["newbusiness", "New Business GP eMR", "Existing Business - Freemium", "Existing Business - PAYG", "Existing Business - SAR Only", "Existing Business - GP eMR", "Renewal"]);
 const WON_STAGES = new Set(["closedwon", "3135979736", "5300015315"]);   // Contract Signed (Sales), Closed Won (Conversion), Renewal Secured
@@ -133,6 +134,26 @@ async function leadsOf(companyId: string) {
   const stage = new Map<string, string>();
   for (const pl of pipes?.results ?? []) for (const st of pl.stages ?? []) stage.set(String(st.id), `${st.label} (${pl.label})`);
   return (d?.results ?? []).map((x: any) => ({ id: x.id, name: x.properties?.hs_lead_name ?? "Lead", stage: stage.get(String(x.properties?.hs_pipeline_stage)) ?? "", open: String(x.properties?.hs_lead_is_open_v2) !== "false" }));
+}
+
+// The leads a new deal can be linked to: open, linked to the company or to the primary contact, and with no deal yet (a lead converts to one deal). The deal's lead source, converting touch, campaign and SDR are copied from this lead by HubSpot's "Deal attribution from primary lead" workflow.
+async function dealLeads(companyId: string, contactId?: string) {
+  const ids = new Set<string>();
+  const from = [`/crm/v4/objects/companies/${companyId}/associations/leads?limit=100`, ...(contactId ? [`/crm/v4/objects/contacts/${contactId}/associations/leads?limit=100`] : [])];
+  for (const path of from) { const a = await hs(path).catch(() => null); for (const x of a?.results ?? []) ids.add(String(x.toObjectId)); }
+  if (!ids.size) return [];
+  const list = [...ids].slice(0, 100);
+  const [d, hasDeal, pipes] = await Promise.all([
+    hs(`/crm/v3/objects/leads/batch/read`, { method: "POST", body: JSON.stringify({ properties: ["hs_lead_name", "hs_pipeline", "hs_pipeline_stage", "hs_lead_is_open_v2", "hs_createdate"], inputs: list.map((id) => ({ id })) }) }),
+    hs(`/crm/v4/associations/leads/deals/batch/read`, { method: "POST", body: JSON.stringify({ inputs: list.map((id) => ({ id })) }) }),
+    cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)).catch(() => null),
+  ]);
+  const withDeal = new Set<string>((hasDeal?.results ?? []).filter((r: any) => (r.to ?? []).length).map((r: any) => String(r.from?.id)));
+  const stage = new Map<string, string>(), pipe = new Map<string, string>();
+  for (const pl of pipes?.results ?? []) { pipe.set(String(pl.id), pl.label); for (const st of pl.stages ?? []) stage.set(String(st.id), st.label); }
+  return (d?.results ?? []).filter((x: any) => String(x.properties?.hs_lead_is_open_v2) !== "false" && !withDeal.has(String(x.id)))
+    .map((x: any) => ({ id: String(x.id), name: x.properties?.hs_lead_name ?? "Lead", pipeline: pipe.get(String(x.properties?.hs_pipeline)) ?? "", stage: stage.get(String(x.properties?.hs_pipeline_stage)) ?? "", created: x.properties?.hs_createdate ?? "" }))
+    .sort((a: any, b: any) => String(b.created).localeCompare(String(a.created)));
 }
 
 // Find-or-create each contact by email and associate it with the company; mirrors the result onto the tool's own contacts table.
@@ -702,21 +723,33 @@ Deno.serve(async (req) => {
       props.deal_currency_code = "GBP";
       if (!b.primaryContactId) throw new Fail("Pick a primary contact: every new deal needs one");
       const primaryId = idOf(b.primaryContactId);
-      const contactIds = [primaryId, ...(Array.isArray(b.contactIds) ? b.contactIds : []).map(idOf).filter((x: string) => x !== primaryId)].slice(0, 5);
       // A company with an open deal gets that deal updated, not a second one: say so and let the caller choose (allowAnother) only on purpose.
       if (b.allowAnother !== true) {
         const closedStage = new Set<string>(); for (const pl of pipes) for (const st of pl.stages ?? []) if (String(st.metadata?.isClosed) === "true") closedStage.add(String(st.id));
         const open = (await dealsOf(companyId)).filter((x: any) => x.dealstage && !closedStage.has(String(x.dealstage)) && !WON_STAGES.has(String(x.dealstage)));
         if (open.length) return reply({ ok: false, existing: open.map((x: any) => ({ id: String(x.id), dealname: x.dealname ?? "Deal", dealstage: x.dealstage, amount: x.amount ?? null })) });
       }
+      if (!b.leadId) throw new Fail("Pick an open lead for this practice: every new deal is linked to one (create the lead first if there is none)");
+      const leadId = idOf(b.leadId);
+      const lead = (await dealLeads(companyId, primaryId)).find((l: any) => l.id === leadId);
+      if (!lead) throw new Fail("Pick an open lead for this practice: that lead is closed, already has a deal, or is not linked to this company or its primary contact");
+      const contactIds = [primaryId, ...(Array.isArray(b.contactIds) ? b.contactIds : []).map(idOf).filter((x: string) => x !== primaryId)].slice(0, 5);
       const primaryLabel = await dealPrimaryLabel();
       const co = await hs(`/crm/v3/objects/companies/${companyId}?properties=name`);   // proves the company exists
       const onCompany = await hs(`/crm/v4/objects/contacts/${primaryId}/associations/companies?limit=100`);
       if (!(onCompany?.results ?? []).some((x: any) => String(x.toObjectId) === companyId)) throw new Fail("The primary contact must be one of the company's contacts");
       const d = await hs(`/crm/v3/objects/deals`, { method: "POST", body: JSON.stringify({ properties: props, associations: [
         { to: { id: companyId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_COMPANY }] },
+        { to: { id: leadId }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_LEAD }] },   // in the same call: the attribution workflow reads the linked lead 2 minutes after the deal is created and does not run again
         ...contactIds.map((id: string) => ({ to: { id }, types: [{ associationCategory: "HUBSPOT_DEFINED", associationTypeId: ASSOC_DEAL_TO_CONTACT }, ...(id === primaryId ? [{ associationCategory: primaryLabel.category, associationTypeId: primaryLabel.typeId }] : [])] }))] }) });
       const warnings: string[] = [], linked: string[] = [];
+      let qualified = "";   // the HubSpot UI moves the lead to Qualified when it creates a deal; linking through the API does not, so Atlas does it (that starts the "Converted to SQL" workflow, as in the UI)
+      try {
+        const lp = await hs(`/crm/v3/objects/leads/${leadId}?properties=hs_pipeline`), pls = (await cached("pipelines:leads", () => hs(`/crm/v3/pipelines/leads`)))?.results ?? [];
+        const st = (pls.find((x: any) => String(x.id) === String(lp?.properties?.hs_pipeline))?.stages ?? []).find((x: any) => String(x.label).trim().toLowerCase() === "qualified");
+        if (!st) warnings.push(`The lead's pipeline has no Qualified stage: the lead was linked but not moved. Move ${lead.name} to Qualified in HubSpot.`);
+        else { await hs(`/crm/v3/objects/leads/${leadId}`, { method: "PATCH", body: JSON.stringify({ properties: { hs_pipeline_stage: st.id } }) }); qualified = st.label; }
+      } catch (e) { warnings.push(`The deal is linked to ${lead.name} but the lead could not be moved to Qualified: ${(e as Error).message}`); }
       const objs = net ? (Array.isArray(b.networkObjects) ? b.networkObjects : []).filter((o: any) => NETWORK_TYPES.has(String(o.type))).slice(0, 60).map((o: any) => ({ type: String(o.type), id: idOf(o.id), name: String(o.name ?? "").slice(0, 80) })) : [];
       for (let i = 0; i < objs.length; i += 10) {   // the deal is linked to the network's own PCN and ICB records, so HubSpot shows it on each of them
         await Promise.all(objs.slice(i, i + 10).map(async (o: any) => {
@@ -726,9 +759,9 @@ Deno.serve(async (req) => {
       }
       const label = net ? ({ pcn: "PCN", icb: "ICB", group: "provider group", federation: "federation" } as Record<string, string>)[String(net.kind)] : "";
       await noteOn("deals", String(d.id), noteBody(who, net ? `deal created from the ${label} ${String(net.name).slice(0, 120)}'s Atlas network profile on ${co.properties?.name ?? companyId}` : `deal created from the practice profile on ${co.properties?.name ?? companyId}`,
-        [...changes({}, props), ...(net ? [`Network: blank → ${label} ${String(net.name).slice(0, 120)}`, `ICB and PCN records: blank → ${linked.length} linked${linked.length ? " (" + linked.sort().join(", ") + ")" : ""}`] : [])]), warnings);
+        [...changes({}, props), `Lead: none → ${lead.name}${qualified ? ` (moved to ${qualified})` : ""}`, ...(net ? [`Network: blank → ${label} ${String(net.name).slice(0, 120)}`, `ICB and PCN records: blank → ${linked.length} linked${linked.length ? " (" + linked.sort().join(", ") + ")" : ""}`] : [])]), warnings);
       await log({ actor: who, kind: "create_deal", ods_code: net ? null : ods, target: String(props.dealname), hubspot_type: "deal", hubspot_id: String(d.id),
-        summary: `Created deal ${props.dealname} on ${co.properties?.name ?? companyId} with ${contactIds.length} contact(s), primary ${primaryId}${net ? ` for the ${label} ${net.name}, linked to ${linked.length} ICB / PCN record(s)` : ""}`, detail: { companyId, properties: props, contactIds, primaryContactId: primaryId, network: net ? { kind: net.kind, name: net.name, linked } : null, warnings } });
+        summary: `Created deal ${props.dealname} on ${co.properties?.name ?? companyId} with ${contactIds.length} contact(s), primary ${primaryId}${net ? ` for the ${label} ${net.name}, linked to ${linked.length} ICB / PCN record(s)` : ""}`, detail: { companyId, properties: props, contactIds, primaryContactId: primaryId, leadId, leadName: lead.name, leadMovedTo: qualified || null, network: net ? { kind: net.kind, name: net.name, linked } : null, warnings } });
       // The practices a network deal covers are associated with it in HubSpot (that is where Atlas reads coverage from) and kept on the record.
       const coverOds: string[] = net && Array.isArray(net.covers) ? net.covers.map((c: unknown) => String(c).toUpperCase()).filter((c: string) => /^[A-Z0-9]{3,12}$/.test(c)).slice(0, 300) : [];
       if (coverOds.length) {
@@ -738,6 +771,9 @@ Deno.serve(async (req) => {
       if (net && /^[0-9a-f-]{36}$/i.test(String(net.orgId ?? ""))) await admin.from("hubspot_network_deals").upsert({ deal_id: String(d.id), org_id: String(net.orgId), company_id: companyId, deal_name: String(props.dealname), created_by: who, covers: coverOds }).then(() => null, () => null);
       const grouped = net ? [] : await linkIntoGroup(admin, ods, String(d.id), warnings).catch(() => []);
       return reply({ ok: true, dealId: String(d.id), grouped, linked: linked.length, warnings });
+    }
+    if (b.action === "deal_leads") {        // the open leads without a deal that a new deal on this company (and primary contact) can be linked to
+      return reply({ leads: await dealLeads(idOf(b.companyId), b.primaryContactId ? idOf(b.primaryContactId) : undefined) });
     }
     if (b.action === "create_lead") {       // a Prospecting-pipeline lead at New, before any deal; warns when the contact already has an open lead
       const ods = String(b.ods ?? "").trim().toUpperCase(), companyId = idOf(b.companyId), contactId = idOf(b.contactId);
