@@ -40,7 +40,16 @@ jobs:
           fi
       - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-      - run: pip install playwright && playwright install --with-deps chromium
+      - name: "Install the browser, retried because the runner's apt mirror fails now and then (exit code 100)"
+        run: |
+          pip install playwright
+          for i in 1 2 3 4; do
+            playwright install --with-deps chromium && exit 0
+            echo "browser install failed (attempt $i), refreshing apt and retrying"
+            sudo apt-get clean && sudo apt-get update || true
+            sleep $((i * 15))
+          done
+          exit 1
       - run: python tests/dashboard_smoke.py
       - run: python tests/sync_log_smoke.py
         env: { SHOT_DIR: '${{ runner.temp }}' }
