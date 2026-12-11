@@ -51,7 +51,7 @@ def create(hub):
                 pipe, stage = sbd
             else:
                 pipe, stage = PROSPECTING, "2248591599"
-            props = {"hs_lead_name": f"{name} lead {i}", "hs_pipeline": pipe, "hs_pipeline_stage": stage, "hs_lead_type": "NEW_BUSINESS", "gp_ods_code": f"ZZT{code}"}
+            props = {"hs_lead_name": f"{name} lead {i}", "hs_pipeline": pipe, "hs_pipeline_stage": stage, "hs_lead_type": "NEW_BUSINESS"}   # gp_ods_code is calculated by HubSpot (from the company), so it cannot be set
             if kind == "prospecting":
                 props["prospecting_campaign"] = "Atlas"
             lid = hub.call("POST", "/crm/v3/objects/leads", json={"properties": props, "associations": [{"to": {"id": ct}, "types": [{"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 578}]}]})["id"]

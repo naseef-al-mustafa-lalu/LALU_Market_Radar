@@ -135,7 +135,6 @@ Deno.serve(async (req) => {
         .filter((l: any) => String(l.properties?.hs_lead_is_open_v2) !== "false").map((l: any) => ({ id: l.id, name: l.properties?.hs_lead_name ?? "Lead", pipeline: l.properties?.hs_pipeline })) : [];
       if (open.length && b.force !== true) return reply({ ok: false, existing: open });
       const props: Record<string, unknown> = { hs_lead_name: name, hs_pipeline: String(lpipe.id), hs_pipeline_stage: String(lstage.id), hs_lead_type: type };
-      if (!net) props.gp_ods_code = ods;
       if (campaign) props.prospecting_campaign = campaign;
       if (b.ownerId) props.hubspot_owner_id = idOf(b.ownerId);
       const l = await hs(`/crm/v3/objects/leads`, { method: "POST", body: JSON.stringify({ properties: props, associations: [
