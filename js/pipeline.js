@@ -91,10 +91,10 @@ function renderPipeline() {
     + cpTile("Win rate", "Period", cpOne(won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) + "%" : "–"), won.length + " won · " + lost.length + " lost")
     + cpTile("Days to close", "Period", cpOne(avgDays == null ? "–" : avgDays.toFixed(1) + " days"), med == null ? "No closed deals" : "Median " + med + " · longest " + days[days.length - 1])
     + "</section>";
-  const stageRows = [
-    { label: "Confirmed conversion", n: open.filter((d) => d.stage === "Confirmed Conversion").length, when: "Today" },
-    { label: "Contract sent", n: open.filter((d) => d.stage === "Contract Sent").length, when: "Today" },
-    { label: "Closed won", n: won.length, when: "Period" }, { label: "Closed lost", n: lost.length, when: "Period" }];
+  const OPEN_ORDER = ["Connected", "Confirmed Conversion", "Contract Sent"];   // the pipeline's open stages in order; any other open stage in the data follows them
+  const openStages = OPEN_ORDER.concat([...new Set(open.map((d) => d.stage))].filter((st) => !OPEN_ORDER.includes(st)));
+  const stageRows = openStages.map((st) => ({ label: st.charAt(0) + st.slice(1).toLowerCase(), n: open.filter((d) => d.stage === st).length, when: "Today" }))
+    .concat([{ label: "Closed won", n: won.length, when: "Period" }, { label: "Closed lost", n: lost.length, when: "Period" }]);
   const byOwner = [...new Set(won.concat(open).map((d) => d.owner))].map((o) => { const w = won.filter((d) => d.owner === o); return { label: o, n: w.length, pum: cpSum(w, "pum"), val: cpSum(w, "amount"), open: open.filter((d) => d.owner === o).length }; }).sort((a, b) => b.pum - a.pum || b.open - a.open);
   const byModel = [...new Set(won.map((d) => d.model))].map((m) => { const w = won.filter((d) => d.model === m); return { label: m, n: w.length, pum: cpSum(w, "pum"), val: cpSum(w, "amount") }; }).sort((a, b) => b.pum - a.pum);
   const cards = '<div class="cp-grid"><section class="tk-card cp-card cp-wide"><div class="cp-h"><h2>Conversions by month</h2><span class="cp-pill">Period</span><span class="tk-mute">PuM converted; the number of conversions above each bar</span></div>' + cpMonths(won) + "</section>"
