@@ -8,22 +8,23 @@ import { pathToFileURL } from "node:url";
 
 const calls = [];
 let leadStage = { 1: "s1", 3: "a", 5: "s1" };   // current stage of the leads we may move
-const PIPES = [{ id: "p1", label: "Prospecting Pipeline", stages: [{ id: "s1", label: "New" }, { id: "s2", label: "Qualified" }] }, { id: "p2", label: "Strategic Business Development", stages: [{ id: "a", label: "Awaiting Outreach" }, { id: "b", label: "Progressed to Sales" }] }];
+const PIPES = [{ id: "1654501563", label: "Prospecting Pipeline", stages: [{ id: "s1", label: "New" }, { id: "s2", label: "Qualified" }] }, { id: "p2", label: "Strategic Business Development", stages: [{ id: "a", label: "Awaiting Outreach" }, { id: "b", label: "Progressed to Sales" }] }];
 const LEADS = {
-  1: { hs_lead_name: "Open lead", hs_pipeline: "p1", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-01" },
-  2: { hs_lead_name: "Lead with a deal", hs_pipeline: "p1", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-02" },
+  1: { hs_lead_name: "Open lead", hs_pipeline: "1654501563", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-01" },
+  2: { hs_lead_name: "Lead with a deal", hs_pipeline: "1654501563", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-02" },
   3: { hs_lead_name: "SBD lead", hs_pipeline: "p2", hs_pipeline_stage: "a", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-03" },
-  4: { hs_lead_name: "Closed lead", hs_pipeline: "p1", hs_pipeline_stage: "s2", hs_lead_is_open_v2: "false", hs_createdate: "2026-12-04" },
-  5: { hs_lead_name: "Second open lead", hs_pipeline: "p1", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-05" },
+  4: { hs_lead_name: "Closed lead", hs_pipeline: "1654501563", hs_pipeline_stage: "s2", hs_lead_is_open_v2: "false", hs_createdate: "2026-12-04" },
+  5: { hs_lead_name: "Second open lead", hs_pipeline: "1654501563", hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-05" },
 };
 const CONTACTS = { 7: { firstname: "Chris", lastname: "Williams", email: "c.williams@nhs.net" } };
+const compLeads = { 9: [1, 2, 4, 5], 10: [3], 11: [] }, contLeads = { 7: [1, 3], 8: [] }, contComps = { 7: [9, 10], 8: [11] };   // a practice with no lead at all is company 11 with contact 8
 const json = (b, status = 200) => new Response(b === null ? "" : JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (url, init = {}) => {
   const p = String(url).replace("https://api.hubapi.com", ""), m = init.method || "GET", body = init.body ? JSON.parse(init.body) : null;
   calls.push({ m, p, body });
   let r;
-  if ((r = p.match(/^\/crm\/v4\/objects\/companies\/(\d+)\/associations\/leads/))) return json({ results: (r[1] === "9" ? [1, 2, 4, 5] : r[1] === "10" ? [3] : []).map((id) => ({ toObjectId: id })) });
-  if ((r = p.match(/^\/crm\/v4\/objects\/contacts\/(\d+)\/associations\/leads/))) return json({ results: (r[1] === "7" ? [1, 3] : []).map((id) => ({ toObjectId: id })) });
+  if ((r = p.match(/^\/crm\/v4\/objects\/companies\/(\d+)\/associations\/leads/))) return json({ results: (compLeads[r[1]] ?? []).map((id) => ({ toObjectId: id })) });
+  if ((r = p.match(/^\/crm\/v4\/objects\/contacts\/(\d+)\/associations\/leads/))) return json({ results: (contLeads[r[1]] ?? []).map((id) => ({ toObjectId: id })) });
   if (p === "/crm/v3/objects/leads/batch/read") return json({ results: body.inputs.map((x) => ({ id: x.id, properties: { ...LEADS[x.id], hs_pipeline_stage: leadStage[x.id] ?? LEADS[x.id].hs_pipeline_stage } })).filter((x) => LEADS[x.id]) });
   if (p === "/crm/v4/associations/leads/deals/batch/read") return json({ results: body.inputs.map((x) => ({ from: { id: x.id }, to: x.id === "2" ? [{ toObjectId: 55 }] : [] })) });
   if (p === "/crm/v3/pipelines/leads") return json({ results: PIPES });
@@ -32,10 +33,15 @@ globalThis.fetch = async (url, init = {}) => {
   if ((r = p.match(/^\/crm\/v3\/objects\/leads\/(\d+)$/)) && m === "PATCH") { leadStage[r[1]] = body.properties.hs_pipeline_stage; return json({ id: r[1] }); }
   if (p.startsWith("/crm/v4/objects/companies/") && p.includes("/associations/deals")) return json({ results: [] });
   if (p.startsWith("/crm/v4/associations/deals/contacts/labels")) return json({ results: [{ label: "Primary", category: "HUBSPOT_DEFINED", typeId: 6 }] });
-  if (p.startsWith("/crm/v4/objects/contacts/7/associations/companies")) return json({ results: [{ toObjectId: 9 }, { toObjectId: 10 }] });
+  if ((r = p.match(/^\/crm\/v4\/objects\/contacts\/(\d+)\/associations\/companies/))) return json({ results: (contComps[r[1]] ?? []).map((id) => ({ toObjectId: id })) });
   if ((r = p.match(/^\/crm\/v3\/objects\/companies\/(\d+)\?properties=/))) return json({ id: r[1], properties: { name: "Test Surgery" } });
   if (p === "/crm/v3/objects/deals" && m === "POST") return json({ id: "900" });
-  if (p === "/crm/v3/objects/leads" && m === "POST") return json({ id: "99" });
+  if (p === "/crm/v3/objects/leads" && m === "POST") {   // a lead made now exists for the later reads, linked to its contact
+    LEADS[99] = { hs_lead_name: body.properties.hs_lead_name, hs_pipeline: body.properties.hs_pipeline, hs_pipeline_stage: "s1", hs_lead_is_open_v2: "true", hs_createdate: "2026-12-11" };
+    for (const a of body.associations ?? []) (contLeads[a.to.id] = contLeads[a.to.id] ?? []).push(99);
+    return json({ id: "99" });
+  }
+  if ((r = p.match(/^\/crm\/v4\/objects\/leads\/(\d+)\/associations\/default\/companies\/(\d+)$/)) && m === "PUT") { (compLeads[r[2]] = compLeads[r[2]] ?? []).push(Number(r[1])); return json({}); }
   if (p === "/crm/v3/objects/notes" && m === "POST") return json({ id: "n1" });
   if (p === "/crm/v3/objects/contacts/search") return json({ results: [] });                                  // no contact holds the new address
   if ((r = p.match(/^\/crm\/v4\/objects\/companies\/(\d+)\/associations\/contacts/))) return json({ results: [{ toObjectId: 7 }] });
@@ -83,9 +89,16 @@ out.profile_add = { created: r.calls.some((c) => c.p === "/crm/v3/objects/contac
 r = await push({ action: "add_contacts", ods: "ZZTA", companyId: "9", contacts: [{ name: "Sam Other", email: "sam.other@nhs.net", jobtitle: "PM" }] });
 out.profile_add_different_person = { created: r.calls.some((c) => c.p === "/crm/v3/objects/contacts" && c.m === "POST"), imported: r.body.contacts.length };
 const extras = await load("hubspot-extras");
-r = await extras({ action: "create_lead", ods: "ZZTB", companyId: "9", contactId: "999", name: "Expansion lead", campaign: "General Group-Network-ICB-PCN-Fed-Expansion-Campaign", pipeline: "p1" });
+r = await extras({ action: "create_lead", ods: "ZZTB", companyId: "9", contactId: "999", name: "Expansion lead", campaign: "General Group-Network-ICB-PCN-Fed-Expansion-Campaign", pipeline: "1654501563" });
 const cl = r.calls.find((c) => c.p === "/crm/v3/objects/leads" && c.m === "POST");
 out.extras_create_lead = { ok: r.body.ok, error: r.body.error, props: cl ? Object.keys(cl.body.properties).sort() : null, campaign: cl?.body.properties.prospecting_campaign };
 r = await extras({ action: "add_network_contacts", companyId: "9", contacts: [{ name: "Christopher Williams", email: "christopher.williams@nhs.net" }] });
 out.network_add = { created: r.calls.some((c) => c.p === "/crm/v3/objects/contacts" && c.m === "POST"), warnings: r.body.warnings };
+// the bulk group run for a practice that has no lead: the deal is refused without one, the lead is made for the primary contact (Prospecting, Expansion campaign), then the deal is linked to it
+r = await push({ action: "create_deal", ods: "ZZTE", companyId: "11", primaryContactId: "8", leadId: "", deal });
+out.bulk = { first_error: r.body.error, deal_posted_first: r.calls.some((c) => c.p === "/crm/v3/objects/deals") };
+r = await extras({ action: "create_lead", ods: "ZZTE", companyId: "11", contactId: "8", name: "Group deal lead", ownerId: "1", leadType: "NEW_BUSINESS", campaign: "General Group-Network-ICB-PCN-Fed-Expansion-Campaign", pipeline: "1654501563" });
+out.bulk.lead = { ok: r.body.ok, leadId: r.body.leadId, campaign: r.calls.find((c) => c.p === "/crm/v3/objects/leads" && c.m === "POST")?.body.properties.prospecting_campaign };
+r = await push({ action: "create_deal", ods: "ZZTE", companyId: "11", primaryContactId: "8", leadId: String(out.bulk.lead.leadId), deal });
+out.bulk.deal = { ok: r.body.ok, error: r.body.error, linkedLead: r.calls.find((c) => c.p === "/crm/v3/objects/deals")?.body.associations.some((a) => a.to.id === "99" && a.types[0].associationTypeId === 583) };
 console.log(JSON.stringify(out));

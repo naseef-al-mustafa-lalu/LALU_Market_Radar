@@ -1,6 +1,6 @@
 """Live check of the HubSpot side of "Atlas links a lead when it creates a deal", on the dummy ZZ TEST practices (src/deal_lead_test_data.py). The Atlas edge function needs a signed-in person, so this makes the
 same HubSpot calls it makes (deal created with the lead linked in the same POST, then the lead moved to Qualified, else Progressed to Sales), waits for the attribution workflow, and reads back:
-  A one open lead: the deal takes its lead source fields; the lead is Qualified; converted_sql = Yes; no 'missing lead' task
+  A one open lead: the deal takes its lead source fields; the lead is Qualified; converted_sql = Yes on the lead; no 'missing lead' task
   B no lead: a lead is created first and the deal straight after (as 'Create lead first'): the deal still gets the lead's source, not Unknown
   C an SBD lead: the lead moves to Progressed to Sales
 Nothing is deleted here (python -m src.deal_lead_test_data delete does that). Prints PASS / FAIL lines; exits 1 if any FAIL."""
@@ -84,10 +84,16 @@ def main():
         stage = hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "hs_pipeline_stage"})["properties"]["hs_pipeline_stage"]
         lab = lambda sid: next((s["label"] for p in hub.call("GET", "/crm/v3/pipelines/leads")["results"] for s in p["stages"] if str(s["id"]) == str(sid)), sid)   # noqa: E731
         check(f"{code}: the lead moved to {moved}", moved is not None and lab(stage) == moved, f"(lead now {lab(stage)})")
-        filled = {k: v for k, v in dprops.items() if v not in (None, "", "Unknown")}
-        check(f"{code}: the deal has source fields from the lead", bool(filled) and not any(str(v).lower() == "unknown" for k, v in dprops.items() if "lead_source" in k), f"deal {dprops} | lead {lprops}")
-        sql = (hub.call("GET", f"/crm/v3/objects/contacts/{contact}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")
-        check(f"{code}: converted_sql is Yes on the contact", str(sql).lower() in ("yes", "true"), f"(is {sql})")
+        # the workflow copies these from the lead: each must equal the lead's own value (a blank lead value must stay blank on the deal), and the Lead Source must never be Unknown
+        pairs = [(k, k.removeprefix("deal_")) for k in dprops]   # the deal's deal_prospecting_campaign / deal_initial_sdr are the lead's prospecting_campaign / initial_sdr
+        diffs = [f"{k}: deal {dprops[k]!r} vs lead {lprops.get(lk)!r}" for k, lk in pairs if lk in lprops and (dprops[k] or None) != (lprops[lk] or None)]
+        compared = [k for k, lk in pairs if lk in lprops]
+        check(f"{code}: the deal's Lead Source, Detail 1 and Detail 2 equal the lead's", not diffs and {"lead_source_category", "lead_source_detail_1"} <= set(compared) and "unknown" not in str(dprops.get("lead_source_category", "")).lower(),
+              f"(compared {sorted(compared)}; differences: {diffs or 'none'})")
+        check(f"{code}: the deal's campaign and SDR equal the lead's", not [d for d in diffs if "campaign" in d or "sdr" in d], f"(differences: {[d for d in diffs if 'campaign' in d or 'sdr' in d] or 'none'})")
+        if code != "C":   # converted_sql is a property of the lead, set by the 'Converted to SQL' workflow when the lead goes to Qualified (an SBD lead moves to Progressed to Sales, which does not start it)
+            sql = (hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "converted_sql"}).get("properties") or {}).get("converted_sql")
+            check(f"{code}: converted_sql is Yes on the lead", str(sql).lower() in ("yes", "true"), f"(is {sql})")
         try:
             tids = first(hub, f"/crm/v4/objects/deals/{deal}/associations/tasks")
             subj = [(hub.call("GET", f"/crm/v3/objects/tasks/{t}", params={"properties": "hs_task_subject"}).get("properties") or {}).get("hs_task_subject", "") for t in tids]

@@ -47,3 +47,10 @@ def test_adding_a_person_already_on_the_practice_or_network_under_another_addres
     assert run["profile_add"]["created"] is False and run["profile_add"]["imported"] == 0 and "similar name" in run["profile_add"]["warnings"][0]
     assert run["profile_add_different_person"]["created"] is True and run["profile_add_different_person"]["imported"] == 1     # a different person is still created
     assert run["network_add"]["created"] is False and "similar name" in run["network_add"]["warnings"][0]
+
+
+def test_a_bulk_group_deal_for_a_practice_with_no_lead_makes_the_expansion_lead_then_links_the_deal(run):
+    b = run["bulk"]
+    assert b["first_error"].startswith("Pick an open lead") and b["deal_posted_first"] is False         # refused first: nothing is created without a lead
+    assert b["lead"]["ok"] is True and b["lead"]["campaign"] == "General Group-Network-ICB-PCN-Fed-Expansion-Campaign"
+    assert b["deal"]["ok"] is True and b["deal"]["linkedLead"] is True                                    # then the deal is created linked to the new lead (583)
