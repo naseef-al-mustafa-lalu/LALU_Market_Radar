@@ -2741,40 +2741,10 @@ class AdoptHub:
         return [(m, p) for m, p, _, _ in self.calls]
 
 
-def test_adopting_a_known_person_unsubscribes_first_then_adds_the_second_email_and_never_opts_in():
-    from src import contact_adopt as ca
-    shared = {"id": "7", "firstname": "Jo", "lastname": "Morgan", "email": "general.wargrave@nhs.net", "hs_additional_emails": ""}
-    hub = AdoptHub([shared], unsub={"general.wargrave@nhs.net"})
-    done = ca.adopt(hub, shared, "jo.morgan@nhs.net", "Jo", "Morgan")
-    order = [(m, p.split("/")[-1] if "unsubscribe" in p else "patch") for m, p in hub.paths() if m in ("POST", "PATCH") and "/notes" not in p]
-    assert done["unsubscribed_new"] and done["second_email"] and done["main_swapped"]
-    assert order[0] == ("POST", "unsubscribe-all") and order[1][0] == "PATCH"                    # the unsubscribe is written before anything else
-    patches = [j for m, p, j, _ in hub.calls if m == "PATCH"]
-    assert patches[0]["properties"] == {"hs_additional_emails": "jo.morgan@nhs.net"}
-    assert patches[1]["properties"] == {"email": "jo.morgan@nhs.net", "hs_additional_emails": "general.wargrave@nhs.net"}      # the shared inbox is kept as the second email
-    assert not any("/subscribe" in p and "unsubscribe" not in p for _, p in hub.paths())          # no opt-in for an adopted contact
-    assert not any(j and "um_source" in str(j) for _, _, j, _ in hub.calls)                       # First Touch is never written
 
 
-def test_adopting_keeps_a_personal_main_email_and_does_not_unsubscribe_someone_who_has_not():
-    from src import contact_adopt as ca
-    mine = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "ann.lee@nhs.net", "hs_additional_emails": "old@x.nhs.net"}
-    hub = AdoptHub([mine])
-    done = ca.adopt(hub, mine, "ann.lee2@nhs.net", "Ann", "Lee")
-    assert done == {"unsubscribed_new": False, "second_email": True, "main_swapped": False}
-    patches = [j for m, p, j, _ in hub.calls if m == "PATCH"]
-    assert len(patches) == 1 and patches[0]["properties"] == {"hs_additional_emails": "old@x.nhs.net;ann.lee2@nhs.net"}
-    assert not any("unsubscribe" in p for _, p in hub.paths())
 
 
-def test_adopting_stops_without_writing_when_the_subscription_cannot_be_read_or_the_address_clashes():
-    from src import contact_adopt as ca
-    one = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "practice.manager@x.nhs.net", "hs_additional_emails": ""}
-    hub = AdoptHub([one], unreadable=True)
-    assert "stopped" in ca.adopt(hub, one, "ann.lee@nhs.net", "Ann", "Lee") and not any(m in ("PATCH", "POST") and "/notes" not in p for m, p in hub.paths())
-    hub = AdoptHub([one], refuse_patch=True)
-    done = ca.adopt(hub, one, "ann.lee@nhs.net", "Ann", "Lee")
-    assert done["second_email"] is False and "stopped" in done and not done["main_swapped"]       # an address that belongs to another contact is refused, nothing else changes
 
 
 def test_a_person_is_matched_by_name_on_the_practice_ignoring_case_accents_and_hyphens_and_doubtful_matches_go_to_review():
@@ -2789,7 +2759,7 @@ def test_a_person_is_matched_by_name_on_the_practice_ignoring_case_accents_and_h
     assert kind([{"id": "1", "firstname": "Ann", "lastname": "Smith"}], "Ann", "Smith-Jones") == "review"                # a married or double-barrelled name
 
 
-def test_a_possible_duplicate_is_never_created_and_an_adopted_contact_is_never_subscribed_or_given_the_old_tag():
+def test_a_possible_duplicate_is_never_created_and_a_linked_contact_is_never_subscribed_or_given_the_old_tag():
     from src import contact_adopt as ca
     from src import neverbounce
     two = [{"id": "1", "firstname": "Ann", "lastname": "Lee", "email": "a@x.nhs.net"}, {"id": "2", "firstname": "Ann", "lastname": "Lee", "email": "b@x.nhs.net"}]
@@ -2809,13 +2779,8 @@ def test_a_possible_duplicate_is_never_created_and_an_adopted_contact_is_never_s
         assert {x["id"] for x in e.candidates} == {"1", "2"}
     assert not any(m == "POST" and p == "/crm/v3/objects/contacts" for m, p in hub.paths())
     one = H([two[0]])
-    import os
-    os.environ["ADOPT_SECOND_EMAIL"] = "1"
-    try:
-        cid, created = neverbounce.hubspot_contact(one, c, "55", "Valid")
-    finally:
-        del os.environ["ADOPT_SECOND_EMAIL"]
-    assert (cid, created) == ("1", False) and not any("/subscribe" in p and "unsubscribe" not in p for _, p in one.paths())
+    cid, created = neverbounce.hubspot_contact(one, c, "55", "Valid")                           # one exact match: linked, nothing created, nobody subscribed, nothing written to the old record
+    assert (cid, created) == ("1", False) and not any("/subscribe" in p for _, p in one.paths()) and not any(m == "PATCH" or (m == "POST" and p == "/crm/v3/objects/contacts") for m, p in one.paths())
     assert "Lalu Atlas Import" not in str(neverbounce.creation_props("oscar"))                   # the old tag is never part of what Atlas writes
 
 
@@ -2888,40 +2853,6 @@ def test_a_second_email_on_a_hubspot_contact_links_the_atlas_row_that_holds_it()
     assert got[1]["hubspot_contact_id"] == "1" and got[2]["hubspot_contact_id"] == "1" and got[1]["hubspot_status"] == "Imported"      # both rows now link to the one contact
 
 
-class StatefulHub(AdoptHub):
-    """Applies PATCHes to its contacts, so a second run sees what the first one wrote."""
-
-    def call(self, method, path, **kw):
-        if method == "PATCH":
-            cid = path.rsplit("/", 1)[1]
-            c = next(x for x in self.contacts if x["id"] == cid)
-            c.update(kw["json"]["properties"])
-            self.calls.append((method, path, kw.get("json"), None))
-            return {}
-        return super().call(method, path, **kw)
-
-
-def test_adopting_twice_changes_nothing_the_second_time_and_keeps_every_address():
-    from src import contact_adopt as ca
-    ex = {"id": "7", "firstname": "Jo", "lastname": "Morgan", "email": "general.wargrave@nhs.net", "hs_additional_emails": "old.one@x.nhs.net;old.two@x.nhs.net"}
-    hub = StatefulHub([ex])
-    first = ca.adopt(hub, ex, "jo.morgan@nhs.net", "Jo", "Morgan")
-    assert first["main_swapped"] and ex["email"] == "jo.morgan@nhs.net"
-    assert ex["hs_additional_emails"] == "general.wargrave@nhs.net;old.one@x.nhs.net;old.two@x.nhs.net"      # the inbox and both earlier second emails are all kept
-    patches_before = len([c for c in hub.calls if c[0] == "PATCH"])
-    again = ca.adopt(hub, ex, "jo.morgan@nhs.net", "Jo", "Morgan")
-    assert again.get("already_held") and not again["second_email"] and len([c for c in hub.calls if c[0] == "PATCH"]) == patches_before
-
-
-def test_the_decision_reads_only_and_covers_every_unsubscribe_route():
-    from src import contact_adopt as ca
-    base = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "ann.lee@nhs.net", "hs_additional_emails": "old@x.nhs.net"}
-    for ex, hub in (({**base, "hs_email_optout": "true"}, AdoptHub([base])), (base, AdoptHub([base], unsub={"old@x.nhs.net"})), (base, AdoptHub([base], unsub={"ann.lee@nhs.net"}))):
-        d = ca.decide(hub, ex, "ann.lee2@nhs.net", "Ann", "Lee")
-        assert d["unsubscribe"] and not d["error"]                                                # the main address, a second address, or the contact's own opt-out: each unsubscribes the new address
-        assert not any(m in ("PATCH", "POST", "PUT", "DELETE") for m, _ in hub.paths())           # deciding never writes
-    assert not ca.decide(AdoptHub([base]), base, "ann.lee2@nhs.net", "Ann", "Lee")["unsubscribe"]
-    assert ca.decide(AdoptHub([base], unreadable=True), base, "ann.lee2@nhs.net", "Ann", "Lee")["error"]
 
 
 def test_company_contacts_are_read_in_pages_and_short_forms_and_other_practices_are_handled():
@@ -2943,12 +2874,6 @@ def test_company_contacts_are_read_in_pages_and_short_forms_and_other_practices_
     assert ca.match(other, {"first_name": "Ann", "last_name": "Lee"}, "55")[0] == "none"          # the same name at another practice is a new person: its company holds nobody of that name
 
 
-def test_a_person_held_with_no_address_gets_the_new_one_as_their_main_address():
-    from src import contact_adopt as ca
-    nurse = {"id": "7", "firstname": "Ann", "lastname": "Lee", "email": "", "hs_additional_emails": ""}
-    hub = AdoptHub([nurse])
-    done = ca.adopt(hub, nurse, "ann.lee@nhs.net", "Ann", "Lee")
-    assert done["second_email"] and done["main_set"] and [j for m, p, j, _ in hub.calls if m == "PATCH"][0]["properties"] == {"email": "ann.lee@nhs.net"}
 
 
 def test_one_person_with_two_addresses_is_counted_apart_and_never_raises_the_duplicate_alert():

@@ -1,6 +1,6 @@
 """Settings > Contact audit: the contacts held back because a person with the same or a similar name is already on the practice under another address. The push records each one here (table contact_audit);
 a person decides in Atlas, and the next push honours it:
-  same person      -> the Atlas contact is linked to the HubSpot contact chosen (nothing is created; with ADOPT_SECOND_EMAIL=1 the address is also added to it, in the safe order);
+  same person      -> the Atlas contact is linked to the HubSpot contact chosen (nothing is created and the new address is not written to HubSpot);
   different person -> it is created as a new contact, as if there had been no name match;
   dismissed        -> left alone (it keeps waiting, and is not listed again)."""
 from datetime import datetime, timezone

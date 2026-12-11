@@ -192,11 +192,7 @@ def hubspot_contact(hub, c, company_id, status, targets=None, decision=None):
         hub.call("PATCH", f"/crm/v3/objects/contacts/{cid}", json={"properties": {**props, "email": email}})
     elif same:   # the person is already on the practice under another address: linked to that record, never created again (and never re-subscribed if they had opted out); the new address is not written
         cid, created = same["id"], False
-        if contact_adopt.enabled():
-            done = contact_adopt.adopt(hub, same, email, c.get("first_name"), c.get("last_name"))
-            print(f"Atlas contact: HubSpot already holds this person on the practice (contact {cid}); {', '.join(k for k, v in done.items() if v is True) or 'linked only'}{'; ' + done['stopped'] if done.get('stopped') else ''}", file=sys.stderr)
-        else:
-            print(f"Atlas contact: HubSpot already holds this person on the practice (contact {cid}); linked, no second record made", file=sys.stderr)
+        print(f"Atlas contact: HubSpot already holds this person on the practice (contact {cid}); linked, no second record made", file=sys.stderr)
     else:
         props.update(email=email, firstname=c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or None, lastname=c.get("last_name") or " ".join((c.get("full_name") or "").split(" ")[1:]) or None,
                      jobtitle=c.get("job_title"), phone=c.get("phone"), job_role_standardised=standard_role(c.get("job_title")), **creation_props("apollo" if apollo else "oscar", hub=hub))
