@@ -82,7 +82,6 @@ def main():
         deal, moved = deals[code]
         dprops, lprops = source_props(hub, "deals", deal), source_props(hub, "leads", lead)
         stage = hub.call("GET", f"/crm/v3/objects/leads/{lead}", params={"properties": "hs_pipeline_stage"})["properties"]["hs_pipeline_stage"]
-        want = stage_for(hub, lead)
         lab = lambda sid: next((s["label"] for p in hub.call("GET", "/crm/v3/pipelines/leads")["results"] for s in p["stages"] if str(s["id"]) == str(sid)), sid)   # noqa: E731
         check(f"{code}: the lead moved to {moved}", moved is not None and lab(stage) == moved, f"(lead now {lab(stage)})")
         filled = {k: v for k, v in dprops.items() if v not in (None, "", "Unknown")}
