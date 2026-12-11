@@ -198,6 +198,7 @@ async function hsDealForm(company) {
         ${field("Close date", `<input id="nd-close" type="date" class="${inp}" value="${close}">`)}
         ${field("Amount (£, per year)", `<input id="nd-amount" type="number" min="0" step="0.01" class="${inp}" value="${amount}">`)}</div>
       ${hsContactBlock(contacts, warn)}
+      <div id="nd-leadbox" class="mt-3"></div>
       ${hs.net ? `<details class="mt-3 rounded-lg border border-slate-200 p-2 text-sm"${hs.sel && hs.sel.size !== hs.members.filter(x => x.total_patients > 0).length ? " open" : ""}><summary class="cursor-pointer font-semibold">Practices on this deal <span class="font-normal text-slate-500">(${(p.covers || []).length || hs.members.filter(x => x.total_patients > 0).length} of ${hs.members.filter(x => x.total_patients > 0).length}) · priced on ${p.total_patients.toLocaleString()} patients</span></summary>
         <div class="mt-1 max-h-48 overflow-auto">${hs.members.filter(x => x.total_patients > 0).map(x => `<label class="flex items-center gap-2 py-0.5"><input type="checkbox" class="nd-cov" value="${esc(x.ods_code)}" ${!(p.covers || []).length || p.covers.includes(x.ods_code) ? "checked" : ""}> <span class="min-w-0 flex-1 truncate">${esc(x.practice_name)}</span><span class="font-mono text-xs text-slate-500">${x.total_patients.toLocaleString()}</span></label>`).join("")}</div>
         <p class="mt-1 text-xs text-slate-500">A network can have several deals, each covering some of its practices. The covered practices are associated with the deal in HubSpot.</p></details>` : ""}
@@ -208,20 +209,33 @@ async function hsDealForm(company) {
       <div id="nd-msg" class="mt-2" role="status"></div>
       <div class="mt-3 flex justify-end gap-2"><button id="nd-cancel" class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Back</button><button id="nd-create" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create deal and push pricing</button></div></div>`;
     const ndIds = ["nd-name", "nd-pipe", "nd-stage", "nd-type", "nd-prod", "nd-close", "nd-amount", ...(pre.owners ? ["nd-owner"] : [])];
-    const ndReady = () => { $("nd-create").disabled = !contacts.length || ndIds.some(id => !String($(id).value || "").trim()); };   // every field is required: a deal needs a contact and every box filled, the pipeline chosen on purpose
+    const ndReady = () => { $("nd-create").disabled = !contacts.length || !$("nd-lead")?.value || ndIds.some(id => !String($(id).value || "").trim()); };   // every field is required: a deal needs a contact and every box filled, the pipeline chosen on purpose
     ndIds.forEach(id => { $(id).oninput = ndReady; $(id).addEventListener("change", ndReady); });
     $("nd-pipe").onchange = e => { const pp = pipes.find(x => x.id === e.target.value), st = $("nd-stage"); if (pp) { st.disabled = false; st.innerHTML = opts(pp.stages.map(s => [s.id, s.label]), (pp.stages.find(x => !x.closed) || pp.stages[0]).id); } else { st.disabled = true; st.innerHTML = '<option value="">Choose a pipeline first</option>'; } ndReady(); };
     $("nd-cancel").onclick = () => hsCompanyPage(company.id);
     document.querySelectorAll(".nd-cov").forEach(c => c.onchange = () => { hs.sel = new Set([...document.querySelectorAll(".nd-cov:checked")].map(x => x.value)); hs.p = hsNetEntity(hs.net, hs.members, [...hs.sel]); hs.want = hsDesired(hs.p); hsDealForm(company); });   // changing the practices a network deal covers re-prices it
-    hsContactWire(() => hsHubRender()); ndReady();
+    hsContactWire(() => hsHubRender());
+    const leadBox = async () => {   // every deal is linked to one open lead without a deal; none to pick means the lead is made first
+      const box2 = $("nd-leadbox"), primary = $("nd-primary")?.value || ""; if (!box2) return;
+      if (!primary) { box2.innerHTML = ""; return; }
+      box2.innerHTML = '<p class="text-xs text-slate-500">Finding the open leads…</p>'; ndReady();
+      let leads = []; try { leads = (await hsCall({ action: "deal_leads", companyId: company.id, primaryContactId: primary })).leads || []; } catch (e) { box2.innerHTML = `<p class="text-xs text-rose-700">${esc(e.message)}</p>`; return; }
+      if (!leads.length) { box2.innerHTML = `<div class="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">This company has no open lead without a deal, and a deal must be linked to one. <button id="nd-newlead" type="button" class="ml-1 font-semibold underline">Create lead first</button></div><input type="hidden" id="nd-lead" value="">`; $("nd-newlead").onclick = () => { hs.afterLead = true; hs.picked = [primary]; hsLeadForm(company); }; ndReady(); return; }
+      const want = hs.leadPick && leads.some(l => l.id === hs.leadPick) ? hs.leadPick : leads[0].id;
+      box2.innerHTML = hsField("Lead", `<select id="nd-lead" class="${inp}">${opts(leads.map(l => [l.id, l.name + " · " + [l.pipeline, l.stage].filter(Boolean).join(" · ")]), want)}</select>`, true)
+        + '<p class="mt-1 text-xs text-slate-500">The deal takes its lead source, converting touch, campaign and SDR from this lead, and the lead moves to Qualified when the deal is created.</p>';
+      $("nd-lead").onchange = ndReady; ndReady();
+    };
+    if ($("nd-primary")) $("nd-primary").addEventListener("change", leadBox);
+    leadBox(); ndReady();
     $("nd-create").onclick = async () => {
       const b = $("nd-create"), msg = $("nd-msg"); b.disabled = true; b.textContent = "Creating…"; msg.innerHTML = "";
       try {
-        const close = $("nd-close").value, r = await hsCall({ action: "create_deal", ...(hs.net ? { network: { kind: hs.net.kind, name: hs.net.name, orgId: hs.net.id, covers: p.covers || [] }, networkObjects: $("nd-link")?.checked ? objs : [] } : { ods: p.ods_code }), companyId: company.id, allowAnother: hs.anotherDeal === true, ...hsContactIds(),
+        const close = $("nd-close").value, r = await hsCall({ action: "create_deal", ...(hs.net ? { network: { kind: hs.net.kind, name: hs.net.name, orgId: hs.net.id, covers: p.covers || [] }, networkObjects: $("nd-link")?.checked ? objs : [] } : { ods: p.ods_code }), companyId: company.id, allowAnother: hs.anotherDeal === true, leadId: $("nd-lead")?.value || "", ...hsContactIds(),
           deal: { dealname: $("nd-name").value.trim(), pipeline: $("nd-pipe").value, dealstage: $("nd-stage").value, dealtype: $("nd-type").value, product___service: $("nd-prod").value,
             hubspot_owner_id: $("nd-owner")?.value || "", closedate: close ? close + "T00:00:00Z" : "", amount: $("nd-amount").value } });
         if (r.ok === false && r.existing) { hsOpenDealNotice(company, r.existing, () => { hs.anotherDeal = true; hsDealForm(company); }); return; }
-        hs.anotherDeal = false; hs.hub = null; delete hsHubCache[company.id]; Object.assign(hs, await hsCall({ action: "read", companyId: company.id, dealId: r.dealId }), { linked: false, auto: true }); hsPreview();
+        hs.anotherDeal = false; hs.leadPick = null; hs.hub = null; delete hsHubCache[company.id]; Object.assign(hs, await hsCall({ action: "read", companyId: company.id, dealId: r.dealId }), { linked: false, auto: true }); hsPreview();
       } catch (e) { msg.innerHTML = `<p class="text-rose-700">${esc(e.message)}</p>`; b.disabled = false; b.textContent = "Create deal and push pricing"; }
     };
   } catch (e) { box.innerHTML = `<p class="text-rose-700">${esc(e.message)}</p>`; }
@@ -253,7 +267,7 @@ async function hsLeadForm(company) {
     const nlReady = () => { $("nl-create").disabled = !contacts.length || nlIds.some(id => !String($(id).value || "").trim()); };   // every field is required: a lead needs a contact and every box filled, the pipeline chosen on purpose
     nlIds.forEach(id => { $(id).oninput = nlReady; $(id).addEventListener("change", nlReady); });
     $("nl-pipe").onchange = e => { const pp = lp.find(x => x.id === e.target.value), st = $("nl-stage"); if (pp) { const open = pp.stages.filter(x => x.open); st.disabled = false; st.innerHTML = opts(open.map(x => [x.id, x.label]), open[0] && open[0].id); } else { st.disabled = true; st.innerHTML = '<option value="">Choose a pipeline first</option>'; } nlReady(); };
-    $("nl-cancel").onclick = () => hsHubRender();
+    $("nl-cancel").onclick = () => { if (hs.afterLead) { hs.afterLead = false; hsDealForm(company); } else hsHubRender(); };
     const af = $("nl-addfirst"); if (af) af.onclick = () => hsHubRender();
     const go = async force => {
       const b = $("nl-create"), msg = $("nl-msg"); b.disabled = true; b.textContent = "Creating…"; msg.innerHTML = "";
@@ -265,6 +279,7 @@ async function hsLeadForm(company) {
         }
         (hs.hub.leads = hs.hub.leads || []).unshift({ id: r.leadId, name: $("nl-name").value.trim(), stage: ($("nl-stage").selectedOptions[0]?.text || "New") + " (" + ($("nl-pipe").selectedOptions[0]?.text || "") + ")", open: true });
         hs.picked = [contactId]; hs.fresh = [r.leadId];
+        if (hs.afterLead) { hs.afterLead = false; hs.leadPick = r.leadId; hsDealForm(company); return; }   // came from the deal form: back to it with the new lead chosen
         hs.flash = `Lead created. ${hsLink("0-136", r.leadId, "Open it in HubSpot")}${r.companyLinked ? "" : " It could not be linked to the company; link it in HubSpot."}`;
         hsHubRender();
       } catch (e) { msg.innerHTML = `<p class="text-rose-700">${esc(e.message)}</p>`; b.disabled = false; b.textContent = "Create lead"; }

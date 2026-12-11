@@ -68,7 +68,8 @@ async function hsGroupRun() {
       else if (atl) primary = String(((await hsCall({ action: "add_contacts", ods: p.ods_code, companyId: String(companyId), contacts: [asContact(atl)] })).contacts || [])[0]?.id || "");
       if (!primary) throw new Error("The primary contact could not be added to HubSpot");
       const want = hsDesired(p, { referral: r.extra, member: hs.p ? refSaved.get(hs.p.ods_code).row : null }), amount = Math.round(p.total_patients * want.rate * 12 * 100) / 100;
-      let d = await hsCall({ action: "create_deal", ods: p.ods_code, companyId: String(companyId), primaryContactId: primary, contactIds: [], deal: { dealname: p.practice_name, pipeline: pipe.id, dealstage: (pipe.stages.find(s => s.id === "appointmentscheduled") || pipe.stages[0]).id,
+      const leads = ((await hsCall({ action: "deal_leads", companyId: String(companyId), primaryContactId: primary })).leads || []);   // every new deal is linked to one open lead that has no deal yet; with none or several to choose from the practice page is used
+      let d = await hsCall({ action: "create_deal", ods: p.ods_code, companyId: String(companyId), primaryContactId: primary, leadId: leads.length === 1 ? leads[0].id : "", contactIds: [], deal: { dealname: p.practice_name, pipeline: pipe.id, dealstage: (pipe.stages.find(s => s.id === "appointmentscheduled") || pipe.stages[0]).id,
         dealtype: "newbusiness", product___service: "eMR+", hubspot_owner_id: owner, closedate: close ? close + "T00:00:00Z" : "", amount } });
       let updated = false; if (d.ok === false && d.existing && d.existing.length) { d = { dealId: d.existing[0].id }; updated = true; }   // an open deal is updated with the group price, not duplicated
       const w = want.line;
