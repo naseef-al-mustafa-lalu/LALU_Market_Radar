@@ -265,6 +265,7 @@ const SETTINGS = {
   "care:commercial": [
     { k: "pricing", label: "Pricing and rate card", borrow: "dp-pricing", open: () => setDataSub("pricing"), close: () => { if (typeof dataSub !== "undefined" && dataSub === "pricing") setDataSub("overview"); } },
     { k: "signals", label: "Signals", borrow: "sig-settings", open: () => setSigSub("settings"), close: () => setSigSub("feed") },
+    { k: "contact-audit", label: "Contact audit", borrow: "dp-contact-audit", open: () => renderContactAudit(), close: () => {} },
     { k: "contacts", label: "Contacts", borrow: "ct-body", open: () => { ctSub = "settings"; loadContacts(); }, close: () => { ctSub = "contacts"; if (currentTab === "contacts") loadContacts(); } },
   ],
   "care:cs": [{ k: "cs", label: "Customer Success settings", frame: true }],   // replaced by the page's own sections once it reports them
