@@ -138,7 +138,7 @@ def main():
                 tasks[i]["assoc"]["contacts"] = [k]
     if os.environ.get("CS_CONV_EXPORT"):
         cr = pd.read_csv(os.environ["CS_CONV_EXPORT"], dtype=str)
-        conv_pl = {"id": "2298660077", "label": "Conversion (CS) Pipeline", "stages": [{"id": hid("CV" + s), "label": s} for s in ("Confirmed Conversion", "Contract Sent", "Closed Won", "Closed Lost")]}
+        conv_pl = {"id": "2298660077", "label": "Conversion (CS) Pipeline", "stages": [{"id": hid("CV" + s), "label": s} for s in ("Awaiting Conversion Decision", "Contract Sent", "Closed Won", "Closed Lost")]}
         sid = {s["label"]: s["id"] for s in conv_pl["stages"]}
         for _, r in cr.iterrows():
             owners.setdefault(r["Deal owner"], hid("O" + r["Deal owner"])) if val(r, "Deal owner") else None
@@ -163,7 +163,7 @@ def main():
                     {"0-162": stages(sorted(set(s["Pipeline Stage"])))}, "145802630", [{"id": i, "firstName": n, "lastName": "", "teams": [{"id": "196354147", "name": "Customer Success"}] if n == "Leah Nichols" else []} for n, i in owners.items()])
     sales.pl["0-162"] = [dict(p, id=hid("P" + p["label"])) for p in sales.pl["0-162"]]
     sales.pl["deals"] = [conv_pl] if conv_pl else [{"id": "2298660077", "label": "Conversion (CS) Pipeline", "stages": [{"id": str(n), "label": s} for n, s in
-                                                                                                                   enumerate(("Confirmed Conversion", "Contract Sent", "Closed Won", "Closed Lost"))]}]
+                                                                                                                   enumerate(("Awaiting Conversion Decision", "Contract Sent", "Closed Won", "Closed Lost"))]}]
     sales.p["tasks"] = [{"name": k, "label": k, "options": [{"value": a, "label": b} for a, b in o.items()]} for k, o in task_opts.items()]
     sales.p["deals"] = [{"name": k, "label": k, "options": [{"value": a, "label": b} for a, b in o.items()]} for k, o in conv_opts.items()]
     settings = json.load(open(os.environ["CS_SETTINGS"]))
