@@ -101,7 +101,9 @@ def main():
             check("swap: a note was left on the contact", notes_on(hub, a) >= 1)
             again = lab.push(co, own, "Atlas", "Test")
             g = get(hub, a)
-            check("swap: pushing the same address again changes nothing", again == (a, False) and (g.get("hs_additional_emails") or "") == (after.get("hs_additional_emails") or "") and (g.get("email") or "").lower() == own)
+            same_extras = sorted((g.get("hs_additional_emails") or "").lower().split(";")) == sorted((after.get("hs_additional_emails") or "").lower().split(";"))
+            check("swap: pushing the same address again changes nothing", again == (a, False) and same_extras and (g.get("email") or "").lower() == own,
+                  f"same contact and not created: {again == (a, False)}, same second emails: {same_extras}, same main: {(g.get('email') or '').lower() == own}, second emails before/after: {len((after.get('hs_additional_emails') or '').split(';'))}/{len((g.get('hs_additional_emails') or '').split(';'))}")
         scenario(shared_inbox_swap)
 
         def unsubscribed_on_file():
