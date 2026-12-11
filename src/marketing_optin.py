@@ -104,10 +104,10 @@ def activity_created(rest):
 
 
 def hubspot_apollo(hub):
-    """{hubspot id: email} for every HubSpot contact whose first-touch source is Apollo. Atlas files some of them as HubSpot-origin contacts (it imported them from HubSpot), so its own source field would miss them."""
+    """{hubspot id: email} for every HubSpot contact whose first-touch source is Apollo (or "Atlas (Apollo)", what Atlas writes now). Atlas files some of them as HubSpot-origin contacts (it imported them from HubSpot), so its own source field would miss them."""
     out, after = {}, None
     while True:
-        body = {"limit": 100, "properties": ["email"], "filterGroups": [{"filters": [{"propertyName": "um_source_detail_1", "operator": "EQ", "value": "Apollo"}]}]}
+        body = {"limit": 100, "properties": ["email"], "filterGroups": [{"filters": [{"propertyName": "um_source_detail_1", "operator": "IN", "values": ["Apollo", "Atlas (Apollo)"]}]}]}
         if after:
             body["after"] = after
         d = hub.call("POST", "/crm/v3/objects/contacts/search", json=body)
