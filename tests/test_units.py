@@ -2819,6 +2819,63 @@ def test_a_possible_duplicate_is_never_created_and_an_adopted_contact_is_never_s
     assert "Lalu Atlas Import" not in str(neverbounce.creation_props("oscar"))                   # the old tag is never part of what Atlas writes
 
 
+def test_a_person_decision_in_the_contact_audit_is_honoured_by_the_push():
+    from src import contact_adopt as ca
+    from src import contact_audit, neverbounce
+    one = {"id": "1", "firstname": "Chris", "lastname": "Williams", "email": "c@x.nhs.net"}
+
+    class H(AdoptHub):
+        def call(self, method, path, **kw):
+            if path.endswith("/contacts/search"):
+                self.calls.append((method, path, kw.get("json"), None))
+                return {"results": []}
+            if method == "POST" and path == "/crm/v3/objects/contacts":
+                self.calls.append((method, path, kw.get("json"), None))
+                return {"id": "99"}
+            if method == "GET" and path == "/crm/v3/objects/contacts/1":
+                return {"properties": {k: v for k, v in one.items() if k != "id"}}
+            return super().call(method, path, **kw)
+    c = {"email": "christopher.williams@nhs.net", "first_name": "Christopher", "last_name": "Williams", "job_title": "Practice Manager", "source": "oscar"}
+    try:
+        neverbounce.hubspot_contact(H([one]), c, "55", "Valid")
+        raise AssertionError("a similar name waits for a person")
+    except ca.PossibleDuplicate as e:
+        assert e.candidates[0]["how"] == "similar name"
+    hub = H([one])
+    assert neverbounce.hubspot_contact(hub, c, "55", "Valid", decision={"decision": "different"}) == ("99", True)     # a different person is created
+    hub = H([one])
+    assert neverbounce.hubspot_contact(hub, c, "55", "Valid", decision={"decision": "same", "decision_contact": "1"}) == ("1", False)   # the same person is linked, nothing created
+    assert not any(m == "POST" and p == "/crm/v3/objects/contacts" for m, p in hub.paths())
+    try:
+        neverbounce.hubspot_contact(H([one]), c, "55", "Valid", decision={"decision": "dismissed"})
+        raise AssertionError("a dismissed contact keeps waiting")
+    except ca.PossibleDuplicate:
+        pass
+
+    class Rest:
+        def __init__(self):
+            self.rows, self.patched = {}, []
+
+        def select_all(self, table, cols, order=None, params=None):
+            if params and params.get("decision"):
+                return [dict(contact_urn="5", decision="same", decision_contact="1", applied_at=None)]
+            return [r for r in self.rows.values() if str(r["contact_urn"]) == str(((params or {}).get("contact_urn") or "").replace("eq.", ""))]
+
+        def upsert(self, table, rows, on_conflict):
+            for r in rows:
+                self.rows[r["id"]] = r
+
+        def patch(self, table, filters, values):
+            self.patched.append((filters, values))
+    r = Rest()
+    assert contact_audit.decisions(r)["5"]["decision"] == "same"
+    contact_audit.record(r, dict(contact_urn=7, ods_code="A1", first_name="Christopher", last_name="Williams", email="christopher.williams@nhs.net"), "55", [dict(one, how="similar name")])
+    row = r.rows["possible_duplicate:7"]
+    assert row["reason"] == "similar" and row["candidates"][0]["id"] == "1" and row["candidates"][0]["name"] == "Chris Williams"
+    contact_audit.record(r, dict(contact_urn=7, ods_code="A1", email="christopher.williams@nhs.net"), "55", [one, dict(one, id="2")])   # listed again: refreshed, never duplicated
+    assert len(r.rows) == 1 and r.patched and r.patched[0][1]["reason"] == "several"
+
+
 def test_a_second_email_on_a_hubspot_contact_links_the_atlas_row_that_holds_it():
     from src import hubspot_sync as hsy
     contacts = {"1": {"email": "jo.morgan@nhs.net", "hs_additional_emails": "general.wargrave@nhs.net;other@nhs.net", "createdate": "d1"}, "2": {"email": "other@nhs.net", "createdate": "d2"}}

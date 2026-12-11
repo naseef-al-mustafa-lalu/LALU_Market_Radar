@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from . import slack
-from . import contact_adopt
+from . import contact_adopt, contact_audit
 from .common import Rest, refresh_contact_status
 
 API = "https://api.neverbounce.com/v4"
@@ -161,7 +161,7 @@ def apollo_note(hub, cid, status, t):
         print(f"HubSpot note not added for {cid}: {str(e)[:160]}", file=sys.stderr)
 
 
-def hubspot_contact(hub, c, company_id, status, targets=None):
+def hubspot_contact(hub, c, company_id, status, targets=None, decision=None):
     """Find or create the contact in HubSpot by email, record the NeverBounce status, and associate it with its practice's company. A person found by Apollo who is already in HubSpot (the contact the queue
     came from, or one on the practice without an address) is updated, never created again, and gets a note. Returns (id, created)."""
     email = c["email"].strip().lower()
@@ -172,7 +172,15 @@ def hubspot_contact(hub, c, company_id, status, targets=None):
     found = hub.call("POST", "/crm/v3/objects/contacts/search", json={"limit": 1, "properties": ["email"], "filterGroups": [{"filters": [{"propertyName": "email", "operator": "EQ", "value": email}]}]}).get("results", [])
     props = {"neverbounce_status": status}
     target_id = str((t or {}).get("hubspot_contact_id") or "") or None
-    kind, same = ("none", None) if found or target_id else contact_adopt.match(hub, c, company_id)
+    dec = (decision or {}).get("decision")   # what a person decided in Settings > Contact audit for this held contact
+    if found or target_id or dec == "different":
+        kind, same = "none", None
+    elif dec == "same" and (decision or {}).get("decision_contact"):
+        kind, same = "one", {"id": str(decision["decision_contact"]), **((hub.call("GET", f"/crm/v3/objects/contacts/{decision['decision_contact']}", params={"properties": ",".join(contact_adopt.PROPS)}) or {}).get("properties") or {})}
+    elif dec == "dismissed":
+        raise contact_adopt.PossibleDuplicate([])   # a person said leave it: it keeps waiting and is not listed again
+    else:
+        kind, same = contact_adopt.match(hub, c, company_id)
     if kind == "review":
         raise contact_adopt.PossibleDuplicate(same)   # more than one contact, or only a partial name match: never created, never adopted
     adopt = same["id"] if same and apollo and not (same.get("email") or "").strip() else None   # an Apollo address for a person HubSpot holds with no address at all
@@ -217,12 +225,16 @@ def push_waiting(rest, hub, now=None):
                            params={"nb_state": "eq.checked", "nb_result": f"in.({','.join(chr(34) + x + chr(34) for x in sorted(PUSH))})", "hubspot_contact_id": "is.null", "email": "not.is.null"})
     companies = {r["ods_code"]: r.get("hubspot_company_id") for r in rest.select_all("gp_practices", "ods_code,hubspot_company_id", order="ods_code")}
     targets = apollo_targets(rest)
+    decided = contact_audit.decisions(rest)
     out = {"pushed": 0, "created": 0, "errors": 0}
     for c in rows:
+        dec = decided.get(str(c["contact_urn"]))
         try:
-            cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), c["nb_result"], targets)
-        except contact_adopt.PossibleDuplicate:   # a person decides; the contact waits and nothing is created
+            cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), c["nb_result"], targets, dec)
+        except contact_adopt.PossibleDuplicate as e:   # a person decides (Settings > Contact audit); the contact waits and nothing is created
             out["review"] = out.get("review", 0) + 1
+            if not dec:
+                contact_audit.record(rest, c, companies.get(c["ods_code"]), e.candidates)
             continue
         except Exception as e:  # noqa: BLE001  it stays waiting for the next push
             out["errors"] += 1
@@ -231,6 +243,8 @@ def push_waiting(rest, hub, now=None):
                 break
             continue
         rest.patch("contacts", {"contact_urn": f"eq.{c['contact_urn']}"}, {"hubspot_contact_id": cid, "hubspot_status": "Imported", "hubspot_imported_at": now.isoformat()})
+        if dec:
+            contact_audit.applied(rest, c["contact_urn"])
         out["pushed"] += 1
         out["created"] += int(created)
     if out["pushed"]:
@@ -254,6 +268,7 @@ def run(rest, hub, key, now=None, get=requests.get, force=False, settings=None, 
     todo = approved[:MAX_PER_RUN] if left is None else approved[:max(0, min(MAX_PER_RUN, left))]
     companies = {r["ods_code"]: r.get("hubspot_company_id") for r in rest.select_all("gp_practices", "ods_code,hubspot_company_id", order="ods_code")}
     targets = apollo_targets(rest)
+    decided = contact_audit.decisions(rest)
     out = {"checked": 0, "passed": 0, "failed": 0, "created": 0, "errors": 0, "by_status": {}}
     for c in todo:
         try:
@@ -274,11 +289,15 @@ def run(rest, hub, key, now=None, get=requests.get, force=False, settings=None, 
                 out["waiting_push"] = out.get("waiting_push", 0) + 1
             else:
                 try:
-                    cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), status, targets)
+                    cid, created = hubspot_contact(hub, c, companies.get(c["ods_code"]), status, targets, decided.get(str(c["contact_urn"])))
                     patch.update(hubspot_contact_id=cid, hubspot_status="Imported", hubspot_imported_at=now.isoformat())
                     out["created"] += int(created)
-                except contact_adopt.PossibleDuplicate:   # the result is recorded; the contact waits for a person to decide and nothing is created
+                    if decided.get(str(c["contact_urn"])):
+                        contact_audit.applied(rest, c["contact_urn"])
+                except contact_adopt.PossibleDuplicate as e:   # the result is recorded; the contact waits for a person to decide (Settings > Contact audit) and nothing is created
                     out["review"] = out.get("review", 0) + 1
+                    if not decided.get(str(c["contact_urn"])):
+                        contact_audit.record(rest, c, companies.get(c["ods_code"]), e.candidates)
                 except Exception as e:  # noqa: BLE001  the result is still recorded in Atlas; HubSpot is retried by hand
                     out["errors"] += 1
                     out["last_error"] = str(e)[:200]

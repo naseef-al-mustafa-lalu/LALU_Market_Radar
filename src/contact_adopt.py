@@ -73,8 +73,10 @@ def match(hub, c, company_id):
     for x in company_contacts(hub, company_id):
         xf, xl = norm(x.get("firstname")), norm(x.get("lastname"))
         if xf == f and xl == l:
+            x["how"] = "same name"
             exact.append(x)
         elif partial(f, l, xf, xl):
+            x["how"] = "similar name"
             near.append(x)
     if len(exact) == 1 and not near:
         return "one", exact[0]

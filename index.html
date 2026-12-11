@@ -180,7 +180,7 @@ body.scope-other #data-sub{display:none !important}
 #data-sub [data-d=pricing],#sig-sub [data-s=settings],#ct-sub [data-c=settings]{display:none !important}   /* these live in Admin › Settings */
 .set-head{position:sticky;top:var(--stick,0px);z-index:20;margin-inline:-4px;padding:8px 4px;background:#f2f5f8}   /* the page header (with Save) stays in view while a long section scrolls */
 #set-save{transition:opacity .15s}#set-save:disabled{opacity:.55;cursor:default}
-#set-host > #ct-body,#set-host > #sig-settings,#set-host > #dp-pricing{display:block}
+#set-host > #ct-body,#set-host > #dp-contact-audit,#set-host > #sig-settings,#set-host > #dp-pricing{display:block}
 #set-host > #sig-settings{background:#fff;border:1px solid #e3e8ef;border-radius:14px}
 .usr-pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:#eef2f6;color:#475467}.usr-pill.ok{background:#e7f5ee;color:#0f7a4b}.usr-pill.inv{background:#e8effc;color:#1f4fb8}
 .usr-sel.has{border-color:#30b0c0;background:#f0fafb;font-weight:600}.usr-sel:disabled{opacity:1;background:#f8fafc;color:#475467;cursor:default;border-color:#e3e8ef}
@@ -499,6 +499,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
       </div>
       <div id="dp-connections" class="hidden"><div id="d-runner" class="mb-4"></div></div>   <!-- Connections is its own page; its box moves here (admin.js) -->
       <div id="dp-branches" class="hidden"><div id="d-branches" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4"></div></div>
+      <div id="dp-contact-audit" class="hidden"><div id="ca-body" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4"></div></div>
       <div id="dp-audit" class="hidden"><div id="d-audit" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4"></div></div>
       <div id="dp-mergers" class="hidden"><div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
         <h2 class="font-bold mb-1">Closures &amp; mergers</h2>
@@ -573,6 +574,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
 <script src="js/contacts-nb.js?v=20261203a"></script>
 <script src="js/contacts-apollo.js?v=20261210a"></script>
 <script src="js/data-audit.js?v=20261130v2"></script>
+<script src="js/contact-audit.js?v=20261211"></script>
 <script src="js/data-branches.js?v=20261130v2"></script>
 <script src="js/hubspot.js?v=20261210b"></script>
 <script src="js/hubspot-company.js?v=20261210b"></script>
