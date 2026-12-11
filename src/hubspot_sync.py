@@ -134,9 +134,15 @@ TERM_PROPS = ["closedate", "dealname", "size_discount", "speed_discount", "term_
 LALU_PRODUCTS = {"440423339237", "440425147578", "440434162881", "440498134244"}   # the four Lalu Care products: a deal's line item quantity is the patients it bills
 
 
+ATLAS_SOURCES = ('atlas (oscar)', 'atlas (apollo)')   # what Atlas writes in Incoming Source Detail on the contacts it creates (neverbounce.PROVIDERS)
+
+
 def made_by_atlas(pr):
-    """A HubSpot contact Atlas itself created (the NeverBounce run, from Oscar data): it is already in Atlas, so it is never stored again."""
-    return (pr.get("um_source_detail_1") or "").strip().lower() in ("oscar ai", "lalu atlas") or str(pr.get("um_source_detail_2") or "").startswith("Lalu Atlas Import")
+    """A HubSpot contact Atlas itself created (the NeverBounce run, from Oscar or Apollo data): it is already in Atlas, so it is never stored again. Atlas now says so in Incoming Source Detail ("Atlas (Oscar)" or
+    "Atlas (Apollo)", also copied to Detail 1); contacts it made before the switch-over carry Oscar AI / Lalu Atlas in Detail 1 or "Lalu Atlas Import" in Detail 2."""
+    d1 = (pr.get("um_source_detail_1") or "").strip().lower()
+    return (d1 in ("oscar ai", "lalu atlas") or d1 in ATLAS_SOURCES or (pr.get("incoming_source_detail") or "").strip().lower() in ATLAS_SOURCES
+            or str(pr.get("um_source_detail_2") or "").startswith("Lalu Atlas Import"))
 
 
 def contact_link_updates(ours, by_ods, hs_contacts, hs_ids):
@@ -1409,7 +1415,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
             by_ods.setdefault(ods, []).append(props)
     cids = [str(c["id"]) for cs in by_ods.values() for c in cs]
     to_contacts, to_deals = associations(hub, "contacts", cids), associations(hub, "deals", cids)
-    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2"])
+    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail"])
     deals = read_objects(hub, "deals", [i for v in to_deals.values() for i in v], ["hs_is_closed_won", "hs_is_closed", "amount", "pipeline", "dealname", "hs_lastmodifieddate", *TERM_PROPS])
     link_open_deals(rest, by_ods, to_deals, deals)
     line_qty = deal_line_quantities(hub, won_deal_ids(deals))

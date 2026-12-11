@@ -33,7 +33,7 @@ def run(hub, rest, list_id):
     ours = rest.select_all("contacts", "contact_urn,ods_code,email,hubspot_contact_id,source", order="contact_urn")
     by_id = {str(c["hubspot_contact_id"]): c for c in ours if c.get("hubspot_contact_id")}
     by_email = {(c.get("email") or "").strip().lower(): c for c in ours if c.get("email")}
-    props = read_objects(hub, "contacts", ids, ["email", "um_source_detail_1", "um_source_detail_2", "lifecyclestage"])
+    props = read_objects(hub, "contacts", ids, ["email", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail", "lifecyclestage"])
     comp = contact_companies(hub, ids)
     all_co = sorted({c for v in comp.values() for c in v})
     co = read_objects(hub, "companies", all_co, ["partner_organisation_code", "org_type"])

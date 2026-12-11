@@ -2525,7 +2525,16 @@ def test_hubspot_apollo_contacts_are_found_by_their_hubspot_source_whatever_atla
             seen.append(kw["json"])
             return pages.pop(0)
     assert mo.hubspot_apollo(Hub()) == {"1": "a@x.nhs.net", "3": "c@x.nhs.net"} and seen[1]["after"] == "2"
-    assert seen[0]["filterGroups"][0]["filters"][0] == {"propertyName": "um_source_detail_1", "operator": "EQ", "value": "Apollo"}
+    assert seen[0]["filterGroups"][0]["filters"][0] == {"propertyName": "um_source_detail_1", "operator": "IN", "values": ["Apollo", "Atlas (Apollo)"]}      # the old value and the one Atlas writes now
+
+
+def test_made_by_atlas_knows_the_old_and_the_new_source_values():
+    from src.hubspot_sync import made_by_atlas
+    for pr in ({"um_source_detail_1": "Oscar AI"}, {"um_source_detail_1": "Lalu Atlas"}, {"um_source_detail_2": "Lalu Atlas Import: 2026-11-09"}, {"incoming_source_detail": "Atlas (Oscar)"},
+               {"incoming_source_detail": "Atlas (Apollo)"}, {"um_source_detail_1": "Atlas (Apollo)"}, {"um_source_detail_1": "atlas (oscar)"}):
+        assert made_by_atlas(pr), pr
+    for pr in ({}, {"um_source_detail_1": "Apollo"}, {"um_source_detail_1": "Website"}, {"incoming_source_detail": "Unknown"}):
+        assert not made_by_atlas(pr), pr
 
 
 
