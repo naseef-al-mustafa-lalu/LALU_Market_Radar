@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from .hubspot_sync import SERVICE_OBJECT, Hub, chunks
+from .snapshot_write import changed_only
 
 LEAD_PIPELINE_STAGES = ["new_stage_id_1318266061", "attempting_stage_id_745667965", "connected_stage_id_2058487257", "2218634480", "4992794873", "qualified_stage_id_233247981", "unqualified_stage_id_1675714327"]
 DEAL_STAGES = ["appointmentscheduled", "2158769374", "2218635455", "2218635456", "4099842278", "contractsent", "closedwon", "closedlost"]
@@ -152,8 +153,9 @@ def store(rest, dashboard, kind, records, run_id, now):
         if old is None or str(r.get("modified_at") or "") >= str(old.get("modified_at") or ""):
             newest[r["id"]] = r
     rows = list(newest.values())
-    if rows:
-        rest.upsert("dashboard_sync_snapshot", rows, "dashboard,kind,id", batch=300)
+    written = changed_only(rest, dashboard, kind, rows)   # a row that has not changed is not written again (disk IO)
+    if written:
+        rest.upsert("dashboard_sync_snapshot", written, "dashboard,kind,id", batch=300)
     return len(rows)
 
 
