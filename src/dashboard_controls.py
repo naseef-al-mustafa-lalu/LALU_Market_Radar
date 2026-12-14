@@ -176,7 +176,7 @@ def write_controls(hub, p, outdir, labels, today=None):
         for sid, label in stage_ids(hub, pipe):
             rows.append("%s\t%d" % (named(stages, sid), search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_pipeline_stage", "EQ", sid)]])))
         put(name, H[hdr], rows)
-    count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("hs_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", month_range(shift_month(today, 0))[0]), f(LEAD_STAGE_QUAL, "LT", month_range(shift_month(today, 0))[1])]]))
+    count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("original_lead_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", month_range(shift_month(today, 0))[0]), f(LEAD_STAGE_QUAL, "LT", month_range(shift_month(today, 0))[1])]]))
     # companies by Commercial Model and lifecycle stage (the PuM rule is applied in sync.py)
     comp = search_rows(hub, "companies", [[f("current_subscription", "HAS_PROPERTY")]], ["current_subscription", "lifecyclestage", "patient_list_size"])
     cm = {}
@@ -251,7 +251,7 @@ def live_controls(hub, p, today, labels):
     today = date.fromisoformat(p["today"])
     lo, hi = month_range(shift_month(today, 0))
     for key, pipe in (("leads_new_m", LEAD_PIPE), ("leads_new_r", "1654501563"), ("leads_new_s", STRAT_PIPE)):
-        c[key] = search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_createdate", "GTE", lo), f("hs_createdate", "LT", hi)]])
+        c[key] = search_total(hub, "leads", [[f("original_lead_pipeline", "EQ", pipe), f("hs_createdate", "GTE", lo), f("hs_createdate", "LT", hi)]])   # by the pipeline the lead started in
     mql = f("hs_v2_date_entered_marketingqualifiedlead", "HAS_PROPERTY")
     for name, ym in (("sep", shift_month(today, -2)), ("oct", shift_month(today, -1)), ("nov", shift_month(today, 0))):   # the checks keep the names sep/oct/nov; the months are relative to the run date
         a, b = month_range(ym)
