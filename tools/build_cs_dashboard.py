@@ -196,6 +196,7 @@ pages['ExpansionOffset'] = dict(pages['Expansion'], title='Expansion', script=pa
 PARENT['ExpansionOffset'] = 'Expansion'
 NAV.append(('Expansion', 'Expansion'))   # a page of its own, after Freemium conversion
 cs_bind.fix_profile_figures(pages)   # empty values on a profile read as dashes, not NaN% or null
+cs_bind.yearly_portfolio(pages)   # the five tiles also give the year so far
 cs_bind.month_names_in_text(pages)   # the wording names the month chosen, not October
 cs_bind.month_aware_profiles(pages)   # the Period dropdown on the practice pages lists every month and moves the figures
 pages['Finance']['tpl'] = cs_bind.finance_tiles_first(pages['Finance']['tpl'])   # headline tiles above the charts
@@ -214,6 +215,7 @@ cs_bind.profile_glance_full_width(pages)   # the 'at a glance' text uses the car
 pages['Main']['tpl'] = cs_bind.segs_columns(pages['Main']['tpl'])   # the pilot tile's four health statuses
 pages['Main']['tpl'] = cs_bind.add_other_senders(cs_bind.bind_period_select(pages['Main']['tpl']))   # the Period dropdown lists every month; practices and other senders are listed apart
 pages['Practices']['script'] = cs_bind.month_aware_practices(pages['Practices']['script'])   # All practices follows the chosen month
+pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.yearly_practices(pages['Practices']['tpl'], pages['Practices']['script'])   # the year so far beside the month's columns
 pages['Main']['tpl'] = cs_bind.wire_attention_filters(cs_bind.label_report_type_columns(pages['Main']['tpl']))   # the attention pills filter the list; the type-mix header names the period
 pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Overview's monthly chart takes any number of months (Nov wrapped under Jan, Dec would too)
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():

@@ -95,6 +95,24 @@ def main():
                     pg.wait_for_timeout(300)
                     check(tile_text(fr, label) == first, f"{tab}: choosing the latest month again restores the tile")
             check(all(v > 0 for v in tested.values()), f"both tiles were exercised ({tested})")
+            # the year so far: a practice's Total reports tile and the All practices columns
+            months, shown = DATA["meta"]["months"], 0
+            year = months[-1][:4]
+            for code in [c[2:] for c in DATA if c.startswith("p_") and DATA[c].get("key") == "all"][:60]:
+                prof = DATA["p_" + code]
+                want = sum(v for m, v in zip(months, prof["tot"]) if m[:4] == year)
+                if not want:
+                    continue
+                go({"tab": "Portfolio", "code": code})
+                txt = fr.evaluate("() => document.querySelector('#dash-root').innerText")
+                check(f"{year}: {want:,}" in txt, f"{code} Total reports tile gives the year so far ({year}: {want:,})")
+                shown += 1
+                if shown >= 3:
+                    break
+            check(shown > 0, "a practice's year-so-far tiles were checked")
+            go({"tab": "Practices"})
+            head = fr.evaluate("() => document.querySelector('#dash-root').innerText")
+            check(all(f"{w} ({year})" in head for w in ("Reports", "Fee paying", "Amount")), f"All practices has the Reports, Fee paying and Amount ({year}) columns")
             check(not errs, "no page errors" + ("" if not errs else ": " + " | ".join(errs[:3])))
             b.close()
     finally:
