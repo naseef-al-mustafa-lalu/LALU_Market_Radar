@@ -7,7 +7,6 @@ numbers, never an event, campaign, practice or person's name, because the reposi
            count, and one lead's source. Kept out of the repository on purpose.
 
 Needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HUBSPOT_TOKEN and MONDAY_API_TOKEN. Exit code 1 on any FAIL."""
-import json
 import os
 import sys
 
