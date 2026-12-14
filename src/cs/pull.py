@@ -475,44 +475,46 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         removed = drop_unseen(rest, dashboard, "report_deal", seen)
         if removed:
             notes.append(f"{removed} report deals no longer in HubSpot (or outside the window and no longer in progress) removed from the snapshot")
-    else:
-        # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
-        start_ms, end_ms = _ms(start), _ms(now) + 60000
-        per_pipeline, old, gone = {}, [], []
-        for r in stored_slim(rest, dashboard, P):
-            t = _iso_ms(r["created"]) if r["created"] else None
-            if r["pipe"] not in CS_PIPELINES:
-                gone.append(r["id"])   # a pipeline that is not Customer Success's (read by an earlier version): out of the copy
-            elif t is not None and t < start_ms:
-                if str(r["id"]) not in open_ids:
-                    old.append(r["id"])
-            else:
-                per_pipeline.setdefault(r["pipe"], {})[r["id"]] = t if t is not None else end_ms
-        lap("first stored read (counts)")
-        if gone:
-            rest.delete_in("dashboard_sync_snapshot", "id", gone, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
-            notes.append(f"{len(gone)} report deals of pipelines that are not Customer Success's removed from the snapshot")
-        if old:
-            rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
-            notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")
-        merged = drop_merged(rest, dashboard, recs, P["deal"]["merged"], per_pipeline)   # merges first: they are seen on the surviving deal
-        if merged:
-            notes.append(f"{len(merged)} report deals merged away in HubSpot removed from the snapshot (from hs_merged_object_ids)")
-        budget, waited = Budget(hub_ops, CALL_BUDGET), []
-        for pid in keep_pl:
-            copy = StoredCopy(per_pipeline.get(pid, {}).items())
-            if len(copy.ms) == totals[pid]:
-                continue
-            name = labels["deal_pipelines"][pid]
-            res = reconcile_pipeline(rest, budget, dashboard, P, pid, copy, start, end_ms, deal_props, run_id, now, waited)
-            where = ", ".join(res["months"]) or "no month"
-            if res["stopped"]:
-                notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; the {CALL_BUDGET}-call budget was spent while reconciling (months {where}: {res['added']} added, {res['removed']} removed so far), the rest waits for the next run")
-            elif res["final"] and res["final"][0] != res["final"][1]:
-                notes.append(f"pipeline {name}: still differs after reconciling months {where} (HubSpot {res['final'][0]:,}, snapshot {res['final'][1]:,}; {res['added']} added, {res['removed']} removed" + ("; waited once for HubSpot's counts to settle" if res["waited"] else "") + ")")
-            else:
-                notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
-    lap("drop unseen" if full else "merges, reconcile")
+    # both modes: stored deals from before the window are dropped, merges removed, and each pipeline's count is checked against HubSpot's and reconciled by ID
+    # stored deals from before the window (it moves on 1 January) are dropped now, and never counted
+    start_ms, end_ms = _ms(start), _ms(now) + 60000
+    per_pipeline, old, gone = {}, [], []
+    for r in stored_slim(rest, dashboard, P):
+        t = _iso_ms(r["created"]) if r["created"] else None
+        if r["pipe"] not in CS_PIPELINES:
+            gone.append(r["id"])   # a pipeline that is not Customer Success's (read by an earlier version): out of the copy
+        elif t is not None and t < start_ms:
+            if str(r["id"]) not in open_ids:
+                old.append(r["id"])
+        else:
+            per_pipeline.setdefault(r["pipe"], {})[r["id"]] = t if t is not None else end_ms
+    lap("first stored read (counts)")
+    if gone:
+        rest.delete_in("dashboard_sync_snapshot", "id", gone, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+        notes.append(f"{len(gone)} report deals of pipelines that are not Customer Success's removed from the snapshot")
+    if old:
+        rest.delete_in("dashboard_sync_snapshot", "id", old, extra={"dashboard": f"eq.{dashboard}", "kind": "eq.report_deal"})
+        notes.append(f"{len(old)} report deals created before {start.date().isoformat()} (outside the window and no longer in progress) removed from the snapshot")
+    merged = drop_merged(rest, dashboard, recs, P["deal"]["merged"], per_pipeline)   # merges first: they are seen on the surviving deal
+    if merged:
+        notes.append(f"{len(merged)} report deals merged away in HubSpot removed from the snapshot (from hs_merged_object_ids)")
+    budget, waited = Budget(hub_ops, CALL_BUDGET), []
+    for pid in keep_pl:
+        copy = StoredCopy(per_pipeline.get(pid, {}).items())
+        if len(copy.ms) == totals[pid]:
+            continue
+        name = labels["deal_pipelines"][pid]
+        res = reconcile_pipeline(rest, budget, dashboard, P, pid, copy, start, end_ms, deal_props, run_id, now, waited)
+        where = ", ".join(res["months"]) or "no month"
+        if res["final"]:
+            totals[pid] = res["final"][0]   # HubSpot's count up to this run's cut-off: a deal created while the run was reading belongs to the next run
+        if res["stopped"]:
+            notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; the {CALL_BUDGET}-call budget was spent while reconciling (months {where}: {res['added']} added, {res['removed']} removed so far), the rest waits for the next run")
+        elif res["final"] and res["final"][0] != res["final"][1]:
+            notes.append(f"pipeline {name}: still differs after reconciling months {where} (HubSpot {res['final'][0]:,}, snapshot {res['final'][1]:,}; {res['added']} added, {res['removed']} removed" + ("; waited once for HubSpot's counts to settle" if res["waited"] else "") + ")")
+        else:
+            notes.append(f"pipeline {name}: the snapshot's count differed from HubSpot's; reconciled months {where} by ID ({res['added']} added, {res['removed']} removed, {budget.used} HubSpot calls so far)")
+    lap("merges, reconcile")
     # the companies of every stored report deal (practices): read again each run, they are few
     co_ids = set()
     for r in stored_slim(rest, dashboard, P):
