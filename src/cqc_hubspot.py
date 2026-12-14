@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from .common import Rest
 from .hubspot_sync import Hub, add_notes, chunks, note_text
 
-PROVIDER_PROP, LOCATION_PROP, PROVIDER_LABEL = "cqc_id", "cqc_location_id", "CQC Provider ID"
+PROVIDER_PROP, LOCATION_PROP, PROVIDER_LABEL = "cqc_id", "cqc_location_id", "CQC ID"
 OPERATING = "operating provider"
 MAX_NEW_PROVIDERS = 300   # a guard: far more than the ~160 expected means something is wrong
 CQC_ID = re.compile(r"^1-\d{3,12}$")
@@ -140,7 +140,7 @@ def build_plan(hub, rest):
 
 
 def apply_plan(hub, plan, provs):
-    done = {"label_renamed": False}
+    done = {}
     label = operating_label(hub)
     if not label:
         raise RuntimeError('HubSpot has no company-to-company label "Operating Provider"; nothing was written')
@@ -150,9 +150,6 @@ def apply_plan(hub, plan, provs):
         if plan.get("property_missing"):
             hub.call("POST", "/crm/v3/properties/companies", json={"name": PROVIDER_PROP, "label": PROVIDER_LABEL, "type": "string", "fieldType": "text", "groupName": "companyinformation"})
             done["property_created"] = True
-        else:
-            hub.call("PATCH", f"/crm/v3/properties/companies/{PROVIDER_PROP}", json={"label": PROVIDER_LABEL})
-            done["label_renamed"] = True
     except Exception as e:  # noqa: BLE001
         done["label_error"] = str(e)[:200]
     notes, created = [], 0
