@@ -47,7 +47,7 @@ def leads_per_slug(lead_attr):
     return out
 
 
-def release_failures(expected, activity, lead_attr, prosp):
+def release_failures(expected, activity, lead_attr, prosp, deal_attr=None):
     """Fixed release-day figures against the published datasets: [(label, wanted, got)]."""
     bad, items = [], {i.get("slug"): i for i in activity.get("items", []) if i.get("slug")}
     for n, (slug, want) in enumerate(sorted((expected.get("items") or {}).items()), 1):
@@ -64,6 +64,11 @@ def release_failures(expected, activity, lead_attr, prosp):
         got = [a for a in (lead_attr.get("leads") or {}).values() if a.get("d2") == w["slug"]]
         if not got or not any(a.get("c") == w["c"] for a in got):
             bad.append((f"release lead source {n}", w["c"], sorted({a.get("c") for a in got})))
+    for n, w in enumerate(expected.get("deals") or [], 1):   # a deal checked by its HubSpot id, never by name
+        got = ((deal_attr or {}).get("deals") or {}).get(str(w["id"])) or {}
+        for k in ("c", "d2"):
+            if k in w and got.get(k) != w[k]:
+                bad.append((f"release deal {n} {k}", w[k], got.get(k)))
     return bad
 
 
@@ -77,7 +82,7 @@ def main(mode="live"):
         results.append(ok)
         print(("PASS " if ok else "FAIL ") + msg)
 
-    activity, lead_attr, prosp = published(rest, "mkt_activity"), published(rest, "lead_attr"), published(rest, "prosp_leads")
+    activity, lead_attr, prosp, deal_attr = published(rest, "mkt_activity"), published(rest, "lead_attr"), published(rest, "prosp_leads"), published(rest, "deal_attr")
     for name, v in (("mkt_activity", activity), ("lead_attr", lead_attr), ("prosp_leads", prosp)):
         check(v is not None, f"{name} is published")
     if None in (activity, lead_attr, prosp):
@@ -86,9 +91,9 @@ def main(mode="live"):
     if mode == "release":
         row = rest.select_all("kv_state", "value", order="key", params={"key": f"eq.{RELEASE_KEY}"})
         check(bool(row), "the release-day figures are held in Atlas")
-        for label, want, got in release_failures(row[0]["value"], activity, lead_attr, prosp) if row else []:
+        for label, want, got in release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr) if row else []:
             check(False, f"{label}: expected {want}, published {got}")
-        if row and not release_failures(row[0]["value"], activity, lead_attr, prosp):
+        if row and not release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr):
             check(True, "every release-day figure matches the published datasets")
     else:
         board, why = monday_activity.dataset()

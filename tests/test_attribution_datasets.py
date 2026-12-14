@@ -155,3 +155,11 @@ def test_acceptance_comparisons_use_made_up_figures():
     prosp = [{"camp": "camp-x"}, {"camp": "camp-x"}]
     assert release_failures(want, act, la, prosp) == []
     assert [b[0] for b in release_failures({"items": {"ev-a": {"leads": 6}}, "prosp": {"camp-x": 3}}, act, la, prosp)] == ["release item 1 leads", "release campaign 1 leads"]
+
+
+def test_a_release_deal_is_checked_by_id():
+    from src.attribution_check import release_failures
+    da = {"deals": {"501": {"c": "Event", "d2": "ev-a"}}}
+    ok = release_failures({"deals": [{"id": "501", "c": "Event", "d2": "ev-a"}]}, {"items": []}, {"leads": {}}, [], da)
+    bad = release_failures({"deals": [{"id": "502", "c": "Event"}]}, {"items": []}, {"leads": {}}, [], da)
+    assert ok == [] and bad == [("release deal 1 c", "Event", None)]

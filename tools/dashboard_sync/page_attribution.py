@@ -165,6 +165,137 @@ def _once(text, old, new, what):
     return text.replace(old, new)
 
 
+
+# ---- second pass (after the first browser check of the live page): drill-downs by session, slugs of sessions, names, column order, the Qualified tables, the touch toggles, the lead-based
+# source filters, Not recorded on New Business deals. Applied on top of the first pass; a page that has the first pass has its blocks replaced.
+MARK_V2 = "/*ATTR-V2*/"
+
+HELPERS2_JS = MARK_V2 + r"""
+/*ATTR-HELPERS*/
+const ATA = () => L.rows('lead_attr') || {};
+const atLbl = (f, v) => (v ? (((ATA().labels || {})[f] || {})[v] || v) : '');
+const LAT = (id) => (((ATA().leads) || {})[String(id)] || {});
+const DAT = (id) => ((((L.rows('deal_attr') || {}).deals) || {})[String(id)]);
+const actSlugs = (it) => String((it && it.slug) || '').split(',').map((x) => x.trim()).filter(Boolean);   /* a board item can list several slugs, comma separated */
+const actItem = (slug) => { for (const x of ((L.rows('mkt_activity') || {}).items || [])) { if (actSlugs(x).includes(slug)) return x; for (const q of (x.sessions || [])) if (actSlugs(q).includes(slug)) return q; } return null; };
+const campName = (slug) => { if (!slug) return '–'; const it = actItem(slug); return it ? it.name : slug; };
+const srcTxt = (a) => (a && a.c ? atLbl('c', a.c) + (a.d1 ? ' · ' + atLbl('d1', a.d1) : '') : '–');
+const ctTxt = (a) => (a && a.ct ? atLbl('ct', a.ct) + (a.ctd ? ' · ' + atLbl('ctd', a.ctd) : '') : '–');
+let _dtKey = null, _dtMap = null;
+const dtMap = () => { const a = L.rows('deals_open'); if (_dtKey !== a) { _dtKey = a; _dtMap = new Map((Array.isArray(a) ? a : []).map((x) => [String(x.id), x.dtype || ''])); } return _dtMap; };
+const isNB = (r) => /new business/i.test(r.dtype || dtMap().get(String(r.id)) || '');
+const dealSrc = (r) => { const a = DAT(r.id); return a ? srcTxt(a) : (isNB(r) ? 'Not recorded' : 'n/a'); };
+const dealOrigin = (r) => { const a = DAT(r.id); return a ? (a.op ? (((L.rows('deal_attr') || {}).labels || {}).op || {})[a.op] || atLbl('op', a.op) || a.op : '–') : (isNB(r) ? 'Not recorded' : 'n/a'); };
+let _cidKey = null, _cidMap = null;
+const cidLead = () => { const a = L.rows('mql_leads_a'), b = L.rows('mql_leads_b'); if (_cidKey !== a) { _cidKey = a; _cidMap = new Map(); [].concat(a || [], b || []).forEach((l) => { if (l.cid && !_cidMap.has(String(l.cid))) _cidMap.set(String(l.cid), l.id); }); } return _cidMap; };
+const mkLA = (r) => LAT(cidLead().get(String(r.id)) || '');
+"""
+
+ACTIVITY2_JS = MARK_A + r"""
+const actOpen = new Set();
+let actSel = null;
+const actWin = () => { const B = L.base(), all = L.rangeKey() === 'all' && !dash.params().month; return { all, lo: B.days ? B.days[0] : B[0] + '-01', hi: B.days ? B.days[1] : B[B.length - 1] + '-31' }; };
+const actIn = (it, w) => { if (w.all) return true; if (!it.start) return false; return it.start <= w.hi && (it.end || it.start) >= w.lo; };
+const gbp0 = (v) => '£' + L.n(Math.round(v));
+const gbp2 = (v) => '£' + L.n(Math.round(v * 100) / 100);
+const actNum = (v) => (v === undefined || v === null ? '–' : L.n(v));
+const actAllSlugs = (it) => actSlugs(it).concat((it.sessions || []).reduce((a, q) => a.concat(actSlugs(q)), []));
+const actCols = (open) => {
+const c = (h, k, f) => ({ h, num: 1, f: (r) => (r.foot && r[k] === undefined ? '' : (f || actNum)(r[k])), s: (r) => (r[k] === undefined || r[k] === null ? -1 : r[k]) });
+const ratio = (h, f) => ({ h, num: 1, f: (r) => { const v = f(r); return v === null ? '–' : v.txt; }, s: (r) => { const v = f(r); return v === null ? -1 : v.n; } });
+const per = (num, den) => (r) => (r[num] === undefined || r[num] === null || !r.cost || !r[den] ? null : { n: r.cost / r[den], txt: gbp2(r.cost / r[den]) });
+return [{ h: 'Name', w: 260, min: 140, f: (r) => (r.sess ? '↳ ' + r.name : (r.hasSess ? (open.has(r.id) ? '▾ ' : '▸ ') : '') + r.name), s: (r) => r.name },
+{ h: 'Dates', f: (r) => (r.foot ? '' : r.start ? r.start + (r.end && r.end !== r.start ? ' – ' + r.end : '') : r.date || '–'), s: (r) => r.start || r.date || '' },
+c('Registrations', 'regs'), c('Attended', 'att'), c('Leads', 'leads'), c('MQLs', 'mqls'), c('MQL PuM', 'mql_pum'), c('Deals', 'deals'), c('Won', 'won'), c('Won PuM', 'won_pum'),
+c('Won value', 'won_val', (v) => (v === undefined || v === null ? '–' : gbp0(v))),
+c('Cost', 'cost', (v) => (v ? gbp0(v) : '–')), ratio('Cost per lead', per('cost', 'leads')), ratio('Cost per deal', per('cost', 'deals')),
+ratio('ROI', (r) => (r.won_val === undefined || r.won_val === null || !r.cost ? null : { n: r.won_val / r.cost, txt: (r.won_val / r.cost).toFixed(1) + '×' })),
+c('Open pipeline', 'open', (v) => (v === undefined || v === null ? '–' : gbp0(v)))];
+};
+D('tbl_activity', ['mkt_activity', 'lead_attr', 'mql_leads_a', 'mql_leads_b', 'prosp_leads'], (el) => {
+const A = L.rows('mkt_activity') || {}, w = actWin();
+const draw = () => {
+el.replaceChildren();
+const nn = document.createElement('div'); nn.className = 'note';
+nn.textContent = 'monday ROI board as of ' + (A.asof ? A.asof.slice(0, 10) + (A.asof.length > 10 ? ' ' + A.asof.slice(11, 16) + ' UTC' : '') : 'an unknown date') + '. Figures are the board’s own; cost exists only there.';
+el.appendChild(nn);
+const items = (A.items || []).filter((it) => actIn(it, w));
+if (!items.length) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = (A.items || []).length ? 'Nothing on the board in this Period' : 'The monday board has not been read yet'; el.appendChild(p); return; }
+(A.groups || ['Events', 'Webinars', 'Campaigns']).forEach((g) => {
+const its = items.filter((it) => it.group === g);
+if (!its.length) return;
+const rows = [];
+its.forEach((it) => { rows.push(Object.assign({ hasSess: !!(it.sessions && it.sessions.length) }, it)); if (actOpen.has(it.id)) (it.sessions || []).forEach((q) => rows.push(Object.assign({}, q, { sess: true, id: it.id + ':' + q.id }))); });
+const sum = (k) => { const v = its.map((it) => it[k]).filter((x) => x !== undefined && x !== null); return v.length ? d3.sum(v) : undefined; };
+const tot = { name: 'Total (' + L.n(its.length) + ')', foot: true, regs: sum('regs'), att: sum('att'), leads: sum('leads'), mqls: sum('mqls'), mql_pum: sum('mql_pum'), deals: sum('deals'), won: sum('won'), won_pum: sum('won_pum'), won_val: sum('won_val'), open: sum('open'), cost: sum('cost') };
+const h = document.createElement('h4'); h.textContent = g; el.appendChild(h);
+const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase(); el.appendChild(box);
+L.table(box, actCols(actOpen), rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel,
+onRow: (r) => { if (r.foot) return; if (r.hasSess) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } actSel = r.id !== actSel && (r.sess ? actSlugs(r).length : actAllSlugs(r).length) ? r.id : null; draw(); } });
+});
+if (actSel) {
+const parts = String(actSel).split(':'), it = (A.items || []).find((x) => x.id === parts[0]), q = parts[1] && it ? (it.sessions || []).find((y) => y.id === parts[1]) : null, sl = q ? actSlugs(q) : it ? actAllSlugs(it) : [];
+const ids = Object.keys((ATA().leads) || {}).filter((i) => sl.includes(ATA().leads[i].d2));
+const nm = new Map([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b'), L.rows('prosp_leads')).map((r) => [String(r.id), r]));
+const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, ATA().leads[i])).sort((a, b) => ((a.created || '') < (b.created || '') ? 1 : -1));
+const h = document.createElement('h4'); h.textContent = 'Leads from ' + (q ? q.name : it ? it.name : '') + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
+L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || '–', s: (r) => r.created || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
+{ h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});
+}
+};
+draw();
+}, true);
+"""
+
+STICKY_CSS = "#tbl-activity table th:first-child,#tbl-activity table td:first-child{position:sticky;left:0;z-index:2;background:var(--color-bg)}"
+
+
+def apply_v2(page):
+    """The second pass on a page that has the first (see above). Idempotent through MARK_V2."""
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, s in enumerate(scripts) if "const D = (name, ids, fn, chart)" in s)
+    s2 = scripts[n2]
+    if MARK_V2 in s2:
+        return page
+    # 1. the first pass's helper and activity blocks are replaced by the second pass's
+    s2, k = re.subn(r"/\*ATTR-HELPERS\*/.*?const dealOrigin = [^\n]*\n", lambda m: HELPERS2_JS.lstrip("\n"), s2, count=1, flags=re.S)
+    if k != 1:
+        raise SystemExit("page_attribution: the first pass's helpers were not found")
+    a, b = s2.index(MARK_A), s2.index("/*ATTR-PROSP*/")
+    s2 = s2[:a] + ACTIVITY2_JS.lstrip("\n") + s2[b:]
+    # 2. Lead source group rows filter the Marketing charts (the group of the contact's lead)
+    s2 = _once(s2, "}], out, { foot: { k: 'Total', n: tot, top: true } }); }, true);\nD('ch_mkct'",
+               "}], out, { sel: (r) => r.top && r.k === dash.params().mkattr, onRow: (r) => { if (r.top && !/^Unknown/.test(r.k)) mkPick('mkattr')(r.k); }, foot: { k: 'Total', n: tot, top: true } }); }, true);\nD('ch_mkct'", "the Lead source group table")
+    # 3. the Qualified leads tables (and every table built on leadBase): the lead's own source and campaign
+    s2 = _once(s2, "{ h: 'Source', w: 130, f: tl(srcOf) }, { h: 'Campaign', w: 170, f: tl((r) => r.camp || '\\u2013') }]",
+               "{ h: 'Lead source', w: 150, f: tl((r) => srcTxt(LAT(r.id))) }, { h: 'Campaign / event', w: 190, f: tl((r) => campName(LAT(r.id).d2)) }]", "the Qualified tables' columns")
+    s2 = _once(s2, "const QD = ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b', 'lead_labels'];", "const QD = ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b', 'lead_labels', 'lead_attr', 'mkt_activity'];", "the Qualified tables' dataset list")
+    for d in ("tbl_quall", "tbl_qualo"):
+        html = _add_sources(html, d, "lead_attr mkt_activity")
+    # 4. the Origination charts and every filter by source use the lead's own source (the contact's touch only when a lead has none); the touch toggle on the Marketing charts goes
+    s2 = _once(s2, "const srcOf = (r) => (tsrc() === 'last' ? r.lc : r.fc) || 'Not recorded';", "const srcOf = (r) => { const a = LAT(r.id); return a.c ? atLbl('c', a.c) : ((tsrc() === 'last' ? r.lc : r.fc) || 'Not recorded'); };", "the source of a lead")
+    s2 = _once(s2, "m = L.by(leadsNoSrc(L.base()), (r) => r[kd] || 'Not recorded', () => 1);", "m = L.by(leadsNoSrc(L.base()), (r) => (LAT(r.id).d1 ? atLbl('d1', LAT(r.id).d1) : (r[kd] || 'Not recorded')), () => 1);", "the source detail chart")
+    s2 = _once(s2, "const SSD = ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b'];", "const SSD = ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b', 'lead_attr'];", "the source chart dataset list")
+    s2 = _once(s2, "mkLast = () => dash.params().mktouch === 'last';", "mkLast = () => false;", "the Marketing touch switch")
+    s2 = _once(s2, "const MKS = ['mkt_daily', 'mkt_mql', 'mql_action', 'mkt_mql_lt'];", "const MKS = ['mkt_daily', 'mkt_mql', 'mql_action', 'mkt_mql_lt', 'lead_attr', 'mql_leads_a', 'mql_leads_b'];", "the Marketing dataset list")
+    s2 = _once(s2, "const MKD = { mksrc: (r) => r.src || 'Other', mksd: (r) => unEnt(r.sd) || 'Not recorded', mklsrc: (r) => mkLT(r)[0] || 'Not recorded', mklsd: (r) => unEnt(mkLT(r)[1]) || 'Not recorded',",
+               "const MKD = { mksrc: (r) => { const a = mkLA(r); return a.c ? atLbl('c', a.c) : (r.src || 'Other'); }, mksd: (r) => { const a = mkLA(r); return a.d1 ? atLbl('d1', a.d1) : (unEnt(r.sd) || 'Not recorded'); }, mklsrc: (r) => MKD.mksrc(r), mklsd: (r) => MKD.mksd(r),", "the Marketing filters")
+    s2 = _once(s2, "mkattr: (r) => (r.ms ? 'Marketing sourced' : r.mi ? 'Marketing influenced' : 'Neither'),", "mkattr: (r) => { const a = mkLA(r); return a.c ? (((ATA().labels || {}).group || {})[a.c] || 'Other') : 'Unknown'; },", "the sourced or influenced filter")
+    s2 = _once(s2, "const mkLeadRows = (ms) => { const pp = dash.params(), src = pp.mksrc || null, exIm = pp.mkximp === 'on' && !src, camp = pp.campaign || null; return [].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b')).filter((r) => ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created) && (!camp || r.camp === camp) && (!src || r.fc === src) && (!exIm || r.fc !== 'Import')); };",
+               "const mkLeadRows = (ms) => { const pp = dash.params(), src = pp.mksrc || null, exIm = pp.mkximp === 'on' && !src, camp = pp.campaign || null; return [].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b')).filter((r) => ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created) && (!camp || r.camp === camp) && (!src || srcOf(r) === src) && (!exIm || LAT(r.id).c !== 'Import')); };", "the MQL leads filter")
+    s2 = _once(s2, "{ h: mkLast() ? 'Latest-touch source' : 'First-touch source', f: (r) => (mkLast() ? MKD.mklsrc(r) : r.src || '–') }, { h: mkLast() ? 'Latest-touch detail' : 'First-touch detail', f: (r) => (mkLast() ? MKD.mklsd(r) : unEnt(r.sd) || '–') },",
+               "{ h: 'Lead source', f: (r) => MKD.mksrc(r) }, { h: 'Lead source detail', f: (r) => MKD.mksd(r) },", "the MQL contacts table source columns")
+    html = re.sub(r'<div class="seg" data-seg="mktouch"[^>]*>.*?</div>', "", html, flags=re.S)
+    html = html.replace('First touch <b data-draw="chip_mksrc">', 'Lead source <b data-draw="chip_mksrc">').replace('Latest touch <b data-draw="chip_mklsrc">', 'Lead source <b data-draw="chip_mklsrc">')
+    html = re.sub(r'(data-source=")([^"]*\b(?:mql_leads_a|mql_rows_a|mkt_mql)\b[^"]*)(")', lambda m: m.group(1) + " ".join(m.group(2).split() + [x for x in ("lead_attr",) if x not in m.group(2).split()]) + m.group(3), html)
+    html = re.sub(r'(data-source=")([^"]*\bmkt_mql\b[^"]*)(")', lambda m: m.group(1) + " ".join(m.group(2).split() + [x for x in ("mql_leads_a", "mql_leads_b") if x not in m.group(2).split()]) + m.group(3), html)
+    if "#tbl-activity table th:first-child" not in html:
+        html = html.replace("</style>", STICKY_CSS + "</style>", 1)
+    scripts[n2] = s2.replace("/*ATTR-ACTIVITY*/", "/*ATTR-ACTIVITY*/", 1) + ("\n" if not s2.endswith("\n") else "") + MARK_V2 + "\n"
+    return dict(page, html=html, scripts=scripts)
+
+
 def _sub_all(text, old, new, count, what):
     if text.count(old) != count:
         raise SystemExit("page_attribution: %s found %d times, expected %d" % (what, text.count(old), count))
@@ -239,7 +370,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return dict(page, html=html, scripts=scripts)
+    return apply_v2(dict(page, html=html, scripts=scripts))
 
 
 def live(apply_it):
