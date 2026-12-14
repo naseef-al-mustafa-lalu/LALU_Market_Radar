@@ -174,7 +174,8 @@ def write_controls(hub, p, outdir, labels, today=None):
     for name, pipe, hdr in (("ctl_lead_stages", LEAD_PIPE, "ctl_lead_stages"), ("ctl_strat_stages", STRAT_PIPE, "ctl_strat_stages")):
         rows = []
         for sid, label in stage_ids(hub, pipe):
-            rows.append("%s\t%d" % (named(stages, sid), search_total(hub, "leads", [[f("hs_pipeline", "EQ", pipe), f("hs_pipeline_stage", "EQ", sid)]])))
+            by = "original_lead_pipeline" if pipe == LEAD_PIPE else "hs_pipeline"   # MQL leads are those that started in the MQL pipeline (their stage is where they are now); Strategic is the current Strategic pipeline
+            rows.append("%s\t%d" % (named(stages, sid), search_total(hub, "leads", [[f(by, "EQ", pipe), f("hs_pipeline_stage", "EQ", sid)]])))
         put(name, H[hdr], rows)
     count_file("ctl_lead_qual_month", search_total(hub, "leads", [[f("original_lead_pipeline", "EQ", LEAD_PIPE), f(LEAD_STAGE_QUAL, "GTE", month_range(shift_month(today, 0))[0]), f(LEAD_STAGE_QUAL, "LT", month_range(shift_month(today, 0))[1])]]))
     # companies by Commercial Model and lifecycle stage (the PuM rule is applied in sync.py)

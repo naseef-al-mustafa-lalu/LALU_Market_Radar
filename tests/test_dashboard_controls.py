@@ -57,7 +57,7 @@ def test_write_controls_feeds_the_reader(tmp_path, monkeypatch):
     deals = [{"pipeline": "default", "dealstage": "closedwon", "hs_is_closed": "true", "hs_is_closed_won": "true", "amount": "100", "contracted_patient_list_size": "10", "closedate": "2026-02-01", "createdate": "2025-11-01T00:00:00Z", "hs_acv": "5"},
              {"pipeline": "default", "dealstage": "closedlost", "hs_is_closed": "true", "hs_is_closed_won": "false", "closedate": "2026-03-01", "createdate": "2025-12-01T00:00:00Z"},
              {"pipeline": "default", "dealstage": "x", "hs_is_closed": "false", "hs_is_closed_won": "false", "amount": "50", "patient_list_size": "7", "createdate": "2026-01-01T00:00:00Z"}]
-    leads = [{"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id"}, {"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "qualified-stage-id", DC.LEAD_STAGE_QUAL: "2026-11-05T00:00:00Z", "hs_object_id": "l2"}]
+    leads = [{"hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id"}, {"hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "qualified-stage-id", DC.LEAD_STAGE_QUAL: "2026-11-05T00:00:00Z", "hs_object_id": "l2"}]
     leads[0]["hs_object_id"] = "l1"
     companies = [{"current_subscription": "PAYG", "lifecyclestage": "customer", "patient_list_size": "100"}]
     hub = FakeHub({"contacts": contacts, "deals": deals, "leads": leads, "companies": companies, "lead_contacts": {"l1": ["c1"]}})
