@@ -117,3 +117,41 @@ def test_fetch_reads_every_page():
 def test_no_token_is_a_note_not_a_failure():
     payload, why = MA.dataset(env={})
     assert payload is None and "MONDAY_API_TOKEN" in why
+
+
+class _Hub:
+    def __init__(self, total):
+        self.total, self.bodies = total, []
+
+    def call(self, method, path, json=None):
+        self.bodies.append(json)
+        return {"total": self.total}
+
+
+def test_pre_publish_checks_count_only_and_monday_is_a_warning():
+    from src.dashboard_build import attribution_checks
+    snap = {"lead": {"1": {}, "2": {}, "3": {}}}
+    out = {"lead_attr": {"leads": {"1": {"c": "Event", "d2": "ev-a"}, "2": {"c": "Sales"}, "3": {"c": "Event", "d2": "ev-a"}}},
+           "prosp_leads": [{"id": "2"}], "mkt_activity": {"items": [{"slug": "ev-a", "leads": 2}, {"slug": "ev-b", "leads": 5}, {"name": "no slug"}]}}
+    hub = _Hub(1)
+    checks, warns = attribution_checks(hub, snap, out)
+    assert [c["agree"] for c in checks] == [True, True]
+    assert len(hub.bodies[0]["filterGroups"]) == 2           # in the Prospecting pipeline now, or created in it
+    assert len(warns) == 1 and "1 of 2" in warns[0]         # only the item whose Leads differ; monday never blocks
+    snap["lead"]["4"] = {}                                   # a lead with no attribution at all: the check fails
+    checks, _ = attribution_checks(_Hub(2), snap, out)
+    assert [c["agree"] for c in checks] == [False, False]
+
+
+def test_acceptance_comparisons_use_made_up_figures():
+    from src.attribution_check import compare_with_board, leads_per_slug, release_failures
+    act = {"items": [{"id": "1", "slug": "ev-a", "leads": 5, "mqls": 4, "deals": 2, "won": 1, "won_val": 1000}, {"id": "2", "slug": "ev-b", "leads": 3, "mqls": 1, "deals": 0, "won": 0}]}
+    board = {"items": [{"id": "1", "leads": 5, "mqls": 4, "deals": 2, "won": 1}, {"id": "2", "leads": 4, "mqls": 1, "deals": 0, "won": 0}]}
+    assert compare_with_board(act, board) == [(2, "leads", 3, 4)]
+    assert compare_with_board(act, {"items": []})[0][1] == "missing from the board"
+    la = {"leads": {"1": {"c": "Event", "d2": "ev-a"}, "2": {"c": "Event", "d2": "ev-a"}, "3": {"c": "Sales"}}}
+    assert leads_per_slug(la) == {"ev-a": 2}
+    want = {"items": {"ev-a": {"leads": 5, "won_val": 1000}}, "prosp": {"camp-x": 2}, "lead_sources": [{"slug": "ev-a", "c": "Event"}]}
+    prosp = [{"camp": "camp-x"}, {"camp": "camp-x"}]
+    assert release_failures(want, act, la, prosp) == []
+    assert [b[0] for b in release_failures({"items": {"ev-a": {"leads": 6}}, "prosp": {"camp-x": 3}}, act, la, prosp)] == ["release item 1 leads", "release campaign 1 leads"]

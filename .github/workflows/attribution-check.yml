@@ -1,0 +1,27 @@
+name: Attribution check
+# Counts only in the log (the repository is public): PASS / FAIL lines carry numbers, never names.
+# live = mkt_activity against the monday board now, and lead_attr per slug against HubSpot; release = the fixed release-day figures held in Atlas.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'live (default) or release (release day only: fixed figures held in Atlas)'
+        required: false
+        default: 'live'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Compare the published attribution datasets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          MONDAY_API_TOKEN: ${{ secrets.MONDAY_API_TOKEN }}
+        run: python -m src.attribution_check "${{ inputs.mode }}"
