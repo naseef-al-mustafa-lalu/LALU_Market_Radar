@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 UK = ZoneInfo("Europe/London")
 CONV_PIPELINE = "Conversion (CS) Pipeline"
-CONV_STAGES = ("Confirmed Conversion", "Contract Sent", "Closed Won", "Closed Lost")   # stages whose dates and times the page shows
+CONV_STAGES = ("Awaiting Conversion Decision", "Contract Sent", "Closed Won", "Closed Lost")   # stages whose dates and times the page shows
 
 # ---------------- Tasks ----------------
 FLOW = {'Customer Success - Inactive User Process Workflow': 'Inactive user process', 'UM | In Contract Success Flow': 'In-contract success flow'}
@@ -113,7 +113,7 @@ def build_pipeline(rows):
             'amount': num(r.get('Amount')), 'pum': num(r.get('Contracted Patient List Size')), 'term': num(r.get('Term Length (Years)')),
             'created': day(r.get('Create Date')), 'close': day(r.get('Close Date')), 'won': won_at, 'lost': lost_at,
             'days': num(r.get('Days to Close')), 'open': r.get('Is Open (numeric)') == '1', 'prob': num(r.get('Deal probability')),
-            'contacts': r.get('Associated Contacts') or '', 'hConfirmed': hours(r.get('Cumulative time in "Confirmed Conversion (Conversion (CS) Pipeline)"')),
+            'contacts': r.get('Associated Contacts') or '', 'hConfirmed': hours(r.get('Cumulative time in "Awaiting Conversion Decision (Conversion (CS) Pipeline)"')),
             'hContract': hours(r.get('Cumulative time in "Contract Sent (Conversion (CS) Pipeline)"')),
             'sentAt': day(r.get('Date entered "Contract Sent (Conversion (CS) Pipeline)"')),
         })

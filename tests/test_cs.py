@@ -100,6 +100,10 @@ def test_profile_is_the_practice_own():
     assert p["feeYes"] == [4, 5]      # the fee-paying reports of each month, shown beside the share on a freemium profile
     assert p["tot"] == [4, 5] and p["rej"] == [0, 1] and p["rejR"] == {"Duplicate Request": 1}
     assert p["subAll"] == round(12000 * 0.1 * 0.95) and p["cover"]["oct"] == round(160 / 1000 * 100)
+    sep, octo = p["byM"]
+    assert sum(sep["octTypes"].values()) == 4 and sum(octo["octTypes"].values()) == 5 and sep["rejR"] == {} and octo["rejR"] == {"Duplicate Request": 1}   # each month has its own report types and rejection reasons
+    assert octo["octTypes"] == p["octTypes"] and octo["rejR"] == p["rejR"] and octo["feeSub"] == p["feeSub"]                                              # the latest month is the one the page showed before
+    assert sep["octTypes"] != octo["octTypes"] or sep["octCompTypes"] != octo["octCompTypes"]
 
 
 def test_guarded_hub_refuses_anything_off_the_allowlist():
@@ -169,7 +173,7 @@ def made_up_portals():
                     {"0-162": [{"id": "SP", "label": "eMR+ Service (Subscription)", "stages": [{"id": "st1", "label": "In Contract"}]},
                                {"id": "FP", "label": "eMR+ Service (Freemium & PAYG)", "stages": [{"id": "st2", "label": "Freemium utilising"}]}],
                      "deals": [{"id": "CV", "label": "Conversion (CS) Pipeline", "stages": [{"id": s, "label": label} for s, label in
-                                                                                       (("31", "Confirmed Conversion"), ("32", "Contract Sent"), ("33", "Closed Won"), ("34", "Closed Lost"))]}]},
+                                                                                       (("31", "Awaiting Conversion Decision"), ("32", "Contract Sent"), ("33", "Closed Won"), ("34", "Closed Lost"))]}]},
                     "222", owners=[{"id": "o1", "firstName": "Casey", "lastName": "Example", "teams": [{"id": "9", "name": "Customer Success", "primary": True}]},
                             {"id": "o2", "firstName": "Robin", "lastName": "Example", "teams": [{"id": "8", "name": "UM", "primary": True}]}])
     sales.p["tasks"] = [opt("hs_task_status", {"NOT_STARTED": "Not Started", "COMPLETED": "Completed"}), opt("hs_task_type", {"CALL": "Call"}), opt("hs_task_priority", {"HIGH": "High"})]

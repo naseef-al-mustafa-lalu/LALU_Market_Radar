@@ -87,12 +87,12 @@ function renderPipeline() {
   const tiles = '<section class="cp-tiles" aria-label="Headline figures">'
     + cpTile("Converted", "Period", cpPair(cpN(won.length), "Conversions", cpN(wonPum), "PuM"), cpGBP(wonVal) + " contract value")
     + cpTile("Contract value won", "Period", cpOne(cpGBP(wonVal)), (wonPum ? "£" + (wonVal / wonPum).toFixed(2) + " per patient · " : "") + won.filter((d) => d.term === 1).length + " of " + won.length + " on 1-year terms")
-    + cpTile("In the pipeline", "Today", cpPair(cpN(open.length), "Deals", openPum ? cpN(openPum) : "–", "PuM"), open.length ? "Confirmed conversion" + (nextClose ? " · next expected " + cpDate(nextClose) : "") + (openPum ? "" : " · no list size yet") : "Nothing open")
+    + cpTile("In the pipeline", "Today", cpPair(cpN(open.length), "Deals", openPum ? cpN(openPum) : "–", "PuM"), open.length ? "Awaiting conversion decision" + (nextClose ? " · next expected " + cpDate(nextClose) : "") + (openPum ? "" : " · no list size yet") : "Nothing open")
     + cpTile("Win rate", "Period", cpOne(won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) + "%" : "–"), won.length + " won · " + lost.length + " lost")
     + cpTile("Days to close", "Period", cpOne(avgDays == null ? "–" : avgDays.toFixed(1) + " days"), med == null ? "No closed deals" : "Median " + med + " · longest " + days[days.length - 1])
     + "</section>";
   const stageRows = [
-    { label: "Confirmed conversion", n: open.filter((d) => d.stage === "Confirmed Conversion").length, when: "Today" },
+    { label: "Awaiting conversion decision", n: open.filter((d) => d.stage === "Awaiting Conversion Decision").length, when: "Today" },
     { label: "Contract sent", n: open.filter((d) => d.stage === "Contract Sent").length, when: "Today" },
     { label: "Closed won", n: won.length, when: "Period" }, { label: "Closed lost", n: lost.length, when: "Period" }];
   const byOwner = [...new Set(won.concat(open).map((d) => d.owner))].map((o) => { const w = won.filter((d) => d.owner === o); return { label: o, n: w.length, pum: cpSum(w, "pum"), val: cpSum(w, "amount"), open: open.filter((d) => d.owner === o).length }; }).sort((a, b) => b.pum - a.pum || b.open - a.open);

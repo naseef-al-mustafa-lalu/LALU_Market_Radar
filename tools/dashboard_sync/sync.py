@@ -135,7 +135,9 @@ def build_sqldrop(sqo_rows, dq_states, dq_rows, base_cohort):
         else:
             c[m][0] += 1
             if hasdq: c[m][2] += 1
-    out = dict(base_cohort); out['months'] = [[m[0]] + list(c.get(m[0], [0, 0, 0])) for m in base_cohort['months']]
+    out = dict(base_cohort); have = [m[0] for m in base_cohort['months']]
+    new = sorted(k for k in c if k not in have and k > have[-1])   # a contact created in a month the published table does not have yet (the current month) is a new row, never dropped from the count
+    out['months'] = [[m] + list(c.get(m, [0, 0, 0])) for m in have + new]
     return {'cohort_sqldrop': out, '_sqldrop_population': len(pop)}
 PIPES = (('M', 'MQL pipeline'), ('R', 'Prospecting pipeline'))   # pipelines whose disqualified leads are shown; the MQL pipeline is the recorded definition
 def _dq_summary(res, key):

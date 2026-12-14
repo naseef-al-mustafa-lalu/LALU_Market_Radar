@@ -145,6 +145,22 @@ def made_by_atlas(pr):
             or str(pr.get("um_source_detail_2") or "").startswith("Lalu Atlas Import"))
 
 
+def contact_email_map(contact_ids, contacts):
+    """{email: (HubSpot contact id, create date)} for the contacts on a practice: each contact's main email, and its second emails (hs_additional_emails) too, so an Atlas row holding the person's other address
+    links to the same contact. A main email always wins over a second email that another contact holds."""
+    out = {}
+    for i in contact_ids:
+        c = contacts.get(i, {})
+        if (c.get("email") or "").strip():
+            out[c["email"].strip().lower()] = (i, c.get("createdate"))
+    for i in contact_ids:
+        c = contacts.get(i, {})
+        for e in str(c.get("hs_additional_emails") or "").split(";"):
+            if e.strip():
+                out.setdefault(e.strip().lower(), (i, c.get("createdate")))
+    return out
+
+
 def contact_link_updates(ours, by_ods, hs_contacts, hs_ids):
     """Rows to write so each Atlas contact's HubSpot link matches HubSpot: found by email on its practice's companies, else kept when its HubSpot id is still on them (a contact with no email, a nurse say,
     is matched by id: clearing its link would make the next run store it again, which is how duplicates once built up)."""
@@ -163,18 +179,21 @@ def contact_link_updates(ours, by_ods, hs_contacts, hs_ids):
 
 
 def duplicate_contact_counts(rows):
-    """What would show duplicate contacts: one HubSpot id twice at a practice, one email twice among HubSpot-sourced contacts at a practice, and HubSpot-sourced rows with neither an id nor an email."""
+    """What would show duplicate contacts: one HubSpot id on several Atlas rows at a practice unless each row has its own address (one person with two addresses is normal, so it is counted apart and never alerts),
+    one email twice among HubSpot-sourced contacts at a practice, and HubSpot-sourced rows with neither an id nor an email."""
     ids, emails = {}, {}
     nameless = 0
     for r in rows:
         if r.get("hubspot_contact_id"):
-            k = (r["ods_code"], str(r["hubspot_contact_id"])); ids[k] = ids.get(k, 0) + 1
+            ids.setdefault((r["ods_code"], str(r["hubspot_contact_id"])), []).append((r.get("email") or "").strip().lower())
         if r.get("source") == "hubspot":
             if r.get("email"):
                 k = (r["ods_code"], r["email"].strip().lower()); emails[k] = emails.get(k, 0) + 1
             if not r.get("hubspot_contact_id") and not r.get("email"):
                 nameless += 1
-    return {"same_id_same_practice": sum(1 for v in ids.values() if v > 1), "same_email_same_practice": sum(1 for v in emails.values() if v > 1), "nameless_without_id": nameless}
+    shared = [v for v in ids.values() if len(v) > 1]
+    real = [v for v in shared if "" in v or len(set(v)) < len(v)]
+    return {"same_id_same_practice": len(real), "same_email_same_practice": sum(1 for v in emails.values() if v > 1), "nameless_without_id": nameless, "one_contact_two_addresses": len(shared) - len(real)}
 
 
 def import_hubspot_contacts(rest, by_ods, to_contacts, contacts, known, cap=25000, known_emails=frozenset()):
@@ -1415,7 +1434,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
             by_ods.setdefault(ods, []).append(props)
     cids = [str(c["id"]) for cs in by_ods.values() for c in cs]
     to_contacts, to_deals = associations(hub, "contacts", cids), associations(hub, "deals", cids)
-    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail"])
+    contacts = read_objects(hub, "contacts", [i for v in to_contacts.values() for i in v], ["lifecyclestage", "email", "createdate", "firstname", "lastname", "jobtitle", "phone", "um_source_detail_1", "um_source_detail_2", "incoming_source_detail", "hs_additional_emails"])
     deals = read_objects(hub, "deals", [i for v in to_deals.values() for i in v], ["hs_is_closed_won", "hs_is_closed", "amount", "pipeline", "dealname", "hs_lastmodifieddate", *TERM_PROPS])
     link_open_deals(rest, by_ods, to_deals, deals)
     line_qty = deal_line_quantities(hub, won_deal_ids(deals))
@@ -1445,7 +1464,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
         la = lifecycle_audit(ods, practices[ods]["practice_name"], cs, service_ids, services, rows[-1].get("hubspot_churned_date"), now) if to_services else None
         if la:
             life_audit.append(la)
-        hs_contacts[ods] = {(contacts[i].get("email") or "").strip().lower(): (i, contacts[i].get("createdate")) for i in contact_ids if contacts.get(i, {}).get("email")}
+        hs_contacts[ods] = contact_email_map(contact_ids, contacts)
         hs_ids[ods] = set(contact_ids)
     for ods, p in practices.items():   # a practice that had a company before but no longer does: clear the link and flags
         if ods not in by_ods and p.get("hubspot_company_id"):
@@ -1520,7 +1539,7 @@ def sync(rest, hub, now=None, actor="daily sync"):
         print("Apollo queue from HubSpot skipped:", e)
     try:   # a guard against the duplicate-contact problem coming back: counted after every run, said loudly in the log and on Slack when anything shows
         dupes = duplicate_contact_counts(rest.select_all("contacts", "contact_urn,ods_code,email,hubspot_contact_id,source", order="contact_urn"))
-        if any(dupes.values()):
+        if any(v for k, v in dupes.items() if k != "one_contact_two_addresses"):   # one person with two addresses is normal; it is only counted
             print("DUPLICATE CONTACTS:", dupes)
             send_alert("Atlas contact duplicates found after the HubSpot sync", f"{dupes}")
     except Exception as e:  # noqa: BLE001

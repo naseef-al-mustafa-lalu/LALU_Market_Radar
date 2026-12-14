@@ -1,0 +1,24 @@
+name: Deal lead test data
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: create (make the dummy practices) or delete (remove everything named ZZ TEST deal-lead)
+        type: choice
+        options: [create, delete]
+        default: create
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: hubspot-sync
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Dummy HubSpot records for the deal and lead check
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+        run: python -m src.deal_lead_test_data ${{ inputs.mode }}

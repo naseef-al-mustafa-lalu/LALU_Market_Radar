@@ -137,6 +137,7 @@ def run(rest, hub, apply=False, sources=SOURCES, created_only=False, report=True
     rows = rest.select_all("contacts", "contact_urn,email,hubspot_contact_id,source", order="contact_urn", params={"hubspot_contact_id": "not.is.null"})
     created = {r["contact_urn"] for r in rest.select_all("contact_nb", "contact_urn,nb_state", order="contact_urn", params={"nb_state": "eq.checked"})}
     people, others, src_of = activity_created(rest) if created_only else {}, {}, {}
+    two = set()
     for r in rows:
         src = r.get("source") or "oscar"
         if src not in sources or not (r.get("email") or "").strip():
@@ -144,17 +145,22 @@ def run(rest, hub, apply=False, sources=SOURCES, created_only=False, report=True
         if src == "oscar" and created_only and r["contact_urn"] not in created:
             others[str(r["hubspot_contact_id"])] = r["email"].strip().lower()
             continue
-        people[str(r["hubspot_contact_id"])] = r["email"].strip().lower()
+        hid, em = str(r["hubspot_contact_id"]), r["email"].strip().lower()
+        if people.get(hid, em) != em:
+            two.add(hid)   # one person, two addresses: an unsubscribe on either must hold, so this sweep leaves the person alone
+        people[hid] = em
         src_of[r["email"].strip().lower()] = src
     if "apollo" in sources:   # contacts HubSpot itself credits to Apollo, whichever source Atlas holds for them
         for hid, email in hubspot_apollo(hub).items():
             if hid not in people:
                 people[hid] = email
                 src_of[email] = "apollo"
+    for hid in two:
+        people.pop(hid, None)
     props = read_objects(hub, "contacts", list(people), ["email", "hs_email_optout", "hs_email_optout_" + MARKETING_INFORMATION])
     current, errs = statuses(hub, {e for h, e in people.items() if not opted_out(props.get(h, {}))})
     todo, out, have, bad = plan(people, props, current)
-    result = {"oscar_not_created_by_atlas": len(others), "candidates": len(people), "left_alone_opted_out": len(out), "already_subscribed": len(have), "to_subscribe": len(todo), "unreadable": len(bad), "first_read_errors": errs, "apply": apply}
+    result = {"oscar_not_created_by_atlas": len(others), "candidates": len(people), "left_alone_two_addresses": len(two), "left_alone_opted_out": len(out), "already_subscribed": len(have), "to_subscribe": len(todo), "unreadable": len(bad), "first_read_errors": errs, "apply": apply}
     if rewrite:
         result["explanation_rewrite"] = rewrite_old(hub, {e: src_of.get(e) for e in people.values()}, apply=apply)
     if others and report:

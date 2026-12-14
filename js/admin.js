@@ -183,6 +183,20 @@ function syncScheduleWire(sc) {
     const n = await syncSchedule(); m.className = "text-sm text-emerald-700"; m.textContent = "Saved. " + (syncNext(n) ? "Next run: " + syncNext(n) : "Automatic runs are off.");
   };
 }
+// A warning when the scheduler is not starting jobs: the database clock calls the neverbounce-clock function every 5 minutes; if none of the last hour's calls worked (an expired GitHub token, say) or no call was made at all, say so.
+function schedulerWarning(h) {
+  if (!h) return "";   // the person may not read it (the function answers only people on the allowed list)
+  const now = Date.now(), ago = (t) => (t ? Math.round((now - new Date(t).getTime()) / 60000) : null), call = ago(h.last_call), ok = ago(h.last_ok);
+  const hhmm = (t) => new Date(t).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  let why = "";
+  if (h.last_call == null) why = "The database clock has made no call to the scheduler in the last 6 hours.";
+  else if (call > 20) why = "The database clock last called the scheduler " + (call < 120 ? call + " minutes" : Math.round(call / 60) + " hours") + " ago, so it has stopped.";
+  else if (ok == null || ok > 60) {
+    const e = String(h.last_error || ""), token = /401|Bad credentials/i.test(e);
+    why = (h.last_ok ? "The last call that worked was " + hhmm(h.last_ok) + ". " : "No call has worked in the last 6 hours. ") + (token ? "GitHub is refusing the scheduler's token (401 Bad credentials): it has probably expired. Create a new fine-grained token for this repository with Actions read and write, and set it as the GITHUB_TOKEN secret of the neverbounce-clock function." : "The latest error: " + e.replace(/\s+/g, " ").slice(0, 200));
+  }
+  return why ? '<div role="alert" class="mb-4 rounded-xl border border-rose-300 bg-rose-50 p-4"><p class="font-bold text-rose-900">Scheduled jobs are not starting</p><p class="mt-1 text-sm text-rose-900">' + aesc(why) + ' The HubSpot sync, pipeline, Apollo, NeverBounce and the other automatic runs depend on it.</p></div>' : "";
+}
 async function dashStatus() { try { const { data } = await db.rpc("dashboard_status"); return Array.isArray(data) ? data : []; } catch (e) { return []; } }
 async function renderOtherScope(cur) {
   const box = document.getElementById("data-other"), rows = SOURCES[scopeKey(cur)];
@@ -248,8 +262,8 @@ async function renderAdmin() {
   } else if (adminSec === "dashboards" && adminKid !== "syncs") {   // the Sales dashboard's Targets and Reconciliation, as sub pages of Dashboards and syncs
     body.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"><iframe title="' + aesc(adminKid === "recon" ? "Reconciliation" : "Targets") + '" src="dashboards/sales/index.html#p=' + encodeURIComponent(JSON.stringify({ tab: adminKid })) + '" style="display:block;width:100%;height:calc(100vh - 190px);min-height:640px;border:0"></iframe></div>';
   } else if (adminSec === "dashboards") {
-    const st = await dashStatus(), mine = DASHBOARDS.filter((d) => ACCESS.admin || ACCESS.access.some((a) => a.role === "lead" && a.business === d.biz && a.team === d.team));
-    body.innerHTML = card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + "</td></tr>"; }).join("") + "</tbody></table>")
+    const st = await dashStatus(), health = await db.rpc("scheduler_health").then((r) => r.data, () => null), mine = DASHBOARDS.filter((d) => ACCESS.admin || ACCESS.access.some((a) => a.role === "lead" && a.business === d.biz && a.team === d.team));
+    body.innerHTML = schedulerWarning(health) + card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + "</td></tr>"; }).join("") + "</tbody></table>")
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync schedule</h2><p class="text-sm text-slate-500">When the automatic dashboard sync runs.</p>', '<div id="sync-schedule"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>"
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync log</h2><p class="text-sm text-slate-500">The automatic dashboard sync: what each run pulled from HubSpot, how long it took, how many of the checks against HubSpot’s own totals agreed, and its report. A run is published only when every check agrees.</p>', '<div id="sync-log" class="overflow-x-auto"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>";
     syncSchedule().then((sc) => { const el = document.getElementById("sync-schedule"); if (el) { el.innerHTML = syncScheduleHtml(sc); syncScheduleWire(sc); } });
@@ -265,6 +279,7 @@ const SETTINGS = {
   "care:commercial": [
     { k: "pricing", label: "Pricing and rate card", borrow: "dp-pricing", open: () => setDataSub("pricing"), close: () => { if (typeof dataSub !== "undefined" && dataSub === "pricing") setDataSub("overview"); } },
     { k: "signals", label: "Signals", borrow: "sig-settings", open: () => setSigSub("settings"), close: () => setSigSub("feed") },
+    { k: "contact-audit", label: "Contact audit", borrow: "dp-contact-audit", open: () => renderContactAudit(), close: () => {} },
     { k: "contacts", label: "Contacts", borrow: "ct-body", open: () => { ctSub = "settings"; loadContacts(); }, close: () => { ctSub = "contacts"; if (currentTab === "contacts") loadContacts(); } },
   ],
   "care:cs": [{ k: "cs", label: "Customer Success settings", frame: true }],   // replaced by the page's own sections once it reports them

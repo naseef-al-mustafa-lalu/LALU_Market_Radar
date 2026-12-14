@@ -1,0 +1,16 @@
+[
+ {"a": "Jo Morgan", "b": "Jo Morgan", "expect": "exact"},
+ {"a": "JO  morgan", "b": "jo Morgan", "expect": "exact"},
+ {"a": "Zoë Müller", "b": "Zoe Muller", "expect": "exact"},
+ {"a": "Mary-Anne O'Neill", "b": "Maryanne ONeill", "expect": "exact"},
+ {"a": "Chris Williams", "b": "Christopher Williams", "expect": "partial"},
+ {"a": "Claire Walker", "b": "Claire Walker-Smith", "expect": "partial"},
+ {"a": "Clare Williams", "b": "Claire Williams", "expect": "no"},
+ {"a": "Jo Morgan", "b": "Joanne Morgan", "expect": "partial"},
+ {"a": "J Morgan", "b": "Jo Morgan", "expect": "no"},
+ {"a": "Sam Lee", "b": "Sam Lee-Jones", "expect": "partial"},
+ {"a": "Jo Li", "b": "Jo Lim", "expect": "no"},
+ {"a": "Jo Morgan", "b": "Jo Smith", "expect": "no"},
+ {"a": "Madonna", "b": "Madonna", "expect": "no"},
+ {"a": "", "b": "Jo Morgan", "expect": "no"}
+]

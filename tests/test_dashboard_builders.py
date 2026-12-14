@@ -133,3 +133,15 @@ def test_sync_runs_keeps_the_chat_history_and_adds_one_row_per_finished_run():
     a = out[2]
     assert a["at"] == "2026-12-01 06:15" and a["mode"] == "Changes only" and a["calls"] == 14 and a["read"] == 13 and a["changed"] == "Changed since the last run: 12 contacts, 1 deal" and (a["pass"], a["total"]) == (93, 93)
     assert out[3]["mode"] == "Full rebuild" and out[3]["pass"] == 92 and SB.sync_runs({}, None, out, runs) == out   # running it again adds nothing
+
+
+def test_sql_drop_off_cohort_adds_a_row_for_a_month_the_published_table_does_not_have_yet():
+    import sync
+    base = {"months": [["2026-10", 0, 0, 0], ["2026-11", 0, 0, 0]], "note": "n"}
+    mql, sql = MS("2026-11-02T10:00:00"), MS("2026-11-05T10:00:00")
+    rows = [{"hs_object_id": "1", "createdate": MS("2026-11-03T10:00:00"), "hs_v2_date_entered_marketingqualifiedlead": mql, "hs_v2_date_entered_salesqualifiedlead": sql, "lifecyclestage": "salesqualifiedlead"},
+            {"hs_object_id": "2", "createdate": MS("2026-12-08T10:00:00"), "hs_v2_date_entered_marketingqualifiedlead": mql, "hs_v2_date_entered_salesqualifiedlead": sql, "lifecyclestage": "salesqualifiedlead"}]
+    out = sync.build_sqldrop(rows, [], [], base)
+    months = {m[0]: m[1:] for m in out["cohort_sqldrop"]["months"]}
+    assert out["_sqldrop_population"] == 2 and list(months) == ["2026-10", "2026-11", "2026-12"] and months["2026-12"] == [0, 1, 0]   # a contact created in December counts, in a December row
+    assert sum(sum(v) for v in months.values()) == 2
