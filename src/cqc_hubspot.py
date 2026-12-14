@@ -63,6 +63,26 @@ def find_company(hub, pid, name, known, has_prop=True):
     return ("", "ambiguous") if cands else (None, "none")
 
 
+def similar(a, b):
+    """Loose name match: the same words, or one name's words all inside the other (any company type)."""
+    x, y = set(norm(a).split()), set(norm(b).split())
+    if not x or not y:
+        return False
+    return x == y or (min(len(x), len(y)) >= 2 and (x <= y or y <= x)) or len(x & y) / len(x | y) >= 0.7
+
+
+def near_matches(hub, name):
+    """Companies in HubSpot, of any type, whose name is close to this provider's name."""
+    words = norm(name).split()
+    seen = {}
+    for q in {name, " ".join(words[:3])}:
+        for c in hub.call("POST", "/crm/v3/objects/companies/search", json={"limit": 30, "properties": ["name", "org_type", PROVIDER_PROP], "query": q}).get("results", []):
+            nm = c["properties"].get("name") or ""
+            if similar(nm, name):
+                seen[str(c["id"])] = {"id": str(c["id"]), "name": nm, "org_type": c["properties"].get("org_type") or ""}
+    return list(seen.values())
+
+
 def operating_label(hub):
     for x in hub.call("GET", "/crm/v4/associations/companies/companies/labels").get("results", []):
         if str(x.get("label") or "").strip().lower() == OPERATING:
@@ -104,6 +124,12 @@ def build_plan(hub, rest):
             continue
         company_of[pid] = cid
         plan["providers"].append({"provider": pid, "name": pv["name"], "company": cid, "found_by": how, "practices": len(pv["practices"])})
+    plan["near_matches"] = []
+    for pv in plan["providers"]:
+        if not pv["company"]:
+            hits = near_matches(hub, pv["name"])
+            if hits:
+                plan["near_matches"].append({"provider": pv["provider"], "name": pv["name"], "candidates": hits})
     have = [c for c in company_of.values() if c]
     pprops = read_props(hub, have, [PROVIDER_PROP, "org_type"]) if have and has_prop else {}
     for pid, cid in company_of.items():
@@ -133,7 +159,7 @@ def build_plan(hub, rest):
         if was != p["cqc_location_id"]:
             plan["location_writes"].append({"ods": p["ods_code"], "company": str(p["hubspot_company_id"]), "location": p["cqc_location_id"], "was": was})
     plan["counts"] = {"providers_with_2plus_practices": len(provs), "provider_companies_found": sum(1 for c in company_of.values() if c), "provider_companies_to_create": sum(1 for c in company_of.values() if not c),
-                      "ambiguous": len(plan["ambiguous"]), "provider_ids_to_write": len(plan["provider_writes"]), "practice_links_to_add": sum(1 for x in plan["links"] if "problem" not in x),
+                      "ambiguous": len(plan["ambiguous"]), "new_with_similar_name_in_hubspot": len(plan["near_matches"]), "provider_ids_to_write": len(plan["provider_writes"]), "practice_links_to_add": sum(1 for x in plan["links"] if "problem" not in x),
                       "links_blocked_practice_not_in_hubspot": sum(1 for x in plan["links"] if "problem" in x), "practices_with_another_operating_provider": len(plan["other_operator"]),
                       "location_ids_to_write": len(plan["location_writes"]), "location_ids_blank_in_hubspot": sum(1 for x in plan["location_writes"] if not x["was"])}
     return plan, provs
@@ -153,8 +179,9 @@ def apply_plan(hub, plan, provs):
     except Exception as e:  # noqa: BLE001
         done["label_error"] = str(e)[:200]
     notes, created = [], 0
+    held = {m["provider"] for m in plan.get("near_matches", [])}
     for pv in plan["providers"]:
-        if pv["company"]:
+        if pv["company"] or pv["provider"] in held:   # a similar company exists: not created until someone decides
             continue
         made = hub.call("POST", "/crm/v3/objects/companies", json={"properties": {"name": pv["name"], "company_status": "Prospective Customer", "org_type": "Group", PROVIDER_PROP: pv["provider"]}})
         pv["company"] = str(made["id"])
@@ -175,7 +202,7 @@ def apply_plan(hub, plan, provs):
         hub.call("POST", "/crm/v3/objects/companies/batch/update", json={"inputs": [{"id": w["company"], "properties": {LOCATION_PROP: w["location"]}} for w in ch]})
         notes += [(w["company"], note_text("CQC Location ID set from CQC data by Atlas", [f"CQC Location ID: {w['was'] or 'blank'} → {w['location']}"])) for w in ch]
     failed = add_notes(hub, "companies", notes)
-    done.update(provider_companies_created=created, provider_ids_written=len(plan["provider_writes"]), practice_links_added=linked, location_ids_written=len(plan["location_writes"]), notes_failed=failed)
+    done.update(provider_companies_created=created, held_for_similar_name=len(held), provider_ids_written=len(plan["provider_writes"]), practice_links_added=linked, location_ids_written=len(plan["location_writes"]), notes_failed=failed)
     return done
 
 
