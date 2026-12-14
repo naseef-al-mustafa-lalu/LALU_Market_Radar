@@ -175,10 +175,10 @@ def write_controls(hub, p, outdir, labels, today=None):
         rows = []
         if pipe == LEAD_PIPE:
             # MQL leads are those that STARTED in the MQL pipeline; where they are now is their stage, which can be a stage of another pipeline, so every pipeline's stages are counted (by the stage's name, as the dashboard groups them)
-            agg = {}
+            agg, by_label = {}, {}
             for sp in (LEAD_PIPE, "1654501563", STRAT_PIPE):
                 for sid, label in stage_ids(hub, sp):
-                    k = named(stages, sid)
+                    k = by_label.setdefault(label, named(stages, sid))   # a stage of another pipeline with the same name as an MQL stage counts with it, as the dashboard groups by name
                     agg[k] = agg.get(k, 0) + search_total(hub, "leads", [[f("original_lead_pipeline", "EQ", LEAD_PIPE), f("hs_pipeline_stage", "EQ", sid)]])
             rows = ["%s\t%d" % (k, v) for k, v in agg.items()]
         else:
