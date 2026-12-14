@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.1.0 (December 2026)
+Attribution switch-over (Sales Bible v2): the Sales dashboard counts a lead's source, campaign and converting touch from the lead itself, and takes events, webinars and
+campaigns, with their cost, from the monday ROI board.
+- New datasets: `lead_attr`, `deal_attr` (New Business deals only, copied from the primary lead), `prosp_leads` (every Prospecting lead) and `mkt_activity` (the monday Primary Care
+  Events & ROI Tracker board, read-only, `MONDAY_API_TOKEN`). The sync checks every lead has a source category and that `prosp_leads` equals HubSpot's own Prospecting count;
+  the monday figures against `lead_attr` per slug only warn.
+- Marketing: Campaigns and Events become one Activity performance table (Events, Webinars with their sessions, Campaigns; cost per lead, cost per deal and ROI; the board's
+  "as of" date). Lead source group and MQLs by converting activity come from the lead; MQL leads created shows the lead's own source, detail and campaign.
+- Origination: Lead source, Campaign / event and Converting touch on the MQL, Qualified, Strategic and Prospecting lead tables; a Lead source chart; the Prospecting tab is real
+  (leads added, open, qualified, PuM, by stage, by campaign, every lead); the first / last touch toggles are gone; the Marketing filters filter by the lead's source.
+- Sales and Overview: Lead source and Origin on the won, open and all-deals tables ("n/a" for deal types other than New Business, "Not recorded" for a New Business deal with none).
+- The old builders (`event_deals`, `mkt_mql_lt`, `EVENT_NAMES`) still build, unread, until RevOps retires the old HubSpot fields (planned 18 Jan 2027).
+- `src/attribution_check.py` and the Attribution check workflow compare the published datasets with the monday board and HubSpot (live) or with the release-day figures held in
+  Atlas (release). The Attribution page workflow applies `tools/dashboard_sync/page_attribution.py` to the stored page, keeping the old page first.
+- Also in this release: yearly totals on a practice's Portfolio tiles and in All practices (Customer Success); full Customer Success syncs reconcile deal counts after the read; CQC
+  provider companies, CQC IDs and Operating Provider links in HubSpot (`src/cqc_hubspot.py`).
+
 ## 3.0.0 (December 2026)
 Customer Success: live data, every practice its own. A major version (it was prepared as 2.1.0): the CS pages, datasets and sync replace the v2.0.0 mockup,
 so the whole release can be rolled back to the v2.0.0 state (branch `backup/pre-v3.0.0` = main 98e83f3, R1 to R3 in the release notes).
