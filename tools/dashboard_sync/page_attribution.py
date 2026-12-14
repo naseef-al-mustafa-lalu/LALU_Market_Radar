@@ -441,6 +441,35 @@ def apply_v3(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- fourth pass (MQL leads by original lead pipeline): Month by month counts MQL leads, Strategic and Prospecting "added" count the leads that started there, with a note of how many moved in
+MARK_V4 = "/*ATTR-V4*/"
+MQL_PIPE_ID, PROSP_PIPE_ID, STRAT_PIPE_ID = "lead-pipeline-id", "1654501563", "3996662008"
+
+
+def apply_v4(page):
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if MARK_V4 in s2:
+        return page
+    s2 = _once(s2, "const srcPass = (r, v) =>", MARK_V4 + "\nconst startedIn = (r, pipe) => { const o = LAT(r.id).op; return !o || o === pipe; };\nconst startedStrat = (r) => startedIn(r, '" + STRAT_PIPE_ID + "'), startedProsp = (r) => startedIn(r, '" + PROSP_PIPE_ID + "'), movedFromMql = (r) => LAT(r.id).op === '" + MQL_PIPE_ID + "';\nconst srcPass = (r, v) =>", "the helpers")
+    # Month by month: MQLs are the MQL leads created in each month (by the pipeline they started in), not the contacts that entered the MQL stage
+    s2 = _once(s2, "const mq = L.by(cr(L.cont('mql_src', { ms: B.cov })), (r) => B.K(r.date), (r) => r.count);",
+               "const mq = L.by(cr([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b')).filter((r) => !(p.campaign && r.camp !== p.campaign)).map((r) => ({ date: r.created, count: 1 }))), (r) => B.K(r.date), (r) => r.count);", "Month by month MQLs")
+    # Strategic added counts the leads that started in Strategic; the note says how many moved in from MQL
+    s2 = _once(s2, "D('sb_k_add', SBS, (el) => { const a = sbIn(sbAll());", "D('sb_k_add', SBS, (el) => { const a = sbIn(sbAll().filter(startedStrat));", "Strategic leads added tile")
+    s2 = _once(s2, "D('sb_k_add_s', SBS, (el) => { el.textContent = 'created in the period'; });",
+               "D('sb_k_add_s', SBS, (el) => { const mv = sbIn(sbAll()).filter(movedFromMql).length; el.textContent = 'created in the period' + (mv ? ' \\u00B7 ' + L.n(mv) + ' moved in from MQL, not counted' : ''); });", "Strategic leads added note")
+    s2 = _once(s2, "D('sb_tiles_s', SBS, (el) => { const add = sbIn(sbAll()), open", "D('sb_tiles_s', SBS, (el) => { const add = sbIn(sbAll().filter(startedStrat)), open", "Strategic summary tiles")
+    s2 = _once(s2, "(L.rows('strat_leads') || []).filter((r) => inWin(r) && okSrc(srcOf(r))).length", "(L.rows('strat_leads') || []).filter((r) => inWin(r) && startedStrat(r) && okSrc(srcOf(r))).length", "Marketing strategic leads made")
+    # Prospecting added counts the leads that started in Prospecting
+    s2 = _once(s2, "const prIn = () => { const ms = L.base(); return prAll().filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created)); };",
+               "const prIn = () => { const ms = L.base(); return prAll().filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created) && startedProsp(r)); };", "Prospecting leads added")
+    html = _once(html, "MQL tiles, source, job role and the MQL table count MQL pipeline leads by created date.", "MQLs are leads that started in the MQL pipeline (their original pipeline), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting count the leads that started there.", "the MQL counts text")
+    scripts[n2] = s2
+    return dict(page, html=html, scripts=scripts)
+
+
 def _sub_all(text, old, new, count, what):
     if text.count(old) != count:
         raise SystemExit("page_attribution: %s found %d times, expected %d" % (what, text.count(old), count))
@@ -515,10 +544,10 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))
+    return apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))
 
 
-def live(apply_it):
+def live(apply_it, dashboard="sales"):
     """Apply the patch to the live Sales page (dashboard 'sales', dataset '_page'). The page as it was is kept first in Atlas (kv_state 'page_backup_sales_<utc time>'), every script is
     syntax-checked with node before anything is written, and the numbers only go to the log. With apply_it false nothing is written (a dry run)."""
     import os
@@ -528,7 +557,7 @@ def live(apply_it):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     from src.common import Rest
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    rows = rest.select_all("dashboard_datasets", "version,payload", order="name", params={"dashboard": "eq.sales", "name": "eq._page"})
+    rows = rest.select_all("dashboard_datasets", "version,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "eq._page"})
     if len(rows) != 1:
         raise SystemExit("page_attribution: the live _page was not found")
     old, version = rows[0]["payload"], rows[0]["version"]
@@ -547,14 +576,14 @@ def live(apply_it):
         print("page_attribution: dry run, nothing written")
         return
     now = datetime.now(timezone.utc)
-    rest.upsert("kv_state", [{"key": "page_backup_sales_" + now.strftime("%Y%m%dT%H%M%SZ"), "value": old}], "key")
-    rest.upsert("dashboard_datasets", [{"dashboard": "sales", "name": "_page", "version": version + 1, "payload": new, "updated_at": now.isoformat()}], "dashboard,name")
+    rest.upsert("kv_state", [{"key": f"page_backup_{dashboard}_" + now.strftime("%Y%m%dT%H%M%SZ"), "value": old}], "key")
+    rest.upsert("dashboard_datasets", [{"dashboard": dashboard, "name": "_page", "version": version + 1, "payload": new, "updated_at": now.isoformat()}], "dashboard,name")
     print("page_attribution: the live page is patched (version %d -> %d); the old page is kept in Atlas" % (version, version + 1))
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--live"]:
-        live(len(sys.argv) > 2 and sys.argv[2] == "apply")
+        live(len(sys.argv) > 2 and sys.argv[2] == "apply", sys.argv[3] if len(sys.argv) > 3 else "sales")
         sys.exit(0)
     src, dst = sys.argv[1], sys.argv[2]
     out = apply(json.load(open(src, encoding="utf-8")))
