@@ -2932,3 +2932,16 @@ def test_one_person_with_two_addresses_is_counted_apart_and_never_raises_the_dup
     rows = [dict(ods_code="A1", email="jo.morgan@nhs.net", hubspot_contact_id="1", source="oscar"), dict(ods_code="A1", email="general.wargrave@nhs.net", hubspot_contact_id="1", source="hubspot"),
             dict(ods_code="A1", email="same@nhs.net", hubspot_contact_id="2", source="oscar"), dict(ods_code="A1", email="same@nhs.net", hubspot_contact_id="2", source="oscar")]
     assert hsy.duplicate_contact_counts(rows) == {"same_id_same_practice": 1, "same_email_same_practice": 0, "nameless_without_id": 0, "one_contact_two_addresses": 1}      # two different addresses on one id: normal; the same address twice: a duplicate
+
+
+def test_cqc_similar_names():
+    from src.cqc_hubspot import similar
+    assert similar("Smith Medical Group", "Smith Medical Group Partnership")
+    assert similar("The Smith Medical Group Ltd", "Smith Medical Group")
+    assert not similar("Smith Medical Group", "Jones Medical Group")
+
+
+def test_cqc_prefixed_names_are_not_the_same_company():
+    from src.cqc_hubspot import norm
+    assert norm("The Park Surgery Ltd") == norm("Park Surgery")
+    assert norm("Aspire Medical Health - Kings Family Practice") != norm("Aspire Medical Health")
