@@ -264,7 +264,7 @@ def lead_enrich(snap, base, labels):
     jr = labels["options"].get("job_role_standardised", {})
     out = {}
     for i, l in snap["lead"].items():
-        if i in base["lead_labels"] or l.get("hs_pipeline") != "lead-pipeline-id":
+        if i in base["lead_labels"] or (l.get("original_lead_pipeline") or l.get("hs_pipeline")) != "lead-pipeline-id":   # an MQL lead is one that started in the MQL pipeline
             continue
         cid = l.get("hs_primary_contact_id") or next(iter((l.get("_assoc") or {}).get("contacts", [])), "")
         c = snap["contact"].get(str(cid), {})

@@ -57,7 +57,7 @@ def test_write_controls_feeds_the_reader(tmp_path, monkeypatch):
     deals = [{"pipeline": "default", "dealstage": "closedwon", "hs_is_closed": "true", "hs_is_closed_won": "true", "amount": "100", "contracted_patient_list_size": "10", "closedate": "2026-02-01", "createdate": "2025-11-01T00:00:00Z", "hs_acv": "5"},
              {"pipeline": "default", "dealstage": "closedlost", "hs_is_closed": "true", "hs_is_closed_won": "false", "closedate": "2026-03-01", "createdate": "2025-12-01T00:00:00Z"},
              {"pipeline": "default", "dealstage": "x", "hs_is_closed": "false", "hs_is_closed_won": "false", "amount": "50", "patient_list_size": "7", "createdate": "2026-01-01T00:00:00Z"}]
-    leads = [{"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id"}, {"hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "qualified-stage-id", DC.LEAD_STAGE_QUAL: "2026-11-05T00:00:00Z", "hs_object_id": "l2"}]
+    leads = [{"hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id"}, {"hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "qualified-stage-id", DC.LEAD_STAGE_QUAL: "2026-11-05T00:00:00Z", "hs_object_id": "l2"}]
     leads[0]["hs_object_id"] = "l1"
     companies = [{"current_subscription": "PAYG", "lifecyclestage": "customer", "patient_list_size": "100"}]
     hub = FakeHub({"contacts": contacts, "deals": deals, "leads": leads, "companies": companies, "lead_contacts": {"l1": ["c1"]}})
@@ -81,7 +81,7 @@ def test_live_controls_ask_hubspot_for_the_cohorts_and_segments():
     contacts = [{"hs_object_id": "c1", "createdate": "2026-10-05T00:00:00Z", "hs_v2_date_entered_lead": "2026-10-05T00:00:00Z", "hs_v2_date_entered_marketingqualifiedlead": m, "lifecyclestage": "salesqualifiedlead", "hs_v2_date_entered_salesqualifiedlead": m, "email": "x"},
                 {"hs_object_id": "c2", "createdate": "2026-10-09T00:00:00Z", "hs_v2_date_entered_lead": "2026-10-09T00:00:00Z", "hs_v2_date_entered_marketingqualifiedlead": m, "lifecyclestage": "2207373534", "email": "y", "hs_email_optout": "true"},
                 {"hs_object_id": "c3", "createdate": "2026-09-09T00:00:00Z", "hs_v2_date_entered_lead": "2026-09-09T00:00:00Z", "lifecyclestage": "lead", "email": "z"}]
-    leads = [{"hs_object_id": "l1", "hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id", "hs_createdate": "2026-11-02T00:00:00Z"}, {"hs_object_id": "l2", "hs_pipeline": "3996662008", "hs_pipeline_stage": "x", "hs_createdate": "2026-11-03T00:00:00Z"}]
+    leads = [{"hs_object_id": "l1", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "unqualified-stage-id", "hs_createdate": "2026-11-02T00:00:00Z"}, {"hs_object_id": "l2", "hs_pipeline": "3996662008", "original_lead_pipeline": "3996662008", "hs_pipeline_stage": "x", "hs_createdate": "2026-11-03T00:00:00Z"}]
     hub = FakeHub({"contacts": contacts, "leads": leads, "lead_contacts": {"l1": ["c2"]}, "contact_deals": {"c1": ["d1"]}, "deal_by_id": {"d1": {"pipeline": "default", "dealstage": "closedwon"}}})
     c = DC.live_controls(hub, {"today": "2026-11-30", "month_start": "2026-11-01"}, None,
                          {"options": {"lifecyclestage": {"lead": "New", "2207373534": "Engaged"}}})
@@ -93,8 +93,8 @@ def test_live_controls_ask_hubspot_for_the_cohorts_and_segments():
 
 
 def test_a_december_run_counts_december_as_this_month():
-    hub = FakeHub({"contacts": [], "leads": [{"hs_object_id": "l1", "hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-02T00:00:00Z"},
-                                {"hs_object_id": "l2", "hs_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-11-20T00:00:00Z"}], "lead_contacts": {}})
+    hub = FakeHub({"contacts": [], "leads": [{"hs_object_id": "l1", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-02T00:00:00Z"},
+                                {"hs_object_id": "l2", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-11-20T00:00:00Z"}], "lead_contacts": {}})
     c = DC.live_controls(hub, {"today": "2026-12-05", "month_start": "2026-12-01"}, None, {"options": {"lifecyclestage": {}}})
     assert c["leads_new_m"] == 1                       # December's lead only: the month follows the run date
     assert DC.shift_month(__import__("datetime").date(2026, 1, 15), -2) == "2025-11"

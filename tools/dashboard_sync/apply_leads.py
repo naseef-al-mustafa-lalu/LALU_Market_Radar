@@ -30,16 +30,24 @@ def parse_header_tsv(path):
     return out
 def _clean(v): return '' if v in (None, '', 'Unassigned') else v
 def _stage_name(v): return re.sub(r'\s*\([^()]*\)\s*$', '', v or '')
+MQL_PIPE = 'lead-pipeline-id'
+
+
 def apply_changed(rows, base, strat_rows=None, enrich=None, months_opp=None, deleted=None):
     """rows: changed leads (leads.load). base: the stored datasets {mql_leads_a, mql_leads_b, lead_rows_a, lead_rows_b, lead_labels, strat_leads, opp_src}.
     enrich: {lead id: {camp, lc, ld, fc, fd, jr, cid}} for a NEW MQL lead (its contact's source fields). Returns datasets plus a report of what changed."""
     pipe = lambda r: L.PIPE.get(str(r.get('hs_pipeline')), r.get('hs_pipeline'))
+    # an MQL lead is a lead that STARTED in the MQL pipeline (original_lead_pipeline), wherever it is now; a lead with no original pipeline counts by its current one
+    is_mql = lambda r: (str(r.get('original_lead_pipeline') or '') == MQL_PIPE) if r.get('original_lead_pipeline') else pipe(r) == 'M'
+    drop_mql, drop_rows = set(), set()
     mla, mlb = json.loads(json.dumps(base['mql_leads_a'])), json.loads(json.dumps(base['mql_leads_b']))
     lra, lrb = json.loads(json.dumps(base['lead_rows_a'])), json.loads(json.dumps(base['lead_rows_b'])); lab = dict(base['lead_labels']); enrich = enrich or {}
     mi = {r['id']: r for r in mla + mlb}; ri = {r['id']: r for r in lra + lrb}; rep = {'stage moves': [], 'new MQL': [], 'new Prospecting': [], 'new Strategic': [], 'needs contact fields': []}
     for r in rows:
         i = str(r['hs_object_id']); p = pipe(r)
-        if p == 'M':
+        if not is_mql(r):
+            if i in mi: drop_mql.add(i)   # it started elsewhere (Prospecting, Strategic) and has since moved into MQL: not an MQL lead
+        if is_mql(r):
             f = L.mql_fields(r)
             if i in mi:
                 for k, v in f.items():
@@ -51,15 +59,21 @@ def apply_changed(rows, base, strat_rows=None, enrich=None, months_opp=None, del
                 new = {'id': i, **f, 'camp': (e or {}).get('camp', 'No campaign recorded'), 'n': (r.get('hs_lead_name') or '').strip(), 'lc': (e or {}).get('lc', ''), 'ld': (e or {}).get('ld', ''), 'fc': (e or {}).get('fc', ''), 'fd': (e or {}).get('fd', ''), 'jr': (e or {}).get('jr', 'Not recorded'), 'cid': (e or {}).get('cid', str(r.get('hs_primary_contact_id') or ''))}
                 mlb.append(new); mi[i] = new; rep['new MQL'].append(new['n'])
                 if not e and r.get('hs_primary_contact_id'): rep['needs contact fields'].append(i)
+        if p == 'M':
             rf = L.row_fields(r)
             if i in ri: ri[i].update(rf); ri[i].pop('pl', None)   # a lead in the MQL pipeline carries no pipeline flag, whatever it was before
             else: new = {'id': i, 'name': 'Lead …' + i[-4:], **rf}; lrb.append(new); ri[i] = new
-        elif p == 'R':
+        elif p == 'S' and i in ri: drop_rows.add(i)   # moved to Strategic: no longer a live MQL-pipeline lead (its MQL row stays, with its stage now)
+        if p == 'R':
             rf = L.row_fields(r)
             if i in ri: ri[i].update(rf); ri[i]['pl'] = 'p'   # every Prospecting lead is flagged, at any stage
             else: new = {'id': i, 'name': 'Lead …' + i[-4:], **rf, 'pl': 'p'}; lrb.append(new); ri[i] = new; rep['new Prospecting'].append(i)
         if i not in lab: lab[i] = LB(r.get('hs_lead_label'))
         elif p != 'S' and lab[i] != LB(r.get('hs_lead_label')) and not (lab[i] == 'U' and not r.get('hs_lead_label')): lab[i] = LB(r.get('hs_lead_label'))
+    if drop_mql or drop_rows:
+        mla = [x for x in mla if x['id'] not in drop_mql]; mlb = [x for x in mlb if x['id'] not in drop_mql]
+        lra = [x for x in lra if x['id'] not in drop_rows]; lrb = [x for x in lrb if x['id'] not in drop_rows]
+        rep['not an MQL lead (started elsewhere)'] = len(drop_mql); rep['left the MQL pipeline'] = len(drop_rows)
     if deleted:   # leads that no longer exist in HubSpot (found by comparing HubSpot's lead ids with the stored ones): drop them everywhere
         dl = set(str(x) for x in deleted); rep['deleted'] = sorted(r.get('n') or r.get('name') or r['id'] for r in mla + mlb + lra + lrb if r['id'] in dl and (r.get('n') or r.get('name')))
         mla = [r for r in mla if r['id'] not in dl]; mlb = [r for r in mlb if r['id'] not in dl]; lra = [r for r in lra if r['id'] not in dl]; lrb = [r for r in lrb if r['id'] not in dl]
