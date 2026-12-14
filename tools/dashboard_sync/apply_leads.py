@@ -37,8 +37,8 @@ def apply_changed(rows, base, strat_rows=None, enrich=None, months_opp=None, del
     """rows: changed leads (leads.load). base: the stored datasets {mql_leads_a, mql_leads_b, lead_rows_a, lead_rows_b, lead_labels, strat_leads, opp_src}.
     enrich: {lead id: {camp, lc, ld, fc, fd, jr, cid}} for a NEW MQL lead (its contact's source fields). Returns datasets plus a report of what changed."""
     pipe = lambda r: L.PIPE.get(str(r.get('hs_pipeline')), r.get('hs_pipeline'))
-    # an MQL lead is a lead that STARTED in the MQL pipeline (original_lead_pipeline), wherever it is now; a lead with no original pipeline counts by its current one
-    is_mql = lambda r: (str(r.get('original_lead_pipeline') or '') == MQL_PIPE) if r.get('original_lead_pipeline') else pipe(r) == 'M'
+    # an MQL lead is a lead that STARTED in the MQL pipeline (original_lead_pipeline) or is in it NOW (a lead that moved from Prospecting into MQL when it turned warm is an MQL: Sales Bible)
+    is_mql = lambda r: str(r.get('original_lead_pipeline') or '') == MQL_PIPE or pipe(r) == 'M'
     drop_mql, drop_rows = set(), set()
     mla, mlb = json.loads(json.dumps(base['mql_leads_a'])), json.loads(json.dumps(base['mql_leads_b']))
     lra, lrb = json.loads(json.dumps(base['lead_rows_a'])), json.loads(json.dumps(base['lead_rows_b'])); lab = dict(base['lead_labels']); enrich = enrich or {}
@@ -46,7 +46,7 @@ def apply_changed(rows, base, strat_rows=None, enrich=None, months_opp=None, del
     for r in rows:
         i = str(r['hs_object_id']); p = pipe(r)
         if not is_mql(r):
-            if i in mi: drop_mql.add(i)   # it started elsewhere (Prospecting, Strategic) and has since moved into MQL: not an MQL lead
+            if i in mi: drop_mql.add(i)   # it neither started in MQL nor is in it now
         if is_mql(r):
             f = L.mql_fields(r)
             if i in mi:
