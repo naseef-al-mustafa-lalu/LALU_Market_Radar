@@ -365,7 +365,7 @@ def writeback_found(rest, key, req=requests.request):
 
 
 # Who counts as the practice's contact for the Practice Manager test: the Practice Manager in any of its forms (Practice Manager, Practice/Business Manager, Practice Business Manager, Practice & Business
-# Manager), the Business Manager, the General Manager, the Senior or Managing Partner, the Chief Operating Officer, Head or Director of Operations, the Operations Manager, the Practice Director, the Executive Manager, the Chief Executive or Managing Director and the Administration Manager. Operations and Office Managers do not count (champions to bring in alongside, not the contact).
+# Manager), the Business Manager, the General Manager, the Senior or Managing Partner, the Chief Operating Officer, Head or Director of Operations, the Operations Manager, the Practice Director, the Executive Manager, the Chief Executive or Managing Director, the Administration Manager and the Hub, Site, Centre, Surgery, Branch, Group or Area Manager or Lead. Operations and Office Managers do not count (champions to bring in alongside, not the contact).
 # The same pattern is in the database function apollo_buyer_title (migration 152), which the queue's "No PM contact" filter uses.
 BUYER_TITLE = re.compile("|".join([
     r"practice\s*(/|&|and)?\s*(business\s*)?manager",                                  # Practice Manager, Practice/Business Manager, Practice Business Manager, Assistant Practice Manager
@@ -376,7 +376,8 @@ BUYER_TITLE = re.compile("|".join([
     r"\bpractice\s*/?\s*operations?\b[^,;]*manager\b",                                # Practice Operations and Strategic Manager
     r"\bpractice\s+director\b|\bexecutive\s+manager\b",
     r"\bchief\s+executive\b|\bceo\b|\bmanaging\s+director\b",                           # the top decision-maker of a group or an owner-run practice
-    r"\badministrat\w*\s+manager\b"]), re.I)
+    r"\badministrat\w*\s+manager\b",
+    r"\b(hub|site|centre|center|surgery|branch|group|area)\s+(manager|lead)\b"]), re.I)   # whoever runs a site or hub of a multi-site provider
 
 
 def coverage(rest):
