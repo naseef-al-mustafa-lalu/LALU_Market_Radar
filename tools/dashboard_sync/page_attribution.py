@@ -296,6 +296,151 @@ def apply_v2(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- third pass (re-audit of version 10): the deal-source donuts and filters from deal_attr, one Lead source group table on Origination and Marketing (click to filter), the Marketing
+# 'Where MQLs came from' cards gone, the deal type decides n/a, Contracts won by lead source group, contact-level labels, Prospecting Summary, the measured-numbers text, and the contact's old
+# touch fields no longer read anywhere on the page.
+MARK_V3 = "/*ATTR-V3*/"
+
+HELPERS3_JS = MARK_V3 + r"""
+const dtMap = () => { const out = new Map(); ['deals_open', 'deals_won', 'deals_lost'].forEach((n) => { const a = L.rows(n); (Array.isArray(a) ? a : []).forEach((x) => { if (!out.has(String(x.id))) out.set(String(x.id), x.dtype || ''); }); }); return out; };
+let _dtKey = null, _dtVal = null;
+const dtypeOf = (r) => { if (r.dtype) return r.dtype; const k = L.rows('deals_open'); if (_dtKey !== k) { _dtKey = k; _dtVal = dtMap(); } return _dtVal.get(String(r.id)) || ''; };
+const isNB = (r) => /^new business/i.test(dtypeOf(r));
+const NNB = 'Not New Business';
+const grpLbl = (c) => (((ATA().labels || {}).group || {})[c] || 'Other');
+const dealGrp = (r) => { if (!isNB(r)) return NNB; const a = DAT(r.id); return a && a.c ? grpLbl(a.c) : 'Not recorded'; };
+const dealCat = (r) => { if (!isNB(r)) return NNB; const a = DAT(r.id); return a && a.c ? atLbl('c', a.c) : 'Not recorded'; };
+window.__dealKeys = { grp: (r) => dealGrp(r), cat: (r) => dealCat(r) };
+const dealSrc = (r) => { if (!isNB(r)) return 'n/a'; const a = DAT(r.id); return a && a.c ? srcTxt(a) : 'Not recorded'; };
+const dealOrigin = (r) => { if (!isNB(r)) return 'n/a'; const a = DAT(r.id); return a && a.op ? (((L.rows('deal_attr') || {}).labels || {}).op || {})[a.op] || atLbl('op', a.op) || a.op : 'Not recorded'; };
+const leadGrp = (r) => { const a = LAT(r.id); return a.c ? grpLbl(a.c) : 'Unknown'; };
+const srcPass = (r, v) => (v.indexOf('Group: ') === 0 ? leadGrp(r) === v.slice(7) : srcOf(r) === v);
+"""
+
+GROUPTABLE_JS = r"""/*ATTR-GROUPTABLE*/
+const GORD = ['Marketing sourced', 'Outbound and sales-led', 'Other', 'Unknown'];
+const leadGroupTable = (el, rows0, o) => {
+const rows = rows0, tot = rows.length, by = d3.rollup(rows, (v) => d3.rollup(v, (w) => w.length, (r) => LAT(r.id).c || ''), (r) => leadGrp(r)), out = [];
+GORD.forEach((g) => { const m = by.get(g), n = m ? d3.sum([...m.values()]) : 0; if (!m && g !== 'Unknown') return; out.push({ k: n || g !== 'Unknown' ? g : 'Unknown (should be 0)', g, n, top: true }); if (m) [...m].sort((x, y) => y[1] - x[1]).forEach(([c, k]) => out.push({ k: c ? atLbl('c', c) : 'No source recorded', cat: c ? atLbl('c', c) : null, n: k, top: false })); });
+L.table(el, [{ h: 'Lead source group', w: 260, f: (r) => (r.top ? r.k : '   ↳ ' + r.k) }, { h: 'MQL leads', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'Share', num: 1, f: (r) => (tot ? L.pct(r.n / tot) : '–'), s: (r) => r.n }], out,
+{ sel: (r) => !r.foot && (r.top ? o.selGroup(r.g) : !!r.cat && o.selSource() === r.cat), onRow: (r) => { if (r.foot) return; if (r.top) { if (r.g !== 'Unknown') o.pickGroup(r.g); } else if (r.cat) o.pickSource(r.cat); }, foot: { k: 'Total', n: tot, top: true } });
+};
+D('ch_mkgroup', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => leadGroupTable(el, lsRows(), { selGroup: (g) => dash.params().mkattr === g, selSource: () => dash.params().mksrc, pickGroup: (g) => mkPick('mkattr')(g), pickSource: (c) => mkPick('mksrc')(c) }), true);
+D('tbl_origgroup', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => leadGroupTable(el, leadsNoSrc(L.base()), { selGroup: (g) => dash.params().source === 'Group: ' + g, selSource: () => dash.params().source, pickGroup: (g) => L.pick('source', 'Group: ' + g), pickSource: (c) => L.pick('source', c) }), true);
+D('tbl_wongroup', ['deals_won', 'svc_churn', 'deal_attr'], (el) => {
+const won = L.won(), by = d3.rollup(won, (v) => d3.rollup(v, (w) => ({ n: w.length, pum: d3.sum(w, (x) => x.pum || 0), acv: d3.sum(w, (x) => x.aacv || 0) }), (r) => dealCat(r)), (r) => dealGrp(r)), out = [];
+const add = (a, b) => ({ n: a.n + b.n, pum: a.pum + b.pum, acv: a.acv + b.acv });
+GORD.concat(['Not recorded', NNB]).forEach((g) => { const m = by.get(g); if (!m) return; const t = [...m.values()].reduce(add, { n: 0, pum: 0, acv: 0 }); out.push(Object.assign({ k: g, g, top: true }, t)); [...m].sort((x, y) => y[1].n - x[1].n).forEach(([c, v]) => { if (c !== g) out.push(Object.assign({ k: c, cat: c, top: false }, v)); }); });
+const tot = [...by.values()].reduce((a, m) => [...m.values()].reduce(add, a), { n: 0, pum: 0, acv: 0 });
+L.table(el, [{ h: 'Lead source group', w: 260, f: (r) => (r.top ? r.k : '   ↳ ' + r.k) }, { h: 'Deals', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'PuM', num: 1, f: (r) => L.n(Math.round(r.pum)), s: (r) => r.pum }, { h: 'Actual ACV (£)', num: 1, f: (r) => L.n(Math.round(r.acv)), s: (r) => r.acv }], out,
+{ sel: (r) => !r.foot && (r.top ? dash.params().dsrc === r.g : dash.params().ddet === r.cat), onRow: (r) => { if (r.foot) return; if (r.top) L.pick('dsrc', r.g); else L.pick('ddet', r.cat); }, foot: Object.assign({ k: 'Total', top: true }, tot) });
+}, true);
+"""
+
+CONTRACTS_HTML = ('<div class="lx-grid">\n<div class="lx-card wide"><h3>Won deals by lead source group</h3>'
+                  '<div class="lx-ch" id="tbl-wongroup" data-draw="tbl_wongroup" data-source="deals_won svc_churn deal_attr"></div></div>\n</div>\n')
+PROSP_SUMMARY_HTML = ('<div data-v-live>\n<div class="lx-zone"><b>Period selected</b><span class="lx-ctxp" data-draw="zone_ctx" data-source="deals_won"></span></div>\n'
+                      '<section class="lx-tiles" aria-label="Prospecting figures" data-draw="pr2_tiles" data-source="prosp_leads"></section>\n'
+                      '<div class="lx-grid">\n<div class="lx-card wide"><h3>Campaigns</h3><div class="lx-ch" id="tbl-prcamp-s" data-draw="tbl_prcamp" data-source="prosp_leads lead_attr mkt_activity"></div></div>\n</div>\n'
+                      '<p class="note">Prospecting has no targets yet.</p>\n</div>')
+
+
+def _remove_div(html, marker):
+    """The element that starts with `marker` (a div's opening tag) is removed, with its balanced closing tag and the line break after it."""
+    i = html.index(marker)
+    depth, k = 0, i
+    for m in re.finditer(r"<div\b|</div>", html[i:]):
+        depth += 1 if m.group(0) != "</div>" else -1
+        if depth == 0:
+            k = i + m.end()
+            break
+    else:
+        raise SystemExit("page_attribution: an element was not closed: " + marker[:60])
+    if html.count(marker) != 1:
+        raise SystemExit("page_attribution: %s found %d times, expected 1" % (marker[:60], html.count(marker)))
+    return html[:i] + html[k:].lstrip("\n")
+
+
+def apply_v3(page):
+    """The third pass, on a page that has the second. Idempotent through MARK_V3."""
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n0 = next(i for i, x in enumerate(scripts) if "L.dealOK = (r, skip) =>" in x)
+    s2, s0 = scripts[n2], scripts[n0]
+    if MARK_V3 in s2:
+        return page
+    # helpers: the deal type decides n/a, and the donuts and filters use the deal's own source
+    s2, k = re.subn(r"let _dtKey = null, _dtMap = null;\n.*?const dealOrigin = [^\n]*\n", lambda m: HELPERS3_JS.lstrip("\n"), s2, count=1, flags=re.S)
+    if k != 1:
+        raise SystemExit("page_attribution: the second pass's deal helpers were not found")
+    s0 = _once(s0, "(skip === 'dsrc' || skip === 'chart' || !p.dsrc || (p.dtouch === 'first' ? r.fsrc : r.src) === undefined || (p.dtouch === 'first' ? r.fsrc : r.src) === p.dsrc) && (skip === 'ddet' || skip === 'chart' || !p.ddet || (p.dtouch === 'first' ? r.fsd : r.sd) === undefined || (p.dtouch === 'first' ? r.fsd : r.sd) === p.ddet)",
+               "(skip === 'dsrc' || skip === 'chart' || !p.dsrc || !window.__dealKeys || window.__dealKeys.grp(r) === p.dsrc) && (skip === 'ddet' || skip === 'chart' || !p.ddet || !window.__dealKeys || window.__dealKeys.cat(r) === p.ddet)", "the deal source filters")
+    s2 = _once(s2, "const dKey = (r, key) => (dtouch() === 'first' ? (key === 'src' ? r.fsrc : r.fsd) : r[key]);", "const dKey = (r, key) => (key === 'src' ? dealGrp(r) : dealCat(r));", "the deal source key")
+    s2 = _once(s2, "const dtouch = () => (dash.params().dtouch === 'first' ? 'first' : 'last');\n", "", "the deal touch switch")
+    s2 = _once(s2, "D('dtouch_lbl', ['deals_open'], (el) => { el.textContent = dtouch() === 'first' ? 'first touch' : 'last touch'; });\n", "", "the deal touch label")
+    s2 = _once(s2, "D('ch_dsrc', ['deals_open', 'deals_won', 'deals_lost'], (el) => dealBreak(el, 'src', 'Open deals by source category', true), true);",
+               "D('ch_dsrc', ['deals_open', 'deals_won', 'deals_lost', 'deal_attr'], (el) => dealBreak(el, 'src', 'Open deals by lead source group', true), true);", "the deal source group chart")
+    s2 = _once(s2, "D('ch_ddet', ['deals_open', 'deals_won', 'deals_lost'], (el) => dealBreak(el, 'sd', 'Open deals by source detail'), true);",
+               "D('ch_ddet', ['deals_open', 'deals_won', 'deals_lost', 'deal_attr'], (el) => dealBreak(el, 'sd', 'Open deals by lead source'), true);", "the deal source chart")
+    html = _once(html, '<h3>Open deals by source and source detail <span class="lx-i" data-note="open-deals-by-source-and-source-detail"></span></h3><div class="seg" data-seg="dtouch" role="group" aria-label="Source basis"><button data-v="first">First touch</button><button data-v="last">Last touch</button></div></div>',
+                 '<h3>Open deals by lead source group and lead source <span class="lx-i" data-note="open-deals-by-source-and-source-detail"></span></h3></div>', "the open deals by source heading")
+    html = _once(html, '<h4 class="lx-sh">By source (<span data-draw="dtouch_lbl" data-source="deals_open">last touch</span>)</h4>', '<h4 class="lx-sh">By lead source group</h4>', "the left donut heading")
+    html = _once(html, '<h4 class="lx-sh">By source detail</h4><div class="lx-ch" id="ch-ddet"', '<h4 class="lx-sh">By lead source</h4><div class="lx-ch" id="ch-ddet"', "the right donut heading")
+    html = _add_sources(html, "ch_dsrc", "deal_attr")
+    html = _add_sources(html, "ch_ddet", "deal_attr")
+    # the contact's old touch fields are no longer read: a lead with no attribution is Not recorded
+    s2 = _once(s2, "return a.c ? atLbl('c', a.c) : ((tsrc() === 'last' ? r.lc : r.fc) || 'Not recorded'); };", "return a.c ? atLbl('c', a.c) : 'Not recorded'; };", "the source of a lead")
+    s2 = _once(s2, "const kd = tsrc() === 'last' ? 'ld' : 'fd', m = L.by(leadsNoSrc(L.base()), (r) => (LAT(r.id).d1 ? atLbl('d1', LAT(r.id).d1) : (r[kd] || 'Not recorded')), () => 1);",
+               "const m = L.by(leadsNoSrc(L.base()), (r) => (LAT(r.id).d1 ? atLbl('d1', LAT(r.id).d1) : 'Not recorded'), () => 1);", "the source detail chart")
+    s2, k = re.subn(r"const topDet = \(\) => \{.*?return \{ n: rows\.length, g, c \}; \};", lambda m: "const topDet = () => { const rows = leadsNoSrc(L.base()), dl = (r) => (LAT(r.id).d1 ? atLbl('d1', LAT(r.id).d1) : ''), g = [...L.by(rows.filter((r) => dl(r)), dl, () => 1)].sort((a, b) => b[1] - a[1]), c = g.length ? srcOf(rows.find((r) => dl(r) === g[0][0])) : ''; return { n: rows.length, g, c }; };", s2, count=1, flags=re.S)
+    if k != 1:
+        raise SystemExit("page_attribution: the top source detail tile was not found")
+    s2 = _once(s2, "okSrc(r.fc)).length", "okSrc(srcOf(r))).length", "the MQL leads made source test")
+    s2 = _once(s2, "okSrc(r.src)).leng", "okSrc(srcOf(r))).leng", "the strategic leads made source test")
+    s2 = _once(s2, "return a.c ? atLbl('c', a.c) : (r.src || 'Other'); }", "return a.c ? atLbl('c', a.c) : 'Not recorded'; }", "the contact's source (Marketing filter)")
+    s2 = _once(s2, "return a.d1 ? atLbl('d1', a.d1) : (unEnt(r.sd) || 'Not recorded'); }", "return a.d1 ? atLbl('d1', a.d1) : 'Not recorded'; }", "the contact's source detail (Marketing filter)")
+    s2 = _once(s2, "mkLT = (r) => (L.rows('mkt_mql_lt') || {})[r.id] || [], ", "", "the latest touch lookup")
+    s2 = s2.replace(", 'mkt_mql_lt'", "")
+    html = re.sub(r'(data-source="[^"]*?)\s*\bmkt_mql_lt\b([^"]*")', lambda m: m.group(1) + m.group(2), html)
+    # the filters by source take a lead source group as well as a source
+    s2, k = re.subn(r"srcOf\(r\) === (p\.source|pp\.source|src)\b", r"srcPass(r, \1)", s2)
+    if k != 5:
+        raise SystemExit("page_attribution: expected 5 source filters, found %d" % k)
+    # MQL leads created: the event's name, not its code
+    s2, k = re.subn(r"camp = \(r\) => LA\(r\)\.d2 \|\| '[^']*'", "camp = (r) => campName(LA(r).d2)", s2, count=1)
+    if k != 1:
+        raise SystemExit("page_attribution: the MQL leads created campaign column was not found")
+    # one Lead source group table, on Origination and Marketing; click a group or a source to filter
+    a, b = s2.index("D('ch_mkgroup'"), s2.index("D('ch_mkct'")
+    s2 = s2[:a] + GROUPTABLE_JS + s2[b:]
+    html = _once(html, '<div class="lx-card wide" id="mql-leadsrc"><h3>MQL leads by lead source and detail</h3><div class="lx-ch" id="tbl-leadsrc" data-draw="tbl_leadsrc" data-source="mql_leads_a mql_leads_b lead_attr"></div></div>\n',
+                 '<div class="lx-card wide" id="mql-leadsrc"><h3>Lead source group <span class="lx-i" data-note="lead-source-group"></span></h3><div class="lx-ch" id="tbl-origgroup" data-draw="tbl_origgroup" data-source="mql_leads_a mql_leads_b lead_attr"></div></div>\n', "the Origination lead source card")
+    html = _remove_div(html, '<div class="lx-card wide" id="mql-srcgroup-o">')
+    # Marketing: 'Where MQLs came from' goes (it counts contacts); contact-level sections say so
+    for mk in ('<div class="lx-card wide" id="mk-srcgroup-l">', '<div class="lx-card wide" id="mk-srcgroup">'):
+        html = _remove_div(html, mk)
+    html = re.sub(r'<div class="lx-grid">\s*</div>\s*', "", html)
+    html = re.sub(r'<h2>What Turned Them into MQLs <span class="lx-i" data-note="what-turned-them-into-mqls"></span></h2>\s*', "", html)
+    for t in ("<h3>Contacts by stage", "<h3>Who is being reached, by job role", "<h3>MQL contacts"):
+        if html.count(t) < 1:
+            raise SystemExit("page_attribution: %s not found" % t)
+        html = html.replace(t, t + " (contact-level)")
+    # Won deals by lead source group above Contracts won; the Prospecting Summary
+    html = _once(html, '<div class="lx-grid">\n<div class="lx-card wide"><h3>Contracts won <span class="lx-i" data-note="contracts-won"></span></h3>', CONTRACTS_HTML + '<div class="lx-grid">\n<div class="lx-card wide"><h3>Contracts won <span class="lx-i" data-note="contracts-won"></span></h3>', "the Contracts won card")
+    html = _once(html, '<div data-v-live>\n<p class="note">Prospecting has no targets yet. See the Operational view.</p>\n</div>', PROSP_SUMMARY_HTML, "the Prospecting Summary")
+    # how the numbers are measured
+    html = _once(html, " The marketing source filter only affects MQL, SQL, Opportunity and Customer counts (deals have no original source).", "", "the contact-level source filter text")
+    html = _once(html, "It follows the first-touch source and job role filters", "It follows the lead source and job role filters", "the Contacts by stage text")
+    html = _once(html, "<div><dt>First and latest touch</dt><dd>First touch is the source that first brought the contact in. Latest touch is the most recent source recorded on the contact today, not at the moment of MQL.</dd></div>",
+                 "<div><dt>Lead and deal source</dt><dd>The source, detail and campaign of a lead, and of a New Business deal, are its own, recorded when the lead was created: not the contact’s first or latest touch, which change over time. A deal copies them from its primary lead. Deals of other types have no source (n/a); a New Business deal with none shows Not recorded.</dd></div>", "the touch definition")
+    html = _once(html, " Deal source is Latest Touch Source copied from the primary contact, not Latest Traffic Source, and updates when HubSpot refreshes it.", " The old event checks compare the contact’s first or latest touch with a lead’s own source, so they differ by design until the old fields are retired.", "the deal source text")
+    s2, k = re.subn(r"document\.querySelectorAll\('\[data-seg=(?:tsrc|dtouch|mktouch)\] button'\)\.forEach\(\(b\) => b\.classList\.toggle\('on', \(p\.\w+ \|\| '\w+'\) === b\.dataset\.v\)\);\n?", "", s2)   # the highlighting of the touch toggles that are gone
+    if k < 1:
+        raise SystemExit("page_attribution: the touch toggle highlighting was not found")
+    scripts[n2], scripts[n0] = s2.rstrip("\n") + "\n", s0
+    return dict(page, html=html, scripts=scripts)
+
+
 def _sub_all(text, old, new, count, what):
     if text.count(old) != count:
         raise SystemExit("page_attribution: %s found %d times, expected %d" % (what, text.count(old), count))
@@ -370,7 +515,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v2(dict(page, html=html, scripts=scripts))
+    return apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))
 
 
 def live(apply_it):

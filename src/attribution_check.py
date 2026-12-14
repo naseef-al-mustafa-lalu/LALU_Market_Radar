@@ -3,11 +3,16 @@ numbers, never an event, campaign, practice or person's name, because the reposi
 
   live     (every run after release day): mkt_activity against the monday board as it is now (Leads, MQLs, Deals, Won of every item), and lead_attr's leads per slug against
            HubSpot's own count of leads with that Lead Source Detail 2. Both move as deals progress, so nothing is fixed here.
+  fields   (every run, with live): the field test. The new builders (lead_attr, deal_attr, prosp_leads, mkt_activity) and the stored Sales page must not read the old contact and deal
+           source fields or datasets (names only, never values). The old builders and the old event reconciliation checks are exempt until the old fields are retired (planned 18 Jan 2027),
+           when the exemption and the old builders go together.
   release  (release day only): the fixed figures held in Atlas (kv_state key attribution_release_expected, private): item figures by slug, one Prospecting campaign's lead
            count, and one lead's source. Kept out of the repository on purpose.
 
 Needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HUBSPOT_TOKEN and MONDAY_API_TOKEN. Exit code 1 on any FAIL."""
+import ast
 import os
+import re
 import sys
 
 from . import monday_activity
@@ -17,6 +22,39 @@ from .hubspot_sync import Hub
 
 COMPARE = ("leads", "mqls", "deals", "won")
 RELEASE_KEY = "attribution_release_expected"
+
+
+# the old HubSpot fields: a name read by the new builders or the page is a failure ('lead_source_category' etc. are the new ones and are not caught)
+OLD_FIELDS = re.compile(r"(?<![A-Za-z0-9_])(?<!lead_)(?<!deal_)(um_lt_source_\w+|source_category|um_source_detail_1|recent_um_campaign|ft_source_\w+|lt_source_\w+|marketing_lead_source\w*)(?![A-Za-z0-9_])")
+# what the page reads from the old source datasets and their keys (the Sales chart read r.src / r.fsrc / r.fsd of the deal rows through a first / last touch switch)
+OLD_PAGE = re.compile(r"\bfsrc\b|\bfsd\b|dtouch|mktouch|\bmkLT\b|mkt_mql_lt|okSrc\(r\.|\.(?:fd|ld)\b|data-seg=\"?tsrc|First touch|Latest touch|Last touch")
+OLD_EXEMPT = re.compile(r"event_contacts|tbl_evrev|tbl_hsrecon|'event_deals', 'deals_won'|event_deals: \(\)")   # the old event checks, until the old fields are retired
+BUILDER_NAMES = ("ATTR_PROPS", "SOURCE_GROUP", "_attr", "_attr_labels", "lead_attr", "deal_attr", "prosp_leads")
+
+
+def builder_sources(text):
+    """The source text of the new builders in snapshot_builders.py (by name)."""
+    tree, out = ast.parse(text), []
+    for node in tree.body:
+        names = [node.name] if isinstance(node, (ast.FunctionDef, ast.ClassDef)) else [t.id for t in getattr(node, "targets", []) if isinstance(t, ast.Name)]
+        if any(n in BUILDER_NAMES for n in names):
+            seg = ast.get_source_segment(text, node) or ""
+            out.append(re.sub(r'""".*?"""', "", seg, flags=re.S))   # a docstring may name an old field to say it is replaced
+    return out
+
+
+def field_test(page, builders_text, monday_text=""):
+    """[(where, what)] for every old field or dataset the new builders or the stored page still read. Counts only, no values."""
+    bad = [("builders", m.group(1)) for seg in builder_sources(builders_text) for m in OLD_FIELDS.finditer(seg)]
+    bad += [("monday", m.group(1)) for m in OLD_FIELDS.finditer(re.sub(r'""".*?"""', "", monday_text, flags=re.S))]
+    texts = [("page html", page.get("html", ""))] + [(f"page script {i}", t) for i, t in enumerate(page.get("scripts", []))]
+    for where, t in texts:
+        for m in OLD_PAGE.finditer(t):
+            bad.append((where, m.group(0)))
+        for m in re.finditer(r"event_deals", t):
+            if not OLD_EXEMPT.search(t[max(0, m.start() - 160):m.end() + 160]):
+                bad.append((where, "event_deals"))
+    return bad
 
 
 def published(rest, name, dashboard="sales"):
@@ -88,6 +126,12 @@ def main(mode="live"):
     if None in (activity, lead_attr, prosp):
         sys.exit(1)
     check(bool(activity.get("asof")), "mkt_activity carries its 'as of' date")
+    page = published(rest, "_page")
+    here = os.path.dirname(os.path.abspath(__file__))
+    old = field_test(page or {}, open(os.path.join(here, "..", "tools", "dashboard_sync", "snapshot_builders.py"), encoding="utf-8").read(), open(os.path.join(here, "monday_activity.py"), encoding="utf-8").read())
+    for where, what in sorted(set(old)):
+        check(False, f"field test: {where} reads {what}")
+    check(page is not None and not old, "field test: the new builders and the stored page read none of the old source fields or datasets")
     if mode == "release":
         row = rest.select_all("kv_state", "value", order="key", params={"key": f"eq.{RELEASE_KEY}"})
         check(bool(row), "the release-day figures are held in Atlas")
