@@ -632,3 +632,59 @@ def cover_empty_state(tpl, script):
         script = script.replace(old, new)
     return tpl, script
 
+
+
+YEARLY_PORTFOLIO = [
+    ("var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;",
+     "var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;\n"
+     "  var YMS = CSM.months || [], YRL = (YMS[o] || '').slice(0, 4);\n"
+     "  var yS = function (a) { var t = 0; (a || []).forEach(function (v, j) { if (YMS[j] && YMS[j].slice(0, 4) === YRL && j <= o) t += (v || 0); }); return t; };\n"
+     "  var yFeeN = yS(P.feeN), yFee = yFeeN ? Math.round(yS(P.feeYes) / yFeeN * 100) : null;\n"
+     "  var yTxt = function (v) { return YRL ? ' \\u00b7 ' + YRL + ': ' + (typeof v === 'number' ? v.toLocaleString('en-GB') : v) : ''; };"),
+    ("+ ' (' + sgn(chg(oct, sep)) + '%)'), tile('Completed'", "+ ' (' + sgn(chg(oct, sep)) + '%)' + yTxt(yS(P.tot))), tile('Completed'"),
+    ("+ ' ' + P.comp[o - 1]), tile('In progress'", "+ ' ' + P.comp[o - 1] + yTxt(yS(P.comp))), tile('In progress'"),
+    ("+ ' ' + P.rej[o - 1])];", "+ ' ' + P.rej[o - 1] + yTxt(yS(P.rej)))];"),
+    ("+ '%)'), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%'), tatT",
+     "+ '%)' + yTxt('\\u00a3' + Math.round(yS(P.gross)).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT"),
+]
+
+
+def yearly_portfolio(pages):
+    """A practice's Total reports, Completed, Rejected, Gross revenue and Fee paying tiles also give the calendar year so far (January to the month chosen)."""
+    s = pages["Portfolio"]["script"]
+    for old, new in YEARLY_PORTFOLIO:
+        if s.count(old) != 1:
+            raise AssertionError("Portfolio script text not found once: " + old[:60])
+        s = s.replace(old, new)
+    pages["Portfolio"]["script"] = s
+
+
+_YEAR_BLOCK = r"""
+  // The calendar year of the month chosen, January to that month: reports, fee-paying reports and amount from the monthly figures of every practice.
+  var YM = MOm.months || [], CURM = (window.CS && window.CS.month) || (window.CS && window.CS.meta || {}).month || '', YR = CURM.slice(0, 4), YSUM = {};
+  YM.forEach(function (m) { if (m.slice(0, 4) !== YR || m > CURM) return; var p = (MOm.by[m] || {}).pm || {}; for (var c in p) { var x = p[c], t = YSUM[c] || (YSUM[c] = [0, 0, 0, 0]); t[0] += x[0]; t[1] += (x[5] || 0); t[2] += x[3]; if (x[5] === undefined) t[3] = 1; } });
+  PRACTICES = PRACTICES.map(function (r) { var t = YSUM[r.c]; return Object.assign({}, r, { yr: t ? t[0] : 0, yf: t && t[0] && !t[3] ? Math.round(t[1] / t[0] * 100) : undefined, ya: t ? t[2] : 0 }); });"""
+
+YEARLY_PRACTICES = [
+    ("['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],",
+     "['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],['yr','Reports (' + YR + ')','right'],['yf','Fee paying (' + YR + ')','right'],['ya','Amount (' + YR + ')','right'],"),
+    ("aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013',",
+     "aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013', yrL: (r.yr || 0).toLocaleString('en-GB'), yfL: r.yf === undefined ? '\\u2013' : r.yf + '%', yaL: r.ya ? '\\u00a3' + r.ya.toLocaleString('en-GB') : '\\u2013',"),
+    ("'Open now', 'Amount (' + month + ')', 'Commercial model'", "'Open now', 'Amount (' + month + ')', 'Reports (' + YR + ')', 'Fee paying % (' + YR + ')', 'Amount (' + YR + ')', 'Commercial model'"),
+    ("r.op, r.a, r.m, r.st", "r.op, r.a, r.yr, r.yf === undefined ? '' : r.yf, r.ya, r.m, r.st"),
+]
+_AL_CELL = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.aL}}</td>\n'
+
+
+def yearly_practices(tpl, script):
+    """All practices: the year so far (Reports, Fee paying, Amount) beside the month's columns, in the table and in the CSV."""
+    if script.count(_PRACTICES_MONTH) != 1 or tpl.count(_AL_CELL) != 1:
+        raise AssertionError("the All practices table was not found as expected (the month-aware step runs first)")
+    script = script.replace(_PRACTICES_MONTH, _PRACTICES_MONTH + _YEAR_BLOCK, 1)
+    cell = lambda k: _AL_CELL.replace("{{r.aL}}", "{{r." + k + "}}")   # noqa: E731
+    tpl = tpl.replace(_AL_CELL, _AL_CELL + cell("yrL") + cell("yfL") + cell("yaL"), 1)
+    for old, new in YEARLY_PRACTICES:
+        if script.count(old) != 1:
+            raise AssertionError("All practices script text not found once: " + old[:60])
+        script = script.replace(old, new)
+    return tpl, script

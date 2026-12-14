@@ -317,7 +317,7 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
     byp = rep[(rep["month"] == m) & (rep["practice"] != "")].drop_duplicates(["Deal ID", "practice"])
     pm = {}
     for c, g in byp.groupby("practice"):
-        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER})]
+        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER}), int((g["fee"] == "Yes").sum())]
         pm[c] = row
     return {"meta": {"monthLabel": f"{name} {year}" + to_date, "monthName": name, "prevShort": pshort, "prevName": MONTH_NAME[int(prev[5:]) - 1] if prev else "", "selShort": short, "partial": partial, "prev": prev},
             "kpis": kpis, "reportKpis": report_kpis, "types": types,
