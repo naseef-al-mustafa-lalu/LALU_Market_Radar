@@ -112,3 +112,15 @@ Label maps (pipeline, stage, owner, option labels) come from HubSpot's pipeline,
 Still to write for the one-pass pipeline: strat_pull.tsv and dq_full.tsv (Strategic leads with their contact; the SQL-no-deal drop-off rows), the aggregate TSVs (daily, monthly, cohort, breakdown, funnel and stage files,
 with header templates kept in the repo and windows taken from the run date instead of the chat's fixed dates), the independent control totals from the API (the `ctl_*` files), the headless check that reads "n of 93", and the
 run wrapper that adds the current run to `sync_runs`. The 93 checks are the acceptance test of the whole chain: if they all agree against HubSpot's independent totals, the datasets are right.
+
+## Attribution datasets (Sales Bible v2, added 14 Dec 2026)
+New datasets with no published copy yet. They are built every run and published beside the old ones; the page reads them alongside the old contact-based fields until the
+switch-over (brief: `claude/atlas-origination-marketing-rewire.md` in the Sales Bible v2 project). They are not in `snapshot_builders.BUILDERS`, which `validate_builders.py`
+compares with the published copy, but in `NEW_BUILDERS`.
+
+| Dataset | Shape | Source and rule |
+|---|---|---|
+| lead_attr | `{note, labels, leads: {lead id: {c, d1, d2, ct, ctd, op, pc, sdr}}}` | the lead's own attribution, stamped at creation, as HubSpot's internal values: Lead Source Category (`c`), Detail 1 (`d1`), Detail 2 (`d2`, the campaign or event slug, the key of the monday ROI board), Converting Touch category and detail 1 (`ct`, `ctd`), Original lead pipeline id (`op`), Prospecting Campaign (`pc`), Initial SDR (`sdr`); blanks left out. `labels` maps each field's values to HubSpot's names, and `labels.group` maps a source category to the group the Marketing page reports (`SOURCE_GROUP`: Marketing sourced, Outbound and sales-led, Other, Unknown) |
+| deal_attr | `{note, labels, deals: {deal id: {c, d1, d2, ct, ctd, op, pc, sdr}}}` | the same fields copied onto the deal from its primary lead (`originating_lead_pipeline`, `deal_prospecting_campaign`, `deal_initial_sdr`); New Business deals only |
+| prosp_leads | `[{id, name, created, stage, since, pum, camp, owner, sdr, open, c, d1, d2}]` | every lead created in, or now in, the Prospecting pipeline (`1654501563`), for Origination › Prospecting in place of its sample data; `camp` is the Prospecting Campaign's internal value (a slug; the page shows the monday item's name for it, else the slug) |
+| mkt_activity | `{note, asof, board, groups, items: [{id, name, group, start, end, series, type, slug, event, cost, regs, att, leads, mqls, mql_pum, deals, won, won_pum, won_val, open, sessions: [...]}]}` | `src/monday_activity.py`: the monday ROI board (18436393833) as it is, read-only, needs `MONDAY_API_TOKEN`. The board's figures are kept by the nightly n8n sync and checked against HubSpot, so Atlas shows them without recounting; Marketing's cost comes from there too |

@@ -322,6 +322,79 @@ def event_deals(snap, labels=None):
     return {"note": EVENT_NOTE, "contacts": dict(counts), "deals": deals, "touch": touch}
 
 
+PROSP_PIPELINE = "1654501563"   # the Prospecting lead pipeline's id in HubSpot
+CLOSED_LEAD_STAGES = ("qualified", "disqualified", "unqualified", "re-engage")   # stage names (lower case) that end or park a lead (Re-engage waits for its return date)
+ATTR_NOTE = ("The lead's own attribution (Sales Bible v2), stamped once when the lead is created; deals carry a copy from their primary lead (New Business deals only). "
+             "Fields hold HubSpot's internal values (stable); `labels` maps them to the names HubSpot shows. c source category, d1 source detail 1, d2 campaign or event slug "
+             "(Lead Source Detail 2, the key of the monday ROI board), ct converting touch, ctd its detail 1, op pipeline at creation (pipeline id), pc prospecting campaign, sdr initial SDR. "
+             "A blank field is left out.")
+ATTR_PROPS = {"c": "lead_source_category", "d1": "lead_source_detail_1", "ct": "converting_touch_category", "ctd": "converting_touch_detail_1"}
+# Source category value -> the group the Marketing page reports (rule agreed 14 Dec 2026). Website-button and marketing-email bookings are already
+# recorded as Direct Traffic or Email Marketing, so Meeting Link is the sales team's own booking links.
+SOURCE_GROUP = {"Event": "Marketing sourced", "Webinar": "Marketing sourced", "Email Marketing": "Marketing sourced", "Paid Media": "Marketing sourced",
+                "Direct Traffic": "Marketing sourced", "Organic": "Marketing sourced",
+                "Import": "Outbound and sales-led", "Oscar API": "Outbound and sales-led", "Sales": "Outbound and sales-led", "Meeting Link": "Outbound and sales-led",
+                "Referrals": "Other", "Other": "Other", "Workflow": "Other", "Unknown": "Unknown"}   # Unknown is an exception (should be 0): shown on its own, never hidden
+
+
+def _attr(rec, extra):
+    out = {}
+    for key, prop in list(ATTR_PROPS.items()) + list(extra):
+        v = (rec.get(prop) or "").strip()
+        if v:
+            out[key] = v
+    if rec.get("lead_source_detail_2"):
+        out["d2"] = rec["lead_source_detail_2"].strip()
+    return out
+
+
+def _attr_labels(labels, extra):
+    opts = labels.get("options") or {}
+    out = {k: dict(opts.get(p) or {}) for k, p in list(ATTR_PROPS.items()) + [(k, p) for k, p in extra if k != "op"]}
+    out["op"] = dict(labels.get("pipelines") or {})
+    out["group"] = dict(SOURCE_GROUP)
+    return out
+
+
+LEAD_EXTRA = (("op", "original_lead_pipeline"), ("pc", "prospecting_campaign"), ("sdr", "initial_sdr"))
+DEAL_EXTRA = (("op", "originating_lead_pipeline"), ("pc", "deal_prospecting_campaign"), ("sdr", "deal_initial_sdr"))
+NEW_BUILDERS = ("lead_attr", "deal_attr", "prosp_leads")   # new datasets with no published copy yet: built in dashboard_build, kept out of BUILDERS (validate_builders compares those with the published copy)
+
+
+def lead_attr(snap, labels=None):
+    """{note, labels, leads: {lead id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: every lead's own attribution (see ATTR_NOTE). Replaces the contact first and latest touch for Source and Campaign."""
+    labels = labels or {}
+    rows = {i: a for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
+    return {"note": ATTR_NOTE, "labels": _attr_labels(labels, LEAD_EXTRA), "leads": rows}
+
+
+def deal_attr(snap, labels=None):
+    """{note, labels, deals: {deal id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: each deal's attribution copied from its primary lead (see ATTR_NOTE). Replaces the deal first and latest touch fields."""
+    labels = labels or {}
+    rows = {i: a for i, a in ((i, _attr(d, DEAL_EXTRA)) for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0]))) if a}
+    return {"note": ATTR_NOTE, "labels": _attr_labels(labels, DEAL_EXTRA), "deals": rows}
+
+
+def prosp_leads(snap, labels=None):
+    """[{id, name, created, stage, since, pum, camp, owner, sdr, open, c, d1, d2}]: every lead created in, or now in, the Prospecting pipeline, for the Origination › Prospecting tab
+    (in place of its sample data). camp is the Prospecting Campaign's internal value (a slug: the page shows the monday item's name for it, else the slug; '' when blank);
+    sdr is the Initial SDR value (lead_attr's labels name it); open is false at Qualified, Disqualified, Unqualified and Re-engage."""
+    labels = labels or {}
+    stage_label, owners = labels.get("lead_stage") or {}, labels.get("owners") or {}
+    out = []
+    for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0])):
+        if l.get("hs_pipeline") != PROSP_PIPELINE and l.get("original_lead_pipeline") != PROSP_PIPELINE:
+            continue
+        stage = stage_label.get(l.get("hs_pipeline_stage"), l.get("hs_pipeline_stage") or "")
+        row = {"id": i, "name": (l.get("hs_lead_name") or "").strip(), "created": _date_utc(l.get("hs_createdate")), "stage": stage,
+               "since": _date_utc(l.get("hs_v2_date_entered_current_stage")), "pum": _num(l.get("patient_list_size")) if l.get("patient_list_size") else None,
+               "camp": (l.get("prospecting_campaign") or "").strip(), "owner": owners.get(str(l.get("hubspot_owner_id") or ""), "") or "Unassigned",
+               "sdr": (l.get("initial_sdr") or "").strip(), "open": stage.lower() not in CLOSED_LEAD_STAGES}
+        row.update({k: v for k, v in _attr(l, ()).items() if k in ("c", "d1", "d2")})
+        out.append(row)
+    return out
+
+
 def sync_run_row(run, id_suffix=""):
     """One row of the Latest syncs table from a dashboard_sync_runs row: id (the UK date, with a suffix when there are several that day), start time in UK time, mode, HubSpot calls, records read, what was pulled, checks passed and total, and the report."""
     from zoneinfo import ZoneInfo

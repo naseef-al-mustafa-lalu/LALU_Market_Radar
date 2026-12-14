@@ -24,10 +24,16 @@ DEAL_PROPS = ["dealname", "pipeline", "dealstage", "dealtype", "hubspot_owner_id
               "createdate", "contract_signed_date", "contract_start_date", "contract_end_date", "standard_mrr", "actual_mrr_agreed_new", "actual_mrr_agreed", "actual_value_per_patient_calculated", "commercial_model",
               "hs_deal_stage_probability", "hs_forecast_probability", "hs_manual_forecast_category", "hs_v2_date_entered_current_stage", "hs_v2_time_in_current_stage", "lt_source_category", "lt_source_detail_1",
               "ft_source_category", "ft_source_detail_1", "hs_lastmodifieddate", "hs_is_closed", "hs_is_closed_won", "notes_last_contacted", "hs_v2_cumulative_time_in_appointmentscheduled",
-              "hs_v2_latest_time_in_appointmentscheduled"] + [f"hs_v2_date_entered_{s}" for s in DEAL_STAGES]
+              "hs_v2_latest_time_in_appointmentscheduled",
+              # attribution copied from the deal's primary lead (Sales Bible v2): what the dashboard groups deals by
+              "lead_source_category", "lead_source_detail_1", "lead_source_detail_2", "converting_touch_category", "converting_touch_detail_1", "deal_prospecting_campaign",
+              "deal_initial_sdr", "originating_lead_pipeline"] + [f"hs_v2_date_entered_{s}" for s in DEAL_STAGES]
 LEAD_PROPS = (["hs_lead_name", "hs_createdate", "hs_pipeline", "hs_pipeline_stage", "hs_lead_label", "patient_list_size", "hs_primary_contact_id", "hs_v2_date_entered_current_stage", "hs_lead_disqualification_reason",
                "disqualified_lead_reengagement_date", "hs_lastmodifieddate", "hubspot_owner_id", "hs_lead_outreach_activity_count", "hs_lead_first_outreach_date", "hs_last_activity_date", "marketing_lead_source",
-               "marketing_lead_source_detail_1", "marketing_lead_source_other", "marketing_lead_source_detail_1_other"]
+               "marketing_lead_source_detail_1", "marketing_lead_source_other", "marketing_lead_source_detail_1_other",
+               # the lead's own attribution, stamped once at creation (Sales Bible v2): source, campaign or event slug (detail 2), converting touch, pipeline at creation, prospecting campaign
+               "lead_source_category", "lead_source_detail_1", "lead_source_detail_2", "converting_touch_category", "converting_touch_detail_1", "original_lead_pipeline",
+               "prospecting_campaign", "initial_sdr"]
               + [f"hs_v2_date_entered_{s}" for s in LEAD_PIPELINE_STAGES] + [f"hs_v2_date_exited_{s}" for s in LEAD_PIPELINE_STAGES[:3]]
               + [f"hs_v2_cumulative_time_in_{s}" for s in LEAD_PIPELINE_STAGES[:5]] + [f"hs_v2_latest_time_in_{s}" for s in LEAD_PIPELINE_STAGES[:3]])
 COMPANY_PROPS = ["name", "lifecyclestage", "current_subscription", "patient_list_size", "org_type", "hs_lastmodifieddate", "createdate"]

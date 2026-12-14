@@ -11,8 +11,9 @@ import tempfile
 from datetime import date, datetime, timezone
 
 from .common import Rest
-from .dashboard_controls import deliverable_counts, fetch_labels, live_controls, stage_counts, write_controls
+from .dashboard_controls import deliverable_counts, f as hs_filter, fetch_labels, live_controls, search_total, stage_counts, write_controls
 from .dashboard_pull import KINDS, snapshot
+from . import monday_activity
 from .hubspot_sync import Hub
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync")
@@ -129,9 +130,16 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
             notes.append("MQL pipeline leads at %s: %d in HubSpot, counted in the lead total, but the dashboard has no check or figure for this stage" % ("New" if k == "lead_new" else k[len("lead_unknown_"):], v))
     reasons = labels["options"].get("hs_lead_disqualification_reason", {})
     lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": reasons, "lead_stage": labels["stages"],
-           "lead_reason": {v: SB.reason_label(v, reasons) for v in reasons}}
+           "lead_reason": {v: SB.reason_label(v, reasons) for v in reasons}, "options": labels["options"], "pipelines": labels["pipelines"], "owners": labels["owners"]}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)
+    for name in SB.NEW_BUILDERS:   # the lead's own attribution (Sales Bible v2): new datasets, read by the page alongside the old ones until the switch-over
+        out[name] = getattr(SB, name)(snap, lab)
+    activity, why = monday_activity.dataset()
+    if activity is not None:
+        out["mkt_activity"] = activity
+    else:
+        notes.append(why)
     out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
     out["cohort_days"] = SB.cohort_days(snap, lab, today=today)
     out["dq_segment"] = SB.dq_segment(snap, lab, today=today)
@@ -142,7 +150,34 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
         with open(os.path.join(folder, n + ".json"), "w", encoding="utf-8") as fh:
             json.dump(v, fh, ensure_ascii=False, separators=(",", ":"))
     result = gate.gate(folder, os.path.join(workdir, "published", "_page.json"))
-    return {"datasets": datasets, "checks": gate.as_checks(result), "open": notes + unhandled(snap, wrote) + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
+    extra, warns = attribution_checks(hub, snap, out)
+    return {"datasets": datasets, "checks": gate.as_checks(result) + extra, "open": notes + warns + unhandled(snap, wrote) + (["page errors: %d" % len(result["page_errors"])] if result.get("page_errors") else [])}
+
+
+PROSP_PIPE = "1654501563"
+
+
+def attribution_checks(hub, snap, out):
+    """Checks before the attribution datasets are published: (checks that must agree, warnings that only go in the run notes). Counts only, nothing named.
+    lead_attr: every lead the snapshot holds has a source category (none blank). prosp_leads: HubSpot's own count of leads in, or created in, the Prospecting pipeline.
+    The monday ROI board against lead_attr per slug is a warning only: a monday problem must never stop the dashboard being published."""
+    checks, warns = [], []
+    la = (out.get("lead_attr") or {}).get("leads") or {}
+    checks.append({"name": "Leads with a source category in lead_attr (none blank)", "hubspot": len(snap["lead"]), "dashboard": sum(1 for a in la.values() if a.get("c")),
+                   "agree": len(snap["lead"]) == sum(1 for a in la.values() if a.get("c"))})
+    n_hub = search_total(hub, "leads", [[hs_filter("hs_pipeline", "EQ", PROSP_PIPE)], [hs_filter("original_lead_pipeline", "EQ", PROSP_PIPE)]])
+    n_dash = len(out.get("prosp_leads") or [])
+    checks.append({"name": "Prospecting pipeline leads in prosp_leads", "hubspot": n_hub, "dashboard": n_dash, "agree": n_hub == n_dash})
+    items = [i for i in ((out.get("mkt_activity") or {}).get("items") or []) if i.get("slug")]
+    if items:
+        by_slug = {}
+        for a in la.values():
+            if a.get("d2"):
+                by_slug[a["d2"]] = by_slug.get(a["d2"], 0) + 1
+        off = sum(1 for i in items if int(i.get("leads") or 0) != by_slug.get(i["slug"], 0))
+        if off:
+            warns.append("mkt_activity: the Leads figure of %d of %d monday items differs from the number of leads with that slug in lead_attr (the board counts leads created in the item's year; the nightly monday sync may be behind)" % (off, len(items)))
+    return checks, warns
 
 
 def pum_models_from_snapshot(pull_path, old, snap, SY, notes):
