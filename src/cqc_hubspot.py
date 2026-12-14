@@ -136,6 +136,8 @@ def build_plan(hub, rest):
             pv["company"], pv["found_by"] = mine[0]["id"], "own practice"
         elif len(orgs) == 1 and not mine:      # a PCN or federation already holds it
             pv["company"], pv["found_by"] = orgs[0]["id"], "pcn or federation"
+        elif len(same) == 1 and not mine and not orgs and not same[0]["org_type"]:   # one company of that name with no type, not one of its practices: a hand-made group record
+            pv["company"], pv["found_by"] = same[0]["id"], "untyped company of the same name"
         elif same:                             # same name but not clearly the same organisation: a person decides
             plan["near_matches"].append({"provider": pv["provider"], "name": pv["name"], "candidates": same})
         company_of[pv["provider"]] = pv["company"]
