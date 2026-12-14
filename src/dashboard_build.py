@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 from .common import Rest
 from .dashboard_controls import deliverable_counts, fetch_labels, live_controls, stage_counts, write_controls
 from .dashboard_pull import KINDS, snapshot
+from . import monday_activity
 from .hubspot_sync import Hub
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync")
@@ -129,9 +130,16 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
             notes.append("MQL pipeline leads at %s: %d in HubSpot, counted in the lead total, but the dashboard has no check or figure for this stage" % ("New" if k == "lead_new" else k[len("lead_unknown_"):], v))
     reasons = labels["options"].get("hs_lead_disqualification_reason", {})
     lab = {"analytics_source": labels["options"].get("hs_analytics_source", {}), "reasons": reasons, "lead_stage": labels["stages"],
-           "lead_reason": {v: SB.reason_label(v, reasons) for v in reasons}}
+           "lead_reason": {v: SB.reason_label(v, reasons) for v in reasons}, "options": labels["options"], "pipelines": labels["pipelines"], "owners": labels["owners"]}
     for name in ("sql_src", "mql_action", "mql_src", "mkt_mql_lt", "lead_reason", "deal_org", "event_deals"):
         out[name] = getattr(SB, name)(snap, lab)
+    for name in SB.NEW_BUILDERS:   # the lead's own attribution (Sales Bible v2): new datasets, read by the page alongside the old ones until the switch-over
+        out[name] = getattr(SB, name)(snap, lab)
+    activity, why = monday_activity.dataset()
+    if activity is not None:
+        out["mkt_activity"] = activity
+    else:
+        notes.append(why)
     out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
     out["cohort_days"] = SB.cohort_days(snap, lab, today=today)
     out["dq_segment"] = SB.dq_segment(snap, lab, today=today)
