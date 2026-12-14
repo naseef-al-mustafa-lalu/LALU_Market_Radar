@@ -1,0 +1,25 @@
+name: Attribution page
+# Applies the attribution switch-over to the live Sales page (its code is stored with the data). The old page is kept in Atlas first. Numbers only in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '0 = dry run: patch in memory, check every script parses, write nothing (default). 1 = write the live page (the old one is kept in Atlas first)'
+        required: false
+        default: '0'
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: dashboard-sync
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Patch the live page (dry run unless apply is 1)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python tools/dashboard_sync/page_attribution.py --live ${{ inputs.apply == '1' && 'apply' || '' }}
