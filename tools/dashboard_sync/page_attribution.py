@@ -1,9 +1,15 @@
 """The Sales dashboard page's attribution switch-over (Sales Bible v2), applied to the stored copy of the page (its code is stored with the data, never in the repository):
   python3 page_attribution.py <_page.json in> <_page.json out>
+  python3 page_attribution.py --live [apply]     (the live page, from the 'Attribution page' workflow: a dry run unless 'apply')
 Marketing:  'Campaigns and Events' (Campaign table, Events by type, Events breakdown) becomes one 'Activity performance' table from mkt_activity: Events, Webinars (a series opens to its
             sessions) and Campaigns, in the monday board's column order, with cost per lead, cost per deal and ROI worked out here; a row lists the leads whose Lead Source Detail 2 is its slug.
             The monday board's 'as of' date is shown above it.
             'MQL leads created': Attribution, Detail and Campaign are the lead's own (lead_attr), with no fallback to the contact.
+Origination:  the MQL leads table, the Strategic lead tables and a new Prospecting leads table show Lead source, Campaign / event and Converting touch from lead_attr; a Lead source
+            chart (lead_attr, source then detail) sits above the contact-level charts; the first / last touch toggle on the Origination charts goes (they stay, labelled contact-level).
+            The Prospecting tab's sample sections go: tiles, Leads by stage, Campaigns (a campaign's monday name where the board has its slug) and the leads, all from prosp_leads.
+Sales:        the won, open and all-deals tables show Lead source and Origin from deal_attr ('n/a' where a deal has none: only New Business deals carry one).
+Marketing:    'Marketing sourced or influenced' becomes 'Lead source group' and 'MQLs by converting activity' reads the lead's converting touch, both from lead_attr.
 Idempotent: each part is skipped when its marker is already in the page. Every old text it replaces must be found exactly once, or nothing is written."""
 import json
 import re
@@ -11,6 +17,16 @@ import sys
 
 MARK_A = "/*ATTR-ACTIVITY*/"
 MARK_B = "/*ATTR-MQLLEADS*/"
+
+NOTE_GROUP = [["Shows", "MQL leads created in the Period, grouped by the lead's own Lead Source Category (stamped when the lead was created), then each category."],
+              ["Key", "Marketing sourced = Event, Webinar, Email, Paid Media, Website and Organic; Outbound and sales-led = Import (including Atlas), Oscar API, Sales/Customer Success and Direct Meeting Link; Other = Referrals, Other, Workflow. Unknown is shown on its own and should be 0."]]
+PROSP_HTML = ('<section class="lx-tiles" aria-label="Prospecting figures" data-draw="pr2_tiles" data-source="prosp_leads"></section>\n'
+              '<div class="lx-grid">\n<div class="lx-card wide"><h3>Leads by stage</h3><div class="lx-ch" id="tbl-prstage" data-draw="tbl_prstage" data-source="prosp_leads"></div></div>\n</div>\n'
+              '<div class="lx-grid">\n<div class="lx-card wide"><h3>Campaigns</h3><div class="lx-ch" id="tbl-prcamp" data-draw="tbl_prcamp" data-source="prosp_leads lead_attr mkt_activity"></div></div>\n</div>\n'
+              '<div class="lx-grid">\n<div class="lx-card wide"><h3>Prospecting leads</h3><div class="lx-ch" id="tbl-prleads" data-draw="tbl_prleads" data-source="prosp_leads lead_attr mkt_activity"></div></div>\n</div>\n')
+LEADSRC_HTML = ('<div class="lx-card wide" id="mql-leadsrc"><h3>MQL leads by lead source and detail</h3>'
+                '<div class="lx-ch" id="tbl-leadsrc" data-draw="tbl_leadsrc" data-source="mql_leads_a mql_leads_b lead_attr"></div></div>\n')
+TSRC_TOGGLE = '<div class="seg" data-seg="tsrc" role="group" aria-label="Source basis"><button data-v="first">First touch</button><button data-v="last">Last touch</button></div>'
 
 HTML_OLD_START = '<h2 id="sec-camp">Campaigns and Events'
 HTML_OLD_END = "<h2>Contact Detail"
@@ -26,9 +42,22 @@ NOTES = {
                        ["Note", "the board is refreshed nightly, and its date is shown above the table."]],
 }
 
-ACTIVITY_JS = MARK_A + r"""
+HELPERS_JS = r"""
+/*ATTR-HELPERS*/
 const ATA = () => L.rows('lead_attr') || {};
 const atLbl = (f, v) => (v ? (((ATA().labels || {})[f] || {})[v] || v) : '');
+const LAT = (id) => (((ATA().leads) || {})[String(id)] || {});
+const DAT = (id) => ((((L.rows('deal_attr') || {}).deals) || {})[String(id)]);
+const actSlugs = (it) => String((it && it.slug) || '').split(',').map((x) => x.trim()).filter(Boolean);   /* a board item can list several slugs, comma separated */
+const actItem = (slug) => ((L.rows('mkt_activity') || {}).items || []).find((x) => actSlugs(x).includes(slug));
+const campName = (slug) => { if (!slug) return '–'; const it = actItem(slug); return it ? it.name : slug; };
+const srcTxt = (a) => (a && a.c ? atLbl('c', a.c) + (a.d1 ? ' · ' + atLbl('d1', a.d1) : '') : '–');
+const ctTxt = (a) => (a && a.ct ? atLbl('ct', a.ct) + (a.ctd ? ' · ' + atLbl('ctd', a.ctd) : '') : '–');
+const dealSrc = (r) => { const a = DAT(r.id); return a ? srcTxt(a) : 'n/a'; };
+const dealOrigin = (r) => { const a = DAT(r.id); return a ? (a.op ? (((L.rows('deal_attr') || {}).labels || {}).op || {})[a.op] || atLbl('op', a.op) || a.op : '–') : 'n/a'; };
+"""
+
+ACTIVITY_JS = MARK_A + r"""
 const actOpen = new Set();
 let actSel = null;
 const actWin = () => { const B = L.base(), all = L.rangeKey() === 'all' && !dash.params().month; return { all, lo: B.days ? B.days[0] : B[0] + '-01', hi: B.days ? B.days[1] : B[B.length - 1] + '-31' }; };
@@ -65,14 +94,14 @@ const sum = (k) => { const v = its.map((it) => it[k]).filter((x) => x !== undefi
 const tot = { name: 'Total (' + L.n(its.length) + ')', foot: true, regs: sum('regs'), att: sum('att'), leads: sum('leads'), mqls: sum('mqls'), mql_pum: sum('mql_pum'), deals: sum('deals'), won: sum('won'), won_pum: sum('won_pum'), won_val: sum('won_val'), open: sum('open'), cost: sum('cost') };
 const h = document.createElement('h4'); h.textContent = g; el.appendChild(h);
 const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase(); el.appendChild(box);
-L.table(box, actCols(actOpen), rows, { foot: tot, sel: (r) => !r.sess && r.slug && r.slug === actSel,
-onRow: (r) => { if (r.foot) return; if (r.hasSess) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } actSel = r.sess ? null : (r.slug && r.slug !== actSel ? r.slug : null); draw(); } });
+L.table(box, actCols(actOpen), rows, { foot: tot, sel: (r) => !r.sess && r.id === actSel,
+onRow: (r) => { if (r.foot) return; if (r.hasSess) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } actSel = r.sess ? null : (r.slug && r.id !== actSel ? r.id : null); draw(); } });
 });
 if (actSel) {
-const it = (A.items || []).find((x) => x.slug === actSel), ids = Object.keys((ATA().leads) || {}).filter((i) => ATA().leads[i].d2 === actSel);
+const it = (A.items || []).find((x) => x.id === actSel), sl = actSlugs(it), ids = Object.keys((ATA().leads) || {}).filter((i) => sl.includes(ATA().leads[i].d2));
 const nm = new Map([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b'), L.rows('prosp_leads')).map((r) => [String(r.id), r]));
 const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, ATA().leads[i])).sort((a, b) => ((a.created || '') < (b.created || '') ? 1 : -1));
-const h = document.createElement('h4'); h.textContent = 'Leads from ' + (it ? it.name : actSel) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+const h = document.createElement('h4'); h.textContent = 'Leads from ' + (it ? it.name : '') + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
 const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
 L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || '–', s: (r) => r.created || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
 { h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});
@@ -80,6 +109,43 @@ L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('
 };
 draw();
 }, true);
+"""
+
+MORE_JS = r"""
+/*ATTR-PROSP*/
+const prAll = () => L.rows('prosp_leads') || [];
+const prIn = () => { const ms = L.base(); return prAll().filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created)); };
+const prCamp = (c) => (c ? (actItem(c) ? actItem(c).name : atLbl('pc', c) || c) : 'No campaign recorded');
+const prPum = (rows) => d3.sum(rows, (r) => r.pum || 0);
+D('pr2_tiles', ['prosp_leads'], (el) => { const a = prIn(), q = a.filter((r) => r.stage === 'Qualified'), open = prAll().filter((r) => r.open);
+sampleTile(el, [['Leads added', L.n(a.length), 'created in the period'], ['Open now', L.n(open.length), 'in the Prospecting pipeline today'], ['Qualified', L.n(q.length), a.length ? L.pct(q.length / a.length) + ' of leads added' : 'none added'], ['PuM', L.n(Math.round(prPum(a))), 'on leads added']]); });
+D('tbl_prstage', ['prosp_leads'], (el) => { const a = prIn(), m = d3.rollup(a, (v) => ({ n: v.length, pum: prPum(v) }), (r) => r.stage || 'No stage'), rows = [...m].map(([k, v]) => ({ k, n: v.n, pum: v.pum })).sort((x, y) => y.n - x.n);
+if (!rows.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'No Prospecting leads were added in this Period'; el.appendChild(p); return; }
+L.table(el, [{ h: 'Stage now', f: (r) => r.k }, { h: 'Leads', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'Share', num: 1, f: (r) => (a.length ? L.pct(r.n / a.length) : '–'), s: (r) => r.n }, { h: 'PuM', num: 1, f: (r) => L.n(Math.round(r.pum)), s: (r) => r.pum }], rows, { foot: { k: 'Total', n: a.length, pum: prPum(a) } }); }, true);
+D('tbl_prcamp', ['prosp_leads', 'lead_attr', 'mkt_activity'], (el) => { const a = prIn(), m = d3.rollup(a, (v) => ({ n: v.length, open: v.filter((r) => r.open).length, q: v.filter((r) => r.stage === 'Qualified').length, pum: prPum(v) }), (r) => r.camp || ''),
+rows = [...m].map(([k, v]) => Object.assign({ k, name: prCamp(k) }, v)).sort((x, y) => y.n - x.n);
+if (!rows.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'No Prospecting leads were added in this Period'; el.appendChild(p); return; }
+L.table(el, [{ h: 'Campaign', w: 280, min: 140, f: (r) => r.name }, { h: 'Leads', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'Open', num: 1, f: (r) => L.n(r.open), s: (r) => r.open }, { h: 'Qualified', num: 1, f: (r) => L.n(r.q), s: (r) => r.q }, { h: 'PuM', num: 1, f: (r) => L.n(Math.round(r.pum)), s: (r) => r.pum }], rows,
+{ foot: { name: 'Total (' + L.n(rows.length) + ' campaigns)', n: a.length, open: d3.sum(rows, (r) => r.open), q: d3.sum(rows, (r) => r.q), pum: prPum(a) } }); }, true);
+D('tbl_prleads', ['prosp_leads', 'lead_attr', 'mkt_activity'], (el) => { const rows = prIn().slice().sort((x, y) => (x.created < y.created ? 1 : -1));
+L.table(el, [{ h: 'Lead', w: 240, f: (r) => r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created, s: (r) => r.created }, { h: 'Lead source', f: (r) => srcTxt(LAT(r.id)) }, { h: 'Campaign / event', f: (r) => (r.d2 ? campName(r.d2) : prCamp(r.camp)) },
+{ h: 'Owner', f: (r) => r.owner || '–' }, { h: 'Initial SDR', f: (r) => atLbl('sdr', r.sdr) || '–' }, { h: 'Stage now', f: (r) => r.stage || '–' }, { h: 'PuM', num: 1, f: (r) => (r.pum ? L.n(r.pum) : '–'), s: (r) => r.pum || 0 }], rows, {}); }, true);
+
+/*ATTR-LEADSRC*/
+const lsRows = () => { const ms = L.base(); return [].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b')).filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created)); };
+D('tbl_leadsrc', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => { const rows = lsRows(), tot = rows.length, byC = d3.rollup(rows, (v) => d3.rollup(v, (w) => w.length, (r) => LAT(r.id).d1 || ''), (r) => LAT(r.id).c || '');
+const out = []; [...byC].map(([c, m]) => ({ c, n: d3.sum([...m.values()]), m })).sort((x, y) => y.n - x.n).forEach((g) => { out.push({ k: g.c ? atLbl('c', g.c) : 'No source recorded', n: g.n, top: true }); [...g.m].sort((x, y) => y[1] - x[1]).forEach(([d, n]) => { if (d && g.m.size > 0) out.push({ k: atLbl('d1', d), n, top: false }); }); });
+if (!out.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'No MQL leads in this selection'; el.appendChild(p); return; }
+L.table(el, [{ h: 'Lead source and detail', w: 300, f: (r) => (r.top ? r.k : '   ↳ ' + r.k) }, { h: 'MQL leads', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'Share', num: 1, f: (r) => (tot ? L.pct(r.n / tot) : '–'), s: (r) => r.n }], out, { foot: { k: 'Total', n: tot, top: true } }); }, true);
+
+/*ATTR-MARKETING*/
+D('ch_mkgroup', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => { const rows = lsRows(), tot = rows.length, G = (ATA().labels || {}).group || {}, ord = ['Marketing sourced', 'Outbound and sales-led', 'Other', 'Unknown'];
+const by = d3.rollup(rows, (v) => d3.rollup(v, (w) => w.length, (r) => LAT(r.id).c || ''), (r) => (LAT(r.id).c ? (G[LAT(r.id).c] || 'Other') : 'Unknown'));
+const out = []; ord.forEach((g) => { const m = by.get(g); if (!m && g !== 'Unknown') return; const n = m ? d3.sum([...m.values()]) : 0; if (g === 'Unknown' && !n) { out.push({ k: 'Unknown (should be 0)', n: 0, top: true }); return; } out.push({ k: g, n, top: true }); [...m].sort((x, y) => y[1] - x[1]).forEach(([c, k]) => out.push({ k: c ? atLbl('c', c) : 'No source recorded', n: k, top: false })); });
+L.table(el, [{ h: 'Lead source group', w: 260, f: (r) => (r.top ? r.k : '   ↳ ' + r.k) }, { h: 'MQL leads', num: 1, f: (r) => L.n(r.n), s: (r) => r.n }, { h: 'Share', num: 1, f: (r) => (tot ? L.pct(r.n / tot) : '–'), s: (r) => r.n }], out, { foot: { k: 'Total', n: tot, top: true } }); }, true);
+D('ch_mkct', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => { const rows = lsRows(), tot = rows.length, m = [...d3.rollup(rows, (v) => v.length, (r) => ctTxt(LAT(r.id)))].map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
+if (!m.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing for this selection'; el.appendChild(p); return; }
+L.table(el, [{ h: 'Converting activity', f: (r) => r.k, s: (r) => r.k }, { h: 'MQL leads', num: 1, f: (r) => L.n(r.v) }, { h: 'Share', num: 1, f: (r) => (tot ? L.pct(r.v / tot) : '–') }], m, { foot: { k: 'Total (' + m.length + ' activities)', v: tot } }); }, true);
 """
 
 # MQL leads created: the lead's own attribution, with no fallback to the contact
@@ -99,12 +165,29 @@ def _once(text, old, new, what):
     return text.replace(old, new)
 
 
+def _sub_all(text, old, new, count, what):
+    if text.count(old) != count:
+        raise SystemExit("page_attribution: %s found %d times, expected %d" % (what, text.count(old), count))
+    return text.replace(old, new)
+
+
+def _add_sources(html, draw, extra):
+    """data-source of the element drawn by `draw` gains the datasets in `extra` (once each)."""
+    m = re.search(r'(data-draw="%s" data-source=")([^"]*)(")' % re.escape(draw), html)
+    if not m:
+        raise SystemExit("page_attribution: no element drawn by %s" % draw)
+    have = m.group(2).split()
+    return html[:m.start(2)] + " ".join(have + [x for x in extra.split() if x not in have]) + html[m.end(2):]
+
+
 def apply(page):
     """-> the page with the attribution parts applied (a new dict); raises SystemExit when an old text is not found exactly once."""
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, s in enumerate(scripts) if "const D = (name, ids, fn, chart)" in s)
     n1 = next(i for i, s in enumerate(scripts) if "const N = {" in s)
     s2, s1 = scripts[n2], scripts[n1]
+    if "/*ATTR-HELPERS*/" not in s2:
+        s2 = _once(s2, "\nconst L = window.LX;\n", "\nconst L = window.LX;\n" + HELPERS_JS, "the start of the page logic")
     if MARK_A not in s2:
         a, b = html.index(HTML_OLD_START), html.index(HTML_OLD_END)
         if not a < b or html.count(HTML_OLD_START) != 1 or html.count(HTML_OLD_END) != 1:
@@ -118,11 +201,85 @@ def apply(page):
         s2 = _once(s2, MQLL_OLD_NOTE, MQLL_NEW_NOTE, "the MQL leads note")
         s2 = _once(s2, MQLL_OLD_REG, MQLL_NEW_REG, "the MQL leads draw registration")
         html = re.sub(r'(data-draw="tbl_mkleads(?:_l)?" data-source="[^"]*mkt_mql)"', r'\1 lead_attr"', html)
+    if "/*ATTR-PROSP*/" not in s2:
+        s2 = s2.rstrip("\n") + "\n" + MORE_JS
+        # Prospecting: the sample sections (tiles, chart, funnel, sequences) become real ones from prosp_leads
+        a = html.index('<section class="lx-tiles" aria-label="Prospecting figures"')
+        b = html.index('<div class="lx-zone"><b>As of today</b><span class="lx-i" data-note="live-prospects">')
+        html = html[:a] + PROSP_HTML + html[b:]
+        # Origination: a Lead source card above the contact-level charts, whose first / last touch toggle goes
+        html = _once(html, '<div class="lx-card wide" id="mql-srcgroup-o">', LEADSRC_HTML + '<div class="lx-card wide" id="mql-srcgroup-o">', "the Origination source card")
+        html = _once(html, TSRC_TOGGLE, "", "the first / last touch toggle")
+        html = _once(html, "<h3>MQLs by source and source detail <span", "<h3>MQLs by contact source and detail (latest touch, contact-level) <span", "the contact source heading")
+        # Origination MQL table, Strategic tables: Lead source, Campaign / event, Converting touch from lead_attr
+        s2 = _once(s2, "D('tbl_mql_rows', ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b', 'lead_reason', 'lead_labels'], (el) => {",
+                   "D('tbl_mql_rows', ['mql_rows_a', 'mql_rows_b', 'mql_leads_a', 'mql_leads_b', 'lead_reason', 'lead_labels', 'lead_attr', 'mkt_activity'], (el) => {", "the MQL table registration")
+        s2 = _once(s2, "{ h: 'Source', f: t(srcOf) }, { h: 'Campaign', f: t((r) => r.camp || '–') }, { h: 'Stage', f: t((r) => r.stage) }, healthCol,",
+                   "{ h: 'Lead source', f: t((r) => srcTxt(LAT(r.id))) }, { h: 'Campaign / event', f: t((r) => campName(LAT(r.id).d2)) }, { h: 'Converting touch', f: t((r) => ctTxt(LAT(r.id))) }, { h: 'Stage', f: t((r) => r.stage) }, healthCol,", "the MQL table columns")
+        html = _add_sources(html, "tbl_mql_rows", "lead_attr mkt_activity")
+        s2 = _once(s2, "{ h: 'Source', f: t((r) => r.src) }, { h: 'Source detail', f: t((r) => r.sd || '\\u2013') }",
+                   "{ h: 'Lead source', f: t((r) => srcTxt(LAT(r.id))) }, { h: 'Campaign / event', f: t((r) => campName(LAT(r.id).d2)) }", "the Strategic table columns")
+        s2 = _once(s2, "SBS = ['strat_leads'];", "SBS = ['strat_leads', 'lead_attr', 'mkt_activity'];", "the Strategic dataset list")
+        for d in ("tbl_sb_det", "tbl_sb_open", "tbl_sb_all"):
+            html = _add_sources(html, d, "lead_attr mkt_activity")
+        # Sales and Overview deal tables: Lead source and Origin from deal_attr
+        won = "{ h: 'Latest touch source', f: t((r) => (r.src === 'Event' && r.sd ? 'Event \\u00B7 ' + r.sd : r.src || '\\u2013')), pill: (r) => r.src === 'Event' }"
+        s2 = _once(s2, won, "{ h: 'Lead source', f: t(dealSrc) }, { h: 'Origin', f: t(dealOrigin) }", "the won deals source column")
+        other = "{ h: 'Latest touch source', f: (r) => (r.src === 'Event' && r.sd ? 'Event \\u00B7 ' + r.sd : r.src || '\\u2013'), pill: (r) => r.src === 'Event' }"
+        s2 = _sub_all(s2, other, "{ h: 'Lead source', f: (r) => (String(r.deal).startsWith('Total (') ? '' : dealSrc(r)) }, { h: 'Origin', f: (r) => (String(r.deal).startsWith('Total (') ? '' : dealOrigin(r)) }", 2, "the open and all deals source column")
+        s2 = _once(s2, "D('tbl_won_rows', ['deals_won', 'svc_churn'], (el) => {", "D('tbl_won_rows', ['deals_won', 'svc_churn', 'deal_attr'], (el) => {", "the won deals registration")
+        s2 = _once(s2, "D('tbl_deals', ['deals_open', 'deals_lost', 'deals_won', 'deal_org'], dealsOrRenewals, true);", "D('tbl_deals', ['deals_open', 'deals_lost', 'deals_won', 'deal_org', 'deal_attr'], dealsOrRenewals, true);", "the open deals registration")
+        s2 = _once(s2, "D('tbl_dealsl', ['deals_open', 'deals_lost', 'deals_won', 'deal_org'], dealsOrRenewals, true);", "D('tbl_dealsl', ['deals_open', 'deals_lost', 'deals_won', 'deal_org', 'deal_attr'], dealsOrRenewals, true);", "the open deals (live) registration")
+        s2 = _once(s2, "'deal_stages_e', 'deals_open', 'deal_org'], (el) => {", "'deal_stages_e', 'deals_open', 'deal_org', 'deal_attr'], (el) => {", "the all deals registration")
+        for d in ("tbl_won_rows", "tbl_deals", "tbl_dealsl", "tbl_adeals"):
+            html = _add_sources(html, d, "deal_attr")
+        # Marketing: Lead source group and MQLs by converting activity from the lead's own attribution
+        html = _once(html, '<h3>Marketing sourced or influenced <span class="lx-i" data-note="marketing-sourced-or-influenced"></span></h3><div class="lx-ch" id="ch-mkattr" data-draw="ch_mkattr" data-source="mkt_mql"></div>',
+                     '<h3>Lead source group <span class="lx-i" data-note="lead-source-group"></span></h3><div class="lx-ch" id="ch-mkgroup" data-draw="ch_mkgroup" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the Marketing sourced card")
+        html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
+        s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
     return dict(page, html=html, scripts=scripts)
 
 
+def live(apply_it):
+    """Apply the patch to the live Sales page (dashboard 'sales', dataset '_page'). The page as it was is kept first in Atlas (kv_state 'page_backup_sales_<utc time>'), every script is
+    syntax-checked with node before anything is written, and the numbers only go to the log. With apply_it false nothing is written (a dry run)."""
+    import os
+    import subprocess
+    import tempfile
+    from datetime import datetime, timezone
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    from src.common import Rest
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    rows = rest.select_all("dashboard_datasets", "version,payload", order="name", params={"dashboard": "eq.sales", "name": "eq._page"})
+    if len(rows) != 1:
+        raise SystemExit("page_attribution: the live _page was not found")
+    old, version = rows[0]["payload"], rows[0]["version"]
+    new = apply(old)
+    if new == old:
+        print("page_attribution: the live page already has every part; nothing to do")
+        return
+    for i, sc in enumerate(new["scripts"]):
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
+            fh.write(sc)
+        r = subprocess.run(["node", "--check", fh.name], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit("page_attribution: script %d does not parse (%s); nothing was written" % (i, r.stderr.strip().splitlines()[-1][:120] if r.stderr.strip() else "?"))
+    print("page_attribution: every script parses; html %d -> %d characters, scripts %s -> %s" % (len(old["html"]), len(new["html"]), [len(x) for x in old["scripts"]], [len(x) for x in new["scripts"]]))
+    if not apply_it:
+        print("page_attribution: dry run, nothing written")
+        return
+    now = datetime.now(timezone.utc)
+    rest.upsert("kv_state", [{"key": "page_backup_sales_" + now.strftime("%Y%m%dT%H%M%SZ"), "value": old}], "key")
+    rest.upsert("dashboard_datasets", [{"dashboard": "sales", "name": "_page", "version": version + 1, "payload": new, "updated_at": now.isoformat()}], "dashboard,name")
+    print("page_attribution: the live page is patched (version %d -> %d); the old page is kept in Atlas" % (version, version + 1))
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--live"]:
+        live(len(sys.argv) > 2 and sys.argv[2] == "apply")
+        sys.exit(0)
     src, dst = sys.argv[1], sys.argv[2]
     out = apply(json.load(open(src, encoding="utf-8")))
     json.dump(out, open(dst, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

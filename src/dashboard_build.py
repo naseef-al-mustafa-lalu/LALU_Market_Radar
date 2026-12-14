@@ -174,7 +174,8 @@ def attribution_checks(hub, snap, out):
         for a in la.values():
             if a.get("d2"):
                 by_slug[a["d2"]] = by_slug.get(a["d2"], 0) + 1
-        off = sum(1 for i in items if int(i.get("leads") or 0) != by_slug.get(i["slug"], 0))
+        slugs = lambda i: [x.strip() for x in str(i["slug"]).split(",") if x.strip()]   # noqa: E731  (an item can list several slugs)
+        off = sum(1 for i in items if int(i.get("leads") or 0) != sum(by_slug.get(x, 0) for x in slugs(i)))
         if off:
             warns.append("mkt_activity: the Leads figure of %d of %d monday items differs from the number of leads with that slug in lead_attr (the board counts leads created in the item's year; the nightly monday sync may be behind)" % (off, len(items)))
     return checks, warns
