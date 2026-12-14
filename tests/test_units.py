@@ -2939,3 +2939,9 @@ def test_cqc_similar_names():
     assert similar("Smith Medical Group", "Smith Medical Group Partnership")
     assert similar("The Smith Medical Group Ltd", "Smith Medical Group")
     assert not similar("Smith Medical Group", "Jones Medical Group")
+
+
+def test_cqc_prefixed_names_are_not_the_same_company():
+    from src.cqc_hubspot import norm
+    assert norm("The Park Surgery Ltd") == norm("Park Surgery")
+    assert norm("Aspire Medical Health - Kings Family Practice") != norm("Aspire Medical Health")
