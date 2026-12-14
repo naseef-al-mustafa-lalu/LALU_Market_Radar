@@ -12,6 +12,10 @@ on:
         description: 'empty = both dashboards in sequence; sales = only the Sales dashboard; cs = only the Customer Success dashboard'
         required: false
         default: ''
+      shadow:
+        description: '1 = the Sales dashboard is built and checked but written only to the shadow copy (sales_shadow), whatever the repository variable says; empty = as usual'
+        required: false
+        default: ''
 
 concurrency: dashboard-sync
 
@@ -37,7 +41,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
           DASHBOARD_SYNC_MODE: ${{ inputs.mode }}
-          DASHBOARD_SYNC_PUBLISH: ${{ vars.DASHBOARD_SYNC_PUBLISH || '1' }}   # live; set the repository variable DASHBOARD_SYNC_PUBLISH to 0 to write only the shadow copy
+          DASHBOARD_SYNC_PUBLISH: ${{ inputs.shadow == '1' && '0' || vars.DASHBOARD_SYNC_PUBLISH || '1' }}   # live; set the repository variable DASHBOARD_SYNC_PUBLISH to 0 to write only the shadow copy
         run: python -m src.dashboard_sync
 
   cs:
