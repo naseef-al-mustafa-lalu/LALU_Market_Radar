@@ -38,12 +38,22 @@ def providers_from_atlas(practices):
     return {k: v for k, v in by.items() if len(v["practices"]) >= 2}
 
 
-def find_company(hub, pid, name, known):
+def property_exists(hub, name):
+    try:
+        hub.call("GET", f"/crm/v3/properties/companies/{name}")
+        return True
+    except RuntimeError as e:
+        if " 404" in str(e):
+            return False
+        raise
+
+
+def find_company(hub, pid, name, known, has_prop=True):
     """(company id, how) for a provider already in HubSpot, ('', 'ambiguous') for more than one candidate, (None, 'none') for none."""
     hit = known.get(pid)
     if hit:
         return hit, "atlas link"
-    found = hub.call("POST", "/crm/v3/objects/companies/search", json={"limit": 5, "properties": ["name", "org_type", PROVIDER_PROP], "filterGroups": [{"filters": [{"propertyName": PROVIDER_PROP, "operator": "EQ", "value": pid}]}]}).get("results", [])
+    found = [] if not has_prop else hub.call("POST", "/crm/v3/objects/companies/search", json={"limit": 5, "properties": ["name", "org_type", PROVIDER_PROP], "filterGroups": [{"filters": [{"propertyName": PROVIDER_PROP, "operator": "EQ", "value": pid}]}]}).get("results", [])
     if found:
         return str(found[0]["id"]), "cqc id"
     res = hub.call("POST", "/crm/v3/objects/companies/search", json={"limit": 20, "properties": ["name", "org_type", PROVIDER_PROP], "query": name}).get("results", [])
@@ -84,17 +94,18 @@ def build_plan(hub, rest):
     linked = {r["org_id"]: str(r["company_id"]) for r in rest.select_all("hubspot_org_companies", "org_id,company_id", order="org_id")}
     known = {pid: linked[orgs["cqc:provider:" + pid]] for pid in provs if orgs.get("cqc:provider:" + pid) in linked}
     label = operating_label(hub)
-    plan = {"label_found": bool(label), "providers": [], "ambiguous": [], "links": [], "other_operator": [], "location_writes": [], "provider_writes": []}
+    has_prop = property_exists(hub, PROVIDER_PROP)
+    plan = {"property_missing": not has_prop, "label_found": bool(label), "providers": [], "ambiguous": [], "links": [], "other_operator": [], "location_writes": [], "provider_writes": []}
     company_of = {}
     for pid, pv in sorted(provs.items()):
-        cid, how = find_company(hub, pid, pv["name"], known)
+        cid, how = find_company(hub, pid, pv["name"], known, has_prop)
         if how == "ambiguous":
             plan["ambiguous"].append({"provider": pid, "name": pv["name"]})
             continue
         company_of[pid] = cid
         plan["providers"].append({"provider": pid, "name": pv["name"], "company": cid, "found_by": how, "practices": len(pv["practices"])})
     have = [c for c in company_of.values() if c]
-    pprops = read_props(hub, have, [PROVIDER_PROP, "org_type"]) if have else {}
+    pprops = read_props(hub, have, [PROVIDER_PROP, "org_type"]) if have and has_prop else {}
     for pid, cid in company_of.items():
         if cid and (pprops.get(cid, {}).get(PROVIDER_PROP) or "") != pid:
             plan["provider_writes"].append({"company": cid, "provider": pid, "was": pprops.get(cid, {}).get(PROVIDER_PROP) or ""})
@@ -136,8 +147,12 @@ def apply_plan(hub, plan, provs):
     if plan["counts"]["provider_companies_to_create"] > MAX_NEW_PROVIDERS:
         raise RuntimeError("far more provider companies to create than expected; nothing was written")
     try:
-        hub.call("PATCH", f"/crm/v3/properties/companies/{PROVIDER_PROP}", json={"label": PROVIDER_LABEL})
-        done["label_renamed"] = True
+        if plan.get("property_missing"):
+            hub.call("POST", "/crm/v3/properties/companies", json={"name": PROVIDER_PROP, "label": PROVIDER_LABEL, "type": "string", "fieldType": "text", "groupName": "companyinformation"})
+            done["property_created"] = True
+        else:
+            hub.call("PATCH", f"/crm/v3/properties/companies/{PROVIDER_PROP}", json={"label": PROVIDER_LABEL})
+            done["label_renamed"] = True
     except Exception as e:  # noqa: BLE001
         done["label_error"] = str(e)[:200]
     notes, created = [], 0
