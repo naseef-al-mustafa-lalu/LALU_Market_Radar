@@ -307,9 +307,9 @@ def test_marketing_summary_tiles_channel_table_progression_and_cost_from_synthet
     leads = {"1": lead("Event", "2026-10-10", mq=1, sq="2026-11-01", pl=100, co="A", d2="code1"), "2": lead("Event", "2026-10-11", mq=1, pl=200, co="B", d2="code1"), "3": lead("Event", "2026-10-12", op=P, cu=P, d2="code1"),
              "4": lead("Email Marketing", "2026-11-05", mq=1, pl=50, co="C", d2="code2"), "5": lead("Paid Media", "2026-11-06", op=P, cu=P, d2="code5"), "6": lead("Paid Media", "2026-11-07", op=P, cu=P, d2="code5"),
              "7": lead("Event", "2025-10-10", mq=1, pl=10, co="Z", d2="code1"), "8": lead("Event", "2026-10-20", op=S, cu=S)}
-    nb = lambda **k: dict({"nb": 1}, **k)  # noqa: E731
+    nb = lambda **k: dict({"pp": "default"}, **k)  # noqa: E731
     deals = {"d1": nb(pl="1", st="won", am=1000, cp=400, co="X"), "d2": nb(pl="1", st="open", am=300, co="Q"), "d3": nb(pl="2", st="won", am=500, cp=900, co="X"), "d4": nb(pl="3", st="won", am=200, cp=100, co="R"),   # d4: a Prospecting lead, not an MQL
-             "d5": nb(st="won", am=700, cd="2026-11-20"), "d6": {"pl": "1", "st": "open", "am": 9999, "co": "T"},       # d5 unattributed; d6 is not New Business: in no figure
+             "d5": nb(st="won", am=700, cd="2026-11-20"), "d6": {"pl": "1", "st": "open", "am": 9999, "co": "T", "pp": "2298660077"},       # d5 unattributed; d6 is in another pipeline: in no figure
              "d7": nb(pl="2", st="lost", am=5, co="U")}
     data = {"lead_attr": {"leads": leads}, "deal_lead": {"deals": deals}, "act_events": {"events": []},
             "mkt_activity": {"items": [{"code": "code1", "cost": 300, "date": "2026-10-07"}, {"code": "code2", "cost": 50, "date": "2026-11-01"}, {"code": "code5", "cost": 40, "date": "2026-11-02"},
@@ -320,7 +320,7 @@ def test_marketing_summary_tiles_channel_table_progression_and_cost_from_synthet
     out = json.loads(r.stdout)
     rows = {x["name"]: x for x in out["rows"]}
     e = rows["Events"]
-    assert (e["leads"], e["mqls"], e["pum"], e["deals"], e["won"], e["won"], e["pipe"], e["cost"]) == ("3", "2", "300 PuM", "5 (3)", "£1,700", "£1,700", "£300", "£300")   # New Business deals only: d6 is left out; each deal once
+    assert (e["leads"], e["mqls"], e["pum"], e["deals"], e["won"], e["won"], e["pipe"], e["cost"]) == ("3", "2", "300 PuM", "5 (3)", "£1,700", "£1,700", "£300", "£300")   # Sales Pipeline deals only: d6 is left out; each deal once
     assert rows["Paid media (incl. Cardiff leaflet)"]["m2s"] == "no MQLs" and rows["Paid media (incl. Cardiff leaflet)"]["roi"] == "0×" and rows["Webinars"]["per"] == "–"
     assert out["foot"]["name"] == "Total" and out["foot"]["leads"] == "6" and out["foot"]["mqls"] == "3" and out["foot"]["deals"] == "5 (3)" and out["foot"]["cost"] == "£390"   # code6 (no Start Date) and code7 (last year) are outside
     assert out["heads"] == ["Channel", "Leads", "MQLs", "Lead → MQL", "MQL → SQL", "Deals (won)", "Won to date", "Pipeline", "Cost", "£/MQL", "ROI"]
@@ -330,5 +330,5 @@ def test_marketing_summary_tiles_channel_table_progression_and_cost_from_synthet
     vol = {t[0].replace("⊘ filter", ""): t for t in out["vol"]}
     assert [t[0].replace("⊘ filter", "") for t in out["vol"]] == ["New contacts", "Engaged contacts", "MQLs vs target", "MQL → SQL"] and vol["MQLs vs target"][2].startswith("– · Behind by 313 (316 due by today)") and "PuM" in vol["MQLs vs target"][3]
     money = {t[0].replace("⊘ filter", ""): t for t in out["money"]}
-    assert money["Open pipeline"][1] == "£300" and money["Open pipeline"][2] == "1 open deals" and "New Business deals only" in money["Open pipeline"][3] and "New Business deals only" in money["Won to date"][3]
+    assert money["Open pipeline"][1] == "£300" and money["Open pipeline"][2] == "1 open deals" and "Sales Pipeline deals only (excludes Freemium conversions and renewals)" in money["Open pipeline"][3] and "Sales Pipeline deals only (excludes Freemium conversions and renewals)" in money["Won to date"][3]
     assert money["Spend vs return"][1] == "£390 Spent | £1,700 Won" and out["asof"].startswith("As of ") and out["cap"][0][0].endswith("MQLs still needed this FY") and out["cap"][0][1].endswith("Contacts needed per month (rest of FY)") and "Engaged → MQL" in out["cap"][1]

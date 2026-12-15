@@ -24,7 +24,7 @@ const mkCohort = (lo, hi) => {
   const un = { n: 0, amt: 0 }, ids = Object.keys(DL);
   ids.forEach((id) => {   /* each deal once, by id, credited to its primary lead's channel */
     const d = DL[id];
-    if (!d.nb) return;   /* marketing figures count New Business deals only */
+    if (d.pp !== 'default') return;   /* marketing figures count Sales Pipeline deals only */
     if (!d.pl) { if (d.st === 'won' && inW(d.cd || d.cr)) { un.n += 1; un.amt += d.am || 0; } return; }
     const r = lead.get(d.pl);
     if (!r) return;
@@ -92,8 +92,8 @@ D('mks_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
   el.replaceChildren();
   const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), sel = dash.params().chan, s = mkSel(cur, sel);
   const costed = (sel ? [s] : cur.rows).filter((r) => r.cost > 0), spend = d3.sum(costed, (r) => r.cost), ret = d3.sum(costed, (r) => r.wonAmt);
-  mkTileEl(el, 'Open pipeline', mkGbp(s.pipe), L.n(s.openN) + ' open deals', 'Open New Business deals today whose primary lead was created in the selected period. Marketing figures count New Business deals only: Existing Business, Renewal and untyped deals are left out.');
-  mkTileEl(el, 'Won to date', [['Won', mkGbp(s.wonAmt)], ['PuM', L.n(mkOrgSum(s.pumW))]], L.n(s.won) + ' deals', 'Value of deals won so far from leads created in the selected period. Will not match Sales, which shows deals closed in the period. New Business deals only; each deal is counted once, credited to its primary lead; PuM counts each organisation once.');
+  mkTileEl(el, 'Open pipeline', mkGbp(s.pipe), L.n(s.openN) + ' open deals', 'Open deals today whose primary lead was created in the selected period. Sales Pipeline deals only (excludes Freemium conversions and renewals).');
+  mkTileEl(el, 'Won to date', [['Won', mkGbp(s.wonAmt)], ['PuM', L.n(mkOrgSum(s.pumW))]], L.n(s.won) + ' deals', 'Value of deals won so far from leads created in the selected period. Will not match Sales, which shows deals closed in the period. Sales Pipeline deals only (excludes Freemium conversions and renewals); each deal is counted once, credited to its primary lead; PuM counts each organisation once.');
   mkTileEl(el, 'Spend vs return', spend ? [['Spent', mkGbp(spend)], ['Won', mkGbp(ret)]] : 'No spend in period', spend ? mkGbp2(ret / spend) + ' back per £1 · channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
     'monday Cost on items with Status Approved or Done, placed in the period of the item’s monday Start Date and matched to channels by campaign code. The return is Won to date from the same channels. A cost with no Start Date is shown as undated and left out.');
   const best = mkBest(cur.rows, (r) => r.wonAmt, (r) => r.mqls).r;
@@ -120,7 +120,7 @@ D('mks_chan', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
     L.table(box, cols, rows, { foot: Object.assign({}, cur.tot, { name: 'Total', foot: true }), sel: (r) => r.name === sel, onRow: (r) => { dash.setParams({ chan: sel === r.name ? null : r.name }); draw(); } });
     const u = document.createElement('p'); u.className = 'note'; u.id = 'mks-outside';
     u.textContent = 'Unattributed won deals closed in period (no primary lead): ' + L.n(cur.un.n) + ' · ' + mkGbp(cur.un.amt);
-    u.title = 'Won New Business deals with no primary lead are in no row or total. Cost with no monday Start Date (' + mkGbp(cur.undated) + ' in all periods) is also outside the totals.';
+    u.title = 'Won Sales Pipeline deals with no primary lead are in no row or total. Cost with no monday Start Date (' + mkGbp(cur.undated) + ' in all periods) is also outside the totals.';
     el.appendChild(u);
   };
   draw();
@@ -129,7 +129,7 @@ D('mks_chan', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
 const mkDays = (a, b) => Math.max(0, Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5));
 const mkProgress = (lo, hi, chan) => {
   const LD = (ATA().leads) || {}, DL = (L.rows('deal_lead') || {}).deals || {}, deals = new Map();
-  Object.keys(DL).forEach((id) => { const d = DL[id]; if (d.nb && d.pl) { if (!deals.has(d.pl)) deals.set(d.pl, []); deals.get(d.pl).push(d); } });
+  Object.keys(DL).forEach((id) => { const d = DL[id]; if (d.pp === 'default' && d.pl) { if (!deals.has(d.pl)) deals.set(d.pl, []); deals.get(d.pl).push(d); } });
   const inW = (d) => !!d && d >= lo && d <= hi;
   let n1 = 0, n2 = 0, n3 = 0, n4 = 0, nd = 0, nw = 0;
   Object.keys(LD).forEach((id) => {
