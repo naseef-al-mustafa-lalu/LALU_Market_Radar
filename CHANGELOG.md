@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.0 (December 2026)
+Atlas calculates every Activity performance figure from HubSpot; monday gives Cost only.
+- Marketing › Activity performance (Events, Webinars, Campaigns): one row per campaign code (Lead Source Detail 2) found on a lead or deal, plus every HubSpot marketing event that has an
+  `event_slug`. Leads, MQLs (started in the MQL pipeline or in it now), MQL PuM, Deals, Won, Won PuM, Won value and Open pipeline are worked out on the page from `lead_attr` and
+  `deal_attr` for the selected Period; Registrations (registrations less cancellations) and Attended come from the new `act_events` dataset (HubSpot marketing events, pulled by
+  `src/marketing_events.py` every sync); Cost, Cost per lead, Cost per deal and ROI use the monday Cost, with a dash when it is blank or zero. Names of codes come from HubSpot (the marketing
+  event, else the Prospecting Campaign option, else the code), on every table that shows a campaign or event; no monday item name is used.
+- `lead_attr` rows carry the created date, an MQL flag and the Patient List Size; `deal_attr` rows the created date, won, lost or open, amount and contracted patient list size.
+- `mkt_activity` is reduced to the code, its Cost and the board's own counts (kept only for comparison); the page reads Cost only (the field test now checks this).
+- Pre-publish: Atlas's figures against the board's counts are listed in the run notes (known causes marked), with the codes that have no monday item; they never block publishing.
+- Webinar sessions have no slug or series in HubSpot yet: they are listed under their code with Registrations and Attended as a dash, until the marketing events carry them.
+- The two event reconciliation checks read HubSpot's own counts every run and block like the others (PR 129).
+
 ## 3.1.0 (December 2026)
 Attribution switch-over (Sales Bible v2): the Sales dashboard counts a lead's source, campaign and converting touch from the lead itself, and takes events, webinars and
 campaigns, with their cost, from the monday ROI board.

@@ -1,13 +1,13 @@
 """Acceptance check for the attribution datasets (lead_attr, deal_attr, prosp_leads, mkt_activity) published on the Sales dashboard. Counts only in the log: PASS / FAIL lines carry
 numbers, never an event, campaign, practice or person's name, because the repository (and so its run logs) is public.
 
-  live     (every run after release day): mkt_activity against the monday board as it is now (Leads, MQLs, Deals, Won of every item), and lead_attr's leads per slug against
+  live     (every run after release day): mkt_activity (Cost, and the board's own counts kept for comparison) against the monday board as it is now, and lead_attr's leads per slug against
            HubSpot's own count of leads with that Lead Source Detail 2. Both move as deals progress, so nothing is fixed here.
   fields   (every run, with live): the field test. The new builders (lead_attr, deal_attr, prosp_leads, mkt_activity) and the stored Sales page must not read the old contact and deal
            source fields or datasets (names only, never values). The old builders and the old event reconciliation checks are exempt until the old fields are retired (planned 18 Jan 2027),
            when the exemption and the old builders go together.
-  release  (release day only): the fixed figures held in Atlas (kv_state key attribution_release_expected, private): item figures by slug, one Prospecting campaign's lead
-           count, and one lead's source. Kept out of the repository on purpose.
+  release  (release day only): the fixed figures held in Atlas (kv_state key attribution_release_expected, private): the figures Atlas calculates for a campaign code (and its Cost from
+           monday), one Prospecting campaign's lead count, and one lead's source. Kept out of the repository on purpose.
 
 Needs SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HUBSPOT_TOKEN and MONDAY_API_TOKEN. Exit code 1 on any FAIL."""
 import ast
@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-from . import monday_activity
+from . import activity as ACT, monday_activity
 from .common import Rest
 from .dashboard_controls import f as hs_filter, search_total
 from .hubspot_sync import Hub
@@ -28,6 +28,7 @@ RELEASE_KEY = "attribution_release_expected"
 OLD_FIELDS = re.compile(r"(?<![A-Za-z0-9_])(?<!lead_)(?<!deal_)(um_lt_source_\w+|source_category|um_source_detail_1|recent_um_campaign|ft_source_\w+|lt_source_\w+|marketing_lead_source\w*)(?![A-Za-z0-9_])")
 # what the page reads from the old source datasets and their keys (the Sales chart read r.src / r.fsrc / r.fsd of the deal rows through a first / last touch switch)
 OLD_PAGE = re.compile(r"\bfsrc\b|\bfsd\b|dtouch|mktouch|\bmkLT\b|mkt_mql_lt|okSrc\(r\.|\.(?:fd|ld)\b|data-seg=\"?tsrc|First touch|Latest touch|Last touch")
+MONDAY_FIELD = re.compile(r"\.(?:ref|leads|mqls|mql_pum|deals|won|won_pum|won_val|open|regs|att|name|series|type|start|end|group|sessions|slug|id)\b")   # what the board holds besides Cost
 OLD_EXEMPT = re.compile(r"event_contacts|tbl_evrev|tbl_hsrecon|'event_deals', 'deals_won'|event_deals: \(\)")   # the old event checks, until the old fields are retired
 BUILDER_NAMES = ("ATTR_PROPS", "SOURCE_GROUP", "_attr", "_attr_labels", "lead_attr", "deal_attr", "prosp_leads")
 
@@ -51,6 +52,9 @@ def field_test(page, builders_text, monday_text=""):
     for where, t in texts:
         for m in OLD_PAGE.finditer(t):
             bad.append((where, m.group(0)))
+        for m in re.finditer(r"rows\('mkt_activity'\)", t):   # the one place the page reads the board: its Cost (the rest of that line must not touch another field)
+            if MONDAY_FIELD.search(t[m.start():].split("\n")[0]):
+                bad.append((where, "a monday field other than cost"))
         for m in re.finditer(r"event_deals", t):
             if not OLD_EXEMPT.search(t[max(0, m.start() - 160):m.end() + 160]):
                 bad.append((where, "event_deals"))
@@ -63,7 +67,7 @@ def published(rest, name, dashboard="sales"):
 
 
 def compare_with_board(activity, board):
-    """[(index, field, published, board)] for every item whose Leads, MQLs, Deals or Won differ between the published mkt_activity and the board read now (items matched by id)."""
+    """[(index, field, published, board)] for every entry whose Cost or board counts (Leads, MQLs, Deals, Won) differ between the published mkt_activity and the board read now (matched by id)."""
     now = {str(i["id"]): i for i in board.get("items", [])}
     bad = []
     for n, it in enumerate(activity.get("items", []), 1):
@@ -72,8 +76,10 @@ def compare_with_board(activity, board):
             bad.append((n, "missing from the board", None, None))
             continue
         for k in COMPARE:
-            if int(it.get(k) or 0) != int(b.get(k) or 0):
-                bad.append((n, k, it.get(k), b.get(k)))
+            if int((it.get("ref") or {}).get(k) or 0) != int((b.get("ref") or {}).get(k) or 0):
+                bad.append((n, k, (it.get("ref") or {}).get(k), (b.get("ref") or {}).get(k)))
+        if float(it.get("cost") or 0) != float(b.get("cost") or 0):
+            bad.append((n, "cost", it.get("cost"), b.get("cost")))
     return bad
 
 
@@ -85,13 +91,13 @@ def leads_per_slug(lead_attr):
     return out
 
 
-def release_failures(expected, activity, lead_attr, prosp, deal_attr=None):
-    """Fixed release-day figures against the published datasets: [(label, wanted, got)]."""
-    bad, items = [], {i.get("slug"): i for i in activity.get("items", []) if i.get("slug")}
+def release_failures(expected, activity, lead_attr, prosp, deal_attr=None, events=None):
+    """Fixed release-day figures against the published datasets: [(label, wanted, got)]. A campaign code's figures are the ones Atlas calculates (ACT.figures); its Cost is the board's."""
+    bad = []
+    figs, cost = ACT.figures(lead_attr, deal_attr, events), {i.get("code"): i.get("cost") for i in activity.get("items", [])}
     for n, (slug, want) in enumerate(sorted((expected.get("items") or {}).items()), 1):
-        it = items.get(slug)
         for k, v in sorted(want.items()):
-            got = None if it is None else it.get(k)
+            got = cost.get(slug) if k == "cost" else (figs.get(slug) or {}).get(k)
             if got is None or abs(float(got) - float(v)) > 0.5:
                 bad.append((f"release item {n} {k}", v, got))
     for n, (camp, want) in enumerate(sorted((expected.get("prosp") or {}).items()), 1):
@@ -120,10 +126,10 @@ def main(mode="live"):
         results.append(ok)
         print(("PASS " if ok else "FAIL ") + msg)
 
-    activity, lead_attr, prosp, deal_attr = published(rest, "mkt_activity"), published(rest, "lead_attr"), published(rest, "prosp_leads"), published(rest, "deal_attr")
-    for name, v in (("mkt_activity", activity), ("lead_attr", lead_attr), ("prosp_leads", prosp)):
+    activity, lead_attr, prosp, deal_attr, events = published(rest, "mkt_activity"), published(rest, "lead_attr"), published(rest, "prosp_leads"), published(rest, "deal_attr"), published(rest, "act_events")
+    for name, v in (("mkt_activity", activity), ("lead_attr", lead_attr), ("prosp_leads", prosp), ("act_events", events)):
         check(v is not None, f"{name} is published")
-    if None in (activity, lead_attr, prosp):
+    if None in (activity, lead_attr, prosp, events):
         sys.exit(1)
     check(bool(activity.get("asof")), "mkt_activity carries its 'as of' date")
     page = published(rest, "_page")
@@ -135,9 +141,9 @@ def main(mode="live"):
     if mode == "release":
         row = rest.select_all("kv_state", "value", order="key", params={"key": f"eq.{RELEASE_KEY}"})
         check(bool(row), "the release-day figures are held in Atlas")
-        for label, want, got in release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr) if row else []:
+        for label, want, got in release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr, events) if row else []:
             check(False, f"{label}: expected {want}, published {got}")
-        if row and not release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr):
+        if row and not release_failures(row[0]["value"], activity, lead_attr, prosp, deal_attr, events):
             check(True, "every release-day figure matches the published datasets")
     else:
         board, why = monday_activity.dataset()
@@ -146,7 +152,7 @@ def main(mode="live"):
             bad = compare_with_board(activity, board)
             for n, k, a, b in bad:
                 check(False, f"mkt_activity item {n}: {k} published {a}, board {b}")
-            check(not bad, f"all {len(activity.get('items', []))} mkt_activity items agree with the board (Leads, MQLs, Deals, Won)")
+            check(not bad, f"all {len(activity.get('items', []))} mkt_activity entries agree with the board (Cost, and its Leads, MQLs, Deals, Won kept for comparison)")
         per = leads_per_slug(lead_attr)
         off = 0
         for n, (slug, got) in enumerate(sorted(per.items()), 1):

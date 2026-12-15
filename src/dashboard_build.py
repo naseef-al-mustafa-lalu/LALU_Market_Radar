@@ -13,7 +13,7 @@ from datetime import date, datetime, timezone
 from .common import Rest
 from .dashboard_controls import deliverable_counts, f as hs_filter, fetch_labels, live_controls, search_total, stage_counts, write_controls
 from .dashboard_pull import KINDS, snapshot
-from . import monday_activity
+from . import activity, marketing_events, monday_activity
 from .hubspot_sync import Hub
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "dashboard_sync")
@@ -135,9 +135,14 @@ def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
         out[name] = getattr(SB, name)(snap, lab)
     for name in SB.NEW_BUILDERS:   # the lead's own attribution (Sales Bible v2): new datasets, read by the page alongside the old ones until the switch-over
         out[name] = getattr(SB, name)(snap, lab)
-    activity, why = monday_activity.dataset()
-    if activity is not None:
-        out["mkt_activity"] = activity
+    board, why = monday_activity.dataset()   # Cost only (and the board's own counts, for the comparison in the run notes)
+    if board is not None:
+        out["mkt_activity"] = board
+    else:
+        notes.append(why)
+    events, why = marketing_events.dataset(hub)   # HubSpot marketing events with an event_slug: registrations and attendance
+    if events is not None:
+        out["act_events"] = events
     else:
         notes.append(why)
     out["svc_churn"] = SB.svc_churn(snap, lab, prev=load_published(workdir, "svc_churn"))
@@ -160,7 +165,7 @@ PROSP_PIPE = "1654501563"
 def attribution_checks(hub, snap, out):
     """Checks before the attribution datasets are published: (checks that must agree, warnings that only go in the run notes). Counts only, nothing named.
     lead_attr: every lead the snapshot holds has a source category (none blank). prosp_leads: HubSpot's own count of leads in, or created in, the Prospecting pipeline.
-    The monday ROI board against lead_attr per slug is a warning only: a monday problem must never stop the dashboard being published."""
+    Atlas's own activity figures against the monday board are warnings only: a monday problem must never stop the dashboard being published."""
     checks, warns = [], []
     la = (out.get("lead_attr") or {}).get("leads") or {}
     checks.append({"name": "Leads with a source category in lead_attr (none blank)", "hubspot": len(snap["lead"]), "dashboard": sum(1 for a in la.values() if a.get("c")),
@@ -168,16 +173,7 @@ def attribution_checks(hub, snap, out):
     n_hub = search_total(hub, "leads", [[hs_filter("hs_pipeline", "EQ", PROSP_PIPE)], [hs_filter("original_lead_pipeline", "EQ", PROSP_PIPE)]])
     n_dash = len(out.get("prosp_leads") or [])
     checks.append({"name": "Prospecting pipeline leads in prosp_leads", "hubspot": n_hub, "dashboard": n_dash, "agree": n_hub == n_dash})
-    items = [i for i in ((out.get("mkt_activity") or {}).get("items") or []) if i.get("slug")]
-    if items:
-        by_slug = {}
-        for a in la.values():
-            if a.get("d2"):
-                by_slug[a["d2"]] = by_slug.get(a["d2"], 0) + 1
-        slugs = lambda i: [x.strip() for x in str(i["slug"]).split(",") if x.strip()]   # noqa: E731  (an item can list several slugs)
-        off = sum(1 for i in items if int(i.get("leads") or 0) != sum(by_slug.get(x, 0) for x in slugs(i)))
-        if off:
-            warns.append("mkt_activity: the Leads figure of %d of %d monday items differs from the number of leads with that slug in lead_attr (the board counts leads created in the item's year; the nightly monday sync may be behind)" % (off, len(items)))
+    warns += activity.warnings(out.get("lead_attr"), out.get("deal_attr"), out.get("act_events"), out.get("mkt_activity"))   # Atlas's figures against the monday board: notes only, never a block
     return checks, warns
 
 

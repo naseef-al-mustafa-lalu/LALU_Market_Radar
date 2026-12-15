@@ -364,18 +364,40 @@ DEAL_EXTRA = (("op", "originating_lead_pipeline"), ("pc", "deal_prospecting_camp
 NEW_BUILDERS = ("lead_attr", "deal_attr", "prosp_leads")   # new datasets with no published copy yet: built in dashboard_build, kept out of BUILDERS (validate_builders compares those with the published copy)
 
 
+MQL_LEAD_PIPELINE = "lead-pipeline-id"
+
+
+def _lead_figs(l):
+    """cr created date, mq 1 when the lead started in the MQL pipeline or is in it now (the MQL rule), pl its Patient List Size: what the Activity performance table counts per campaign code."""
+    out = {"cr": _date_utc(l.get("hs_createdate"))}
+    if MQL_LEAD_PIPELINE in (l.get("original_lead_pipeline"), l.get("hs_pipeline")):
+        out["mq"] = 1
+    if l.get("patient_list_size"):
+        out["pl"] = _num(l["patient_list_size"])
+    return {k: v for k, v in out.items() if v not in ("", None)}
+
+
+def _deal_figs(d):
+    """cr created date, st won, lost or open, am the amount, cp the contracted patient list size (Won PuM)."""
+    won = str(d.get("hs_is_closed_won")).lower() == "true"
+    out = {"cr": _date_utc(d.get("createdate")), "st": "won" if won else ("lost" if str(d.get("hs_is_closed")).lower() == "true" else "open"), "am": _num(d.get("amount"))}
+    if d.get("contracted_patient_list_size"):
+        out["cp"] = _num(d["contracted_patient_list_size"])
+    return {k: v for k, v in out.items() if v not in ("", None)}
+
+
 def lead_attr(snap, labels=None):
     """{note, labels, leads: {lead id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: every lead's own attribution (see ATTR_NOTE). Replaces the contact first and latest touch for Source and Campaign."""
     labels = labels or {}
-    rows = {i: a for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
-    return {"note": ATTR_NOTE, "labels": _attr_labels(labels, LEAD_EXTRA), "leads": rows}
+    rows = {i: dict(a, **_lead_figs(snap["lead"][i])) for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
+    return {"note": ATTR_NOTE + " cr created, mq 1 for an MQL (started in the MQL pipeline or in it now), pl Patient List Size.", "labels": _attr_labels(labels, LEAD_EXTRA), "leads": rows}
 
 
 def deal_attr(snap, labels=None):
     """{note, labels, deals: {deal id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: each deal's attribution copied from its primary lead (see ATTR_NOTE). Replaces the deal first and latest touch fields."""
     labels = labels or {}
-    rows = {i: a for i, a in ((i, _attr(d, DEAL_EXTRA)) for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0]))) if a}
-    return {"note": ATTR_NOTE, "labels": _attr_labels(labels, DEAL_EXTRA), "deals": rows}
+    rows = {i: dict(a, **_deal_figs(snap["deal"][i])) for i, a in ((i, _attr(d, DEAL_EXTRA)) for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0]))) if a}
+    return {"note": ATTR_NOTE + " cr created, st won, lost or open, am amount, cp contracted patient list size.", "labels": _attr_labels(labels, DEAL_EXTRA), "deals": rows}
 
 
 def prosp_leads(snap, labels=None):

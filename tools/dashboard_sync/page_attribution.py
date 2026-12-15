@@ -466,6 +466,116 @@ def apply_v6(page):
         return page
     return dict(page, html=page["html"].replace(EVENT_NOTE_V3, " The two event checks compare the dashboard with HubSpot’s own count of contacts and deals whose first or latest touch category is Event, and agree like the other checks.", 1))
 
+# ---- seventh pass (Activity performance from HubSpot): every figure in the table is worked out here from lead_attr, deal_attr and act_events (HubSpot marketing events); the monday board gives Cost only.
+MARK_V7 = "/*ATTR-V7*/"
+NOTE_V7_PERF = [["Shows", "every campaign code (Lead Source Detail 2) found on a lead or a deal, and every HubSpot marketing event that has an event_slug, as Events, Webinars or Campaigns. Calculated by Atlas from HubSpot."],
+                ["Definitions", "Leads and Deals are those with the code, created in the Period. MQLs are those leads that started in the MQL pipeline or are in it now; MQL PuM is their Patient List Size. Won, Won PuM (contracted patient list size) and Won value are the closed-won deals; Open pipeline is the amount of open deals. Registrations are the HubSpot marketing event's registrations less cancellations, and Attended its attendance. Cost comes from the monday ROI board, matched to the code: it is the only thing read from monday. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost; a dash when Cost is blank or zero."],
+                ["Sections", "Events: the code is a HubSpot marketing event's event_slug. Webinars: the leads' Lead Source Category is Webinar (each session under its own code until HubSpot's webinar events carry a slug and series; their Registrations and Attended show a dash). Campaigns: everything else, named by the Prospecting Campaign it matches, else by its code."],
+                ["Applies to", "the Period: a code shows when it has leads or deals created in it, or its event dates overlap it."]]
+NOTE_V7_TABLE = [["Click", "a row to list the leads whose Lead Source Detail 2 is its code; a heading to sort."],
+                 ["Note", "Registrations and Attended show a dash where HubSpot has no marketing event for the code, or none recorded."]]
+
+ACTIVITY_V7_JS = MARK_A + MARK_V7 + r"""
+let actSel = null;
+const actWin = () => { const B = L.base(), all = L.rangeKey() === 'all' && !dash.params().month; return { all, lo: B.days ? B.days[0] : B[0] + '-01', hi: B.days ? B.days[1] : B[B.length - 1] + '-31' }; };
+const gbp0 = (v) => '£' + L.n(Math.round(v));
+const gbp2 = (v) => '£' + L.n(Math.round(v * 100) / 100);
+const actNum = (v) => (v === undefined || v === null ? '–' : L.n(v));
+const actEv = () => ((L.rows('act_events') || {}).events || []);
+const actCost = () => new Map(((L.rows('mkt_activity') || {}).items || []).filter((x) => x.cost).map((x) => [x.code, x.cost]));
+const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || atLbl('pc', code) || code; };
+const actRows = (w) => {
+const LD = ATA().leads || {}, DL = (L.rows('deal_attr') || {}).deals || {}, cost = actCost(), by = new Map();
+const get = (c) => { if (!by.has(c)) by.set(c, { code: c, leads: 0, mqls: 0, mql_pum: 0, deals: 0, won: 0, won_pum: 0, won_val: 0, open: 0, web: false, nl: 0 }); return by.get(c); };
+const inWin = (d) => w.all || (!!d && d >= w.lo && d <= w.hi);
+Object.keys(LD).forEach((id) => { const a = LD[id]; if (!a.d2) return; const r = get(a.d2); if (a.c === 'Webinar') r.web = true; r.nl += 1; if (!inWin(a.cr)) return; r.leads += 1; if (a.mq) { r.mqls += 1; r.mql_pum += a.pl || 0; } });
+Object.keys(DL).forEach((id) => { const a = DL[id]; if (!a.d2) return; const r = get(a.d2); if (!inWin(a.cr)) return; r.deals += 1; if (a.st === 'won') { r.won += 1; r.won_pum += a.cp || 0; r.won_val += a.am || 0; } else if (a.st === 'open') r.open += a.am || 0; });
+actEv().forEach((e) => { get(e.slug).ev = e; });
+const out = [];
+by.forEach((r) => {
+const e = r.ev, overlap = !!e && !!e.start && e.start <= w.hi && (e.end || e.start) >= w.lo;
+if (!(w.all || r.leads || r.deals || overlap)) return;
+out.push(Object.assign(r, { name: codeName(r.code), group: e ? 'Events' : (r.web ? 'Webinars' : 'Campaigns'), start: e ? e.start : '', end: e ? e.end : '', regs: e ? e.regs : undefined, att: e ? e.att : undefined, cost: cost.get(r.code), id: r.code }));
+});
+return out.sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.leads - a.leads || a.name.localeCompare(b.name));
+};
+const actCols = () => {
+const c = (h, k, f) => ({ h, num: 1, f: (r) => (r.foot && r[k] === undefined ? '' : (f || actNum)(r[k])), s: (r) => (r[k] === undefined || r[k] === null ? -1 : r[k]) });
+const ratio = (h, f) => ({ h, num: 1, f: (r) => { const v = f(r); return v === null ? '–' : v.txt; }, s: (r) => { const v = f(r); return v === null ? -1 : v.n; } });
+const per = (den) => (r) => (!r.cost || !r[den] ? null : { n: r.cost / r[den], txt: gbp2(r.cost / r[den]) });
+return [{ h: 'Name', w: 260, min: 140, f: (r) => r.name, s: (r) => r.name },
+{ h: 'Dates', f: (r) => (r.foot ? '' : r.start ? r.start + (r.end && r.end !== r.start ? ' – ' + r.end : '') : '–'), s: (r) => r.start || '' },
+c('Registrations', 'regs'), c('Attended', 'att'), c('Leads', 'leads'), c('MQLs', 'mqls'), c('MQL PuM', 'mql_pum'), c('Deals', 'deals'), c('Won', 'won'), c('Won PuM', 'won_pum'),
+c('Won value', 'won_val', (v) => (v === undefined || v === null ? '–' : gbp0(v))), c('Open pipeline', 'open', (v) => (v === undefined || v === null ? '–' : gbp0(v))),
+c('Cost', 'cost', (v) => (v ? gbp0(v) : '–')), ratio('Cost per lead', per('leads')), ratio('Cost per deal', per('deals')),
+ratio('ROI', (r) => (!r.cost || r.won_val === undefined ? null : { n: r.won_val / r.cost, txt: (r.won_val / r.cost).toFixed(1) + '×' }))];
+};
+D('tbl_activity', ['act_events', 'mkt_activity', 'lead_attr', 'deal_attr', 'mql_leads_a', 'mql_leads_b', 'prosp_leads'], (el) => {
+const A = L.rows('mkt_activity') || {}, w = actWin();
+const draw = () => {
+el.replaceChildren();
+const nn = document.createElement('div'); nn.className = 'note';
+nn.textContent = 'Calculated by Atlas from HubSpot leads, deals and marketing events. Cost is from the monday ROI board' + (A.asof ? ' (as of ' + A.asof.slice(0, 10) + ')' : '') + ' and is the only figure taken from it.';
+el.appendChild(nn);
+const items = actRows(w);
+if (!items.length) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing in this Period'; el.appendChild(p); return; }
+['Events', 'Webinars', 'Campaigns'].forEach((g) => {
+const rows = items.filter((it) => it.group === g);
+if (!rows.length) return;
+const sum = (k) => { const v = rows.map((it) => it[k]).filter((x) => x !== undefined && x !== null); return v.length ? d3.sum(v) : undefined; };
+const tot = { name: 'Total (' + L.n(rows.length) + ')', foot: true, regs: sum('regs'), att: sum('att'), leads: sum('leads'), mqls: sum('mqls'), mql_pum: sum('mql_pum'), deals: sum('deals'), won: sum('won'), won_pum: sum('won_pum'), won_val: sum('won_val'), open: sum('open'), cost: sum('cost') };
+const h = document.createElement('h4'); h.textContent = g; el.appendChild(h);
+const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase(); el.appendChild(box);
+L.table(box, actCols(), rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel, onRow: (r) => { if (r.foot) return; actSel = r.id !== actSel ? r.id : null; draw(); } });
+});
+if (actSel) {
+const LD = ATA().leads || {}, ids = Object.keys(LD).filter((i) => LD[i].d2 === actSel);
+const nm = new Map([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b'), L.rows('prosp_leads')).map((r) => [String(r.id), r]));
+const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, LD[i])).sort((a, b) => ((a.created || a.cr || '') < (b.created || b.cr || '') ? 1 : -1));
+const h = document.createElement('h4'); h.textContent = 'Leads from ' + codeName(actSel) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
+L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || r.cr || '–', s: (r) => r.created || r.cr || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
+{ h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});
+}
+};
+draw();
+}, true);
+"""
+
+
+def apply_v7(page):
+    """Activity performance is calculated by Atlas from HubSpot (lead_attr, deal_attr, act_events); monday gives Cost only. Names of codes come from HubSpot (marketing event, else the Prospecting Campaign option, else the code)."""
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2 = scripts[n2]
+    if MARK_V7 in s2:
+        return page
+    a, b = s2.index(MARK_A), s2.index("/*ATTR-PROSP*/")
+    if not a < b:
+        raise SystemExit("page_attribution: the activity block was not found where expected")
+    before, after = s2[:a], s2[b:]
+    # naming: no monday item name anywhere; the helpers that read the board's items go
+    before, k1 = re.subn(r"^const actSlugs = .*\n", "", before, flags=re.M)
+    before, k2 = re.subn(r"^const actItem = .*\n", "", before, flags=re.M)
+    before, k3 = re.subn(r"^const campName = .*$", "const campName = (slug) => (slug ? codeName(slug) : '–');", before, flags=re.M)
+    after, k4 = re.subn(r"^const prCamp = .*$", "const prCamp = (c) => (c ? codeName(c) : 'No campaign recorded');", after, flags=re.M)
+    if (k1, k2, k3, k4) != (1, 1, 1, 1):
+        raise SystemExit("page_attribution: the naming helpers were not found exactly once (%s)" % ((k1, k2, k3, k4),))
+    before, after = before.replace("'mkt_activity'", "'act_events'"), after.replace("'mkt_activity'", "'act_events'")   # the other tables need the names of codes, no longer the board
+    s2 = before + ACTIVITY_V7_JS + after
+    if re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b|\bactIn\b|\bactOpen\b", s2):
+        raise SystemExit("page_attribution: a removed activity helper is still referenced; nothing was written")
+    s1, k = re.subn(r'"activity-performance": \[\[.*?\]\], "activity-table": \[\[.*?\]\],', '"activity-performance": ' + json.dumps(NOTE_V7_PERF, ensure_ascii=False) + ', "activity-table": ' + json.dumps(NOTE_V7_TABLE, ensure_ascii=False) + ',', scripts[n1], count=1, flags=re.S)
+    if k != 1:
+        raise SystemExit("page_attribution: the activity notes were not found")
+    old_src = 'data-draw="tbl_activity" data-source="mkt_activity lead_attr mql_leads_a mql_leads_b prosp_leads"'
+    html = _once(html, old_src, 'data-draw="tbl_activity" data-source="@@ACT@@"', "the activity table's data sources")
+    html = re.sub(r'(data-source="[^"]*?)\bmkt_activity\b', r"\1act_events", html)
+    html = html.replace('data-source="@@ACT@@"', 'data-source="act_events mkt_activity lead_attr deal_attr mql_leads_a mql_leads_b prosp_leads"')
+    scripts[n1], scripts[n2] = s1, s2
+    return dict(page, html=html, scripts=scripts)
+
 
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
@@ -565,7 +675,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))
+    return apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))
 
 
 def live(apply_it, dashboard="sales"):
