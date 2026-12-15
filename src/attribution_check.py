@@ -153,6 +153,8 @@ def main(mode="live"):
             for n, k, a, b in bad:
                 check(False, f"mkt_activity item {n}: {k} published {a}, board {b}")
             check(not bad, f"all {len(activity.get('items', []))} mkt_activity entries agree with the board (Cost, and its Leads, MQLs, Deals, Won kept for comparison)")
+        for path, outcome in marketing_events.probe(hub):
+            print(f"PROBE {path}: {outcome}")
         ds, why = marketing_events.dataset(hub)   # the sync's own pull, read-only: counts and HubSpot's reason, never an event
         check(ds is not None, "the HubSpot marketing events can be read" + ("" if ds else f" ({why})"))
         if ds is not None:

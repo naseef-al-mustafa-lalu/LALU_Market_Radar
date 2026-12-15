@@ -74,3 +74,21 @@ def dataset(hub):
         return build(search_rows(hub, OBJ, [[f("event_slug", "HAS_PROPERTY")], [f("hs_object_source_detail_1", "EQ", WEBINAR_SOURCE)]], PROPS)), None
     except Exception as e:   # an extra pull: its failure must not stop the rest of the sync
         return None, "act_events not refreshed: %s" % str(e)[:200]   # HubSpot's status and message (no token or record is in it): the reason has to be readable
+
+
+PROBES = ("/crm/v3/objects/0-54?limit=1&properties=hs_event_name,event_slug,hs_registrations,hs_event_url,hs_object_source_detail_1",
+          "/crm/v3/objects/marketing_events?limit=1&properties=hs_event_name,event_slug,hs_registrations,hs_event_url,hs_object_source_detail_1",
+          "/marketing/v3/marketing-events/?limit=1")
+
+
+def probe(hub):
+    """[(path, outcome)]: which read endpoints answer for marketing events, with the names of the fields in the first result (never a value)."""
+    out = []
+    for path in PROBES:
+        try:
+            d = hub.call("GET", path)
+            first = (d.get("results") or [{}])[0]
+            out.append((path.split("?")[0], "ok: %d results, paging=%s, fields=%s, properties=%s" % (len(d.get("results") or []), bool(d.get("paging")), sorted(first)[:20], sorted((first.get("properties") or {}))[:20])))
+        except Exception as e:
+            out.append((path.split("?")[0], str(e)[:260]))
+    return out
