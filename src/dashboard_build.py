@@ -174,6 +174,7 @@ def attribution_checks(hub, snap, out):
     n_dash = len(out.get("prosp_leads") or [])
     checks.append({"name": "Prospecting pipeline leads in prosp_leads", "hubspot": n_hub, "dashboard": n_dash, "agree": n_hub == n_dash})
     warns += activity.warnings(out.get("lead_attr"), out.get("deal_attr"), out.get("act_events"), out.get("mkt_activity"))   # Atlas's figures against the monday board: notes only, never a block
+    warns += activity.cohort_notes(out.get("deal_lead"), out.get("lead_attr"), out.get("act_events"), out.get("mkt_activity"), datetime.now(timezone.utc).date())
     month = datetime.now(timezone.utc).strftime("%Y-%m")
     lo, hi = month_range(month)
     warns += activity.total_warnings(out.get("lead_attr"), out.get("deal_attr"), out.get("act_events"), len(snap["lead"]), search_total(hub, "leads", [[hs_filter("hs_createdate", "GTE", lo), hs_filter("hs_createdate", "LT", hi)]]), month)

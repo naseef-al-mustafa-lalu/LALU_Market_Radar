@@ -362,19 +362,32 @@ def _attr_labels(labels, extra):
 
 LEAD_EXTRA = (("op", "original_lead_pipeline"), ("pc", "prospecting_campaign"), ("sdr", "initial_sdr"))
 DEAL_EXTRA = (("op", "originating_lead_pipeline"), ("pc", "deal_prospecting_campaign"), ("sdr", "deal_initial_sdr"))
-NEW_BUILDERS = ("lead_attr", "deal_attr", "prosp_leads")   # new datasets with no published copy yet: built in dashboard_build, kept out of BUILDERS (validate_builders compares those with the published copy)
+NEW_BUILDERS = ("lead_attr", "deal_attr", "prosp_leads", "deal_lead")   # new datasets with no published copy yet: built in dashboard_build, kept out of BUILDERS (validate_builders compares those with the published copy)
 
 
 MQL_LEAD_PIPELINE = "lead-pipeline-id"
 
 
-def _lead_figs(l):
-    """cr created date, mq 1 when the lead started in the MQL pipeline or is in it now (the MQL rule), pl its Patient List Size: what the Activity performance table counts per campaign code."""
-    out = {"cr": _date_utc(l.get("hs_createdate"))}
+LEAD_SQL_DATES = ("hs_v2_date_entered_2218634480", "hs_v2_date_entered_4992794873", "hs_v2_date_entered_qualified_stage_id_233247981")   # Discovery Call Scheduled, Discovery Call Completed, Qualified
+
+
+def _org(rec, own):
+    """The organisation a lead or deal belongs to, for counting PuM once: its first linked company, else itself (own: a key no company can have)."""
+    cos = (rec.get("_assoc") or {}).get("companies") or []
+    return str(cos[0]) if cos else own
+
+
+def _lead_figs(l, lid=""):
+    """cr created date, mq 1 when the lead started in the MQL pipeline or is in it now (the MQL rule), pl its Patient List Size, co its organisation (a company id, or l<lead id>), sq the date it reached SQL
+    (the earliest of Discovery Call Scheduled, Completed and Qualified), cu its pipeline now: what the Marketing page's cohort figures count per lead."""
+    out = {"cr": _date_utc(l.get("hs_createdate")), "co": _org(l, "l" + str(lid)), "cu": l.get("hs_pipeline") or ""}
     if MQL_LEAD_PIPELINE in (l.get("original_lead_pipeline"), l.get("hs_pipeline")):
         out["mq"] = 1
     if l.get("patient_list_size"):
         out["pl"] = _num(l["patient_list_size"])
+    sq = sorted(d for d in (_date_utc(l.get(k)) for k in LEAD_SQL_DATES) if d)
+    if sq:
+        out["sq"] = sq[0]
     return {k: v for k, v in out.items() if v not in ("", None)}
 
 
@@ -390,8 +403,8 @@ def _deal_figs(d):
 def lead_attr(snap, labels=None):
     """{note, labels, leads: {lead id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: every lead's own attribution (see ATTR_NOTE). Replaces the contact first and latest touch for Source and Campaign."""
     labels = labels or {}
-    rows = {i: dict(a, **_lead_figs(snap["lead"][i])) for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
-    return {"note": ATTR_NOTE + " cr created, mq 1 for an MQL (started in the MQL pipeline or in it now), pl Patient List Size.", "labels": _attr_labels(labels, LEAD_EXTRA), "leads": rows}
+    rows = {i: dict(a, **_lead_figs(snap["lead"][i], i)) for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
+    return {"note": ATTR_NOTE + " cr created, mq 1 for an MQL (started in the MQL pipeline or in it now), pl Patient List Size, co organisation, sq date it reached SQL, cu pipeline now.", "labels": _attr_labels(labels, LEAD_EXTRA), "leads": rows}
 
 
 def deal_attr(snap, labels=None):
@@ -399,6 +412,29 @@ def deal_attr(snap, labels=None):
     labels = labels or {}
     rows = {i: dict(a, **_deal_figs(snap["deal"][i])) for i, a in ((i, _attr(d, DEAL_EXTRA)) for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0]))) if a}
     return {"note": ATTR_NOTE + " cr created, st won, lost or open, am amount, cp contracted patient list size.", "labels": _attr_labels(labels, DEAL_EXTRA), "deals": rows}
+
+
+def deal_lead(snap, labels=None):
+    """{note, deals: {deal id: {cr, st, am, cp, cd, pp, co, pl?, mp?}}}: every deal with its primary lead (the lead linked with the primary association, deal to lead type 583). A deal with two primary leads is credited to the
+    earliest-created one and flagged (mp 1); a deal with no primary lead in the snapshot has no pl (an unattributed deal). cr created, st won, lost or open, am amount, cp contracted patient list size (else the
+    patient list size), cd close date, pp pipeline, co organisation (its first company, else itself, so PuM is counted once per organisation)."""
+    leads, rows = snap["lead"], {}
+    for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0])):
+        a = d.get("_assoc") or {}
+        row = {"cr": _date_utc(d.get("createdate")), "st": _deal_figs(d).get("st"), "am": _num(d.get("amount")), "pp": d.get("pipeline") or "", "co": _org(d, "d" + str(i))}
+        cp = d.get("contracted_patient_list_size") or d.get("patient_list_size")
+        if cp:
+            row["cp"] = _num(cp)
+        if d.get("closedate"):
+            row["cd"] = _date_utc(d.get("closedate"))
+        prim = [x for x in a.get("lead_primary") or [] if x in leads]
+        if prim:
+            row["pl"] = min(prim, key=lambda x: (str(leads[x].get("hs_createdate") or "~"), int(x)))
+            if len(prim) > 1:
+                row["mp"] = 1
+        rows[i] = {k: v for k, v in row.items() if v not in ("", None)}
+    return {"note": "Each deal once, by id, with its primary lead (pl): the lead linked as the primary lead (association 583). mp 1 = more than one primary lead (the earliest-created is credited). "
+                    "No pl = an unattributed deal. cr created, st won/lost/open, am amount, cp contracted patient list size, cd close date, pp pipeline, co organisation.", "deals": rows}
 
 
 def prosp_leads(snap, labels=None):

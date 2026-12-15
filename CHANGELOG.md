@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.2.0 (December 2026)
+- Marketing page data foundation (brief v1, PR 1 of 6): every deal's links to leads are read on every sync (association type 583 marks the primary lead) and stored with the deal; new dataset `deal_lead` (each deal once, by id, with its primary lead, flagged when it has two, unattributed when it has none); `lead_attr` rows gain the organisation, the date the lead reached SQL and its pipeline now; run notes report unattributed won deals, deals with two primary leads and monday Cost with no HubSpot date. No page change.
 - Activity performance: a row's lead list uses the same Period as the row; a code HubSpot has no name for is named by the monday item whose slug matches (a label only, never a figure; the field test allows the name, still only Cost as a figure); Attended shows a dash when HubSpot has no attendance for an event (webinars always show numbers).
 Atlas calculates every Activity performance figure from HubSpot; monday gives Cost only.
 - Marketing › Activity performance (Events, Webinars, Campaigns): one row per campaign code (Lead Source Detail 2) found on a lead or deal, plus every HubSpot marketing event that has an

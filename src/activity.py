@@ -81,3 +81,40 @@ def total_warnings(lead_attr, deal_attr, events, leads_all, leads_month, month):
         if got != want:
             out.append("activity: the Activity performance total Leads (%s) is %d, the leads created in HubSpot are %d" % (label, got, want))
     return out
+
+
+def fy_start(today):
+    """The first day of the financial year (1 October) that contains today, as 'YYYY-MM-DD'."""
+    return "%04d-10-01" % (today.year if today.month >= 10 else today.year - 1)
+
+
+def cost_dates(board, events, lead_attr):
+    """{board code: the HubSpot date its Cost belongs to}: the start of the marketing event with that code (matched trimmed, ignoring case), else the date the first lead with that code was created, else ''
+    (undated: the Marketing page keeps it out of every total). Only entries with a Cost."""
+    ev = {norm(e["slug"]): e.get("start") or "" for e in (events or {}).get("events") or []}
+    first = {}
+    for a in ((lead_attr or {}).get("leads") or {}).values():
+        if a.get("d2") and a.get("cr"):
+            k = norm(a["d2"])
+            first[k] = min(first.get(k, "9999"), a["cr"])
+    return {i["code"]: ev.get(norm(i["code"])) or first.get(norm(i["code"])) or "" for i in (board or {}).get("items") or [] if i.get("cost")}
+
+
+def cohort_notes(deal_lead, lead_attr, events, board, today):
+    """Run notes (never blocking) for the Marketing page's cohort figures: won deals with no primary lead (all time and this financial year, count and value), deals with two primary leads, and the monday Cost
+    with no HubSpot date. Counts, values and deal ids only."""
+    deals = (deal_lead or {}).get("deals") or {}
+    out, fy = [], fy_start(today)
+    lost = [d for d in deals.values() if d.get("st") == "won" and not d.get("pl")]
+    this = [d for d in lost if (d.get("cd") or d.get("cr") or "") >= fy]
+    out.append("deals: %d won deals have no primary lead (£%s); %d of them closed this financial year (£%s); each of the %d deals is counted once" % (
+        len(lost), format(round(sum(d.get("am") or 0 for d in lost)), ","), len(this), format(round(sum(d.get("am") or 0 for d in this)), ","), len(deals)))
+    two = sorted(i for i, d in deals.items() if d.get("mp"))
+    if two:
+        out.append("deals: %d deals have two primary leads (credited to the earliest-created): %s" % (len(two), ", ".join(two)))
+    dates = cost_dates(board, events, lead_attr)
+    costs = {i["code"]: i["cost"] for i in (board or {}).get("items") or [] if i.get("cost")}
+    undated = [c for c, d in dates.items() if not d]
+    if undated:
+        out.append("cost: £%s of monday Cost on %d codes has no HubSpot date (no marketing event, no lead): %s" % (format(round(sum(costs[c] for c in undated)), ","), len(undated), ", ".join(sorted(undated))))
+    return out
