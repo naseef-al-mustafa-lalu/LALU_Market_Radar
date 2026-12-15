@@ -35,8 +35,8 @@ def snap():
 
 def test_lead_attr_keeps_the_leads_own_values_and_labels_them_once():
     out = SB.lead_attr(snap(), LABELS)
-    assert out["leads"]["10"] == {"c": "Event", "d1": "Test Event Series", "ct": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01"}
-    assert out["leads"]["11"] == {"c": "Email Marketing"}   # the internal value, not the label "Email"
+    assert out["leads"]["10"] == {"c": "Event", "d1": "Test Event Series", "ct": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01", "mq": 1}
+    assert out["leads"]["11"] == {"c": "Email Marketing", "mq": 1}   # the internal value, not the label "Email"; in the MQL pipeline now
     assert "12" not in out["leads"]   # nothing recorded: left out, never filled from the contact
     assert out["labels"]["c"]["Email Marketing"] == "Email" and out["labels"]["op"]["lead-pipeline-id"] == "MQL Pipeline"
     assert out["labels"]["group"]["Direct Traffic"] == "Marketing sourced" and out["labels"]["group"]["Meeting Link"] == "Outbound and sales-led"
@@ -49,7 +49,7 @@ def test_every_source_category_has_a_group():
 
 def test_deal_attr_copies_only_deals_with_attribution():
     out = SB.deal_attr(snap(), LABELS)["deals"]
-    assert out == {"20": {"c": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01"}}
+    assert out == {"20": {"c": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01", "st": "open", "am": 0}}
 
 
 def test_prosp_leads_lists_the_prospecting_pipeline_by_campaign():
@@ -76,7 +76,16 @@ ITEMS = [
 ]
 
 
-def test_mkt_activity_keeps_the_board_figures_as_they_are():
+def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
+    full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
+    out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
+    assert out["items"] == [{"id": "1", "code": "ev-a", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
+                            {"id": "2#1", "code": "web-1", "cost": 90}, {"id": "2#2", "code": "WEB-2", "cost": 90}, {"id": "2#3", "code": "web-3", "cost": 90},     # several slugs are split before the Cost lookup
+                            {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
+    assert "name" not in out["items"][0] and out["asof"] == "2099-01-20T00:00:00Z"
+
+
+def test_the_board_read_keeps_the_figures_as_they_are():
     out = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
     assert out["asof"] == "2099-01-20T00:00:00Z"
     assert [i["id"] for i in out["items"]] == ["1", "2"]   # the activity groups only, Events first
@@ -131,13 +140,18 @@ class _Hub:
 def test_pre_publish_checks_count_only_and_monday_is_a_warning():
     from src.dashboard_build import attribution_checks
     snap = {"lead": {"1": {}, "2": {}, "3": {}}}
-    out = {"lead_attr": {"leads": {"1": {"c": "Event", "d2": "ev-a"}, "2": {"c": "Sales"}, "3": {"c": "Event", "d2": "ev-a"}}},
-           "prosp_leads": [{"id": "2"}], "mkt_activity": {"items": [{"slug": "ev-a", "leads": 2}, {"slug": "ev-b", "leads": 5}, {"name": "no slug"}]}}
+    out = {"lead_attr": {"leads": {"1": {"c": "Event", "d2": "ev-a", "cr": "2099-01-01"}, "2": {"c": "Sales"}, "3": {"c": "Event", "d2": "ev-a", "cr": "2099-01-02"}}},
+           "deal_attr": {"deals": {}}, "act_events": {"events": []},
+           "prosp_leads": [{"id": "2"}], "mkt_activity": {"items": [{"id": "1", "code": "ev-a", "ref": {"leads": 2}}, {"id": "2", "code": "ev-b", "ref": {"leads": 5}}]}}
     hub = _Hub(1)
     checks, warns = attribution_checks(hub, snap, out)
     assert [c["agree"] for c in checks] == [True, True]
     assert len(hub.bodies[0]["filterGroups"]) == 2           # in the Prospecting pipeline now, or created in it
-    assert len(warns) == 1 and "1 of 2" in warns[0]         # only the item whose Leads differ; monday never blocks
+    assert [w for w in warns if not w.startswith("activity: the Activity performance total")] == []   # Atlas's figures agree with the board's (ev-b has no leads in Atlas: it is not a code Atlas knows)
+    assert not any("(all time)" in w for w in warns) and any("total Leads (this month) is 0, the leads created in HubSpot are 1" in w for w in warns)   # all 3 leads are on rows (the one with no code on its category's row); the made-up dates are not this month
+    out["mkt_activity"]["items"][0]["ref"]["leads"] = 9      # the board differs: a note, never a block
+    checks, warns = attribution_checks(_Hub(1), snap, out)
+    assert [c["agree"] for c in checks] == [True, True] and "leads 2 (monday 9)" in warns[0] and "known causes" in warns[1]
     snap["lead"]["4"] = {}                                   # a lead with no attribution at all: the check fails
     checks, _ = attribution_checks(_Hub(2), snap, out)
     assert [c["agree"] for c in checks] == [False, False]
@@ -145,16 +159,20 @@ def test_pre_publish_checks_count_only_and_monday_is_a_warning():
 
 def test_acceptance_comparisons_use_made_up_figures():
     from src.attribution_check import compare_with_board, leads_per_slug, release_failures
-    act = {"items": [{"id": "1", "slug": "ev-a", "leads": 5, "mqls": 4, "deals": 2, "won": 1, "won_val": 1000}, {"id": "2", "slug": "ev-b", "leads": 3, "mqls": 1, "deals": 0, "won": 0}]}
-    board = {"items": [{"id": "1", "leads": 5, "mqls": 4, "deals": 2, "won": 1}, {"id": "2", "leads": 4, "mqls": 1, "deals": 0, "won": 0}]}
+    act = {"items": [{"id": "1", "code": "ev-a", "cost": 3000, "ref": {"leads": 5, "mqls": 4, "deals": 2, "won": 1}}, {"id": "2", "code": "ev-b", "ref": {"leads": 3, "mqls": 1, "deals": 0, "won": 0}}]}
+    board = {"items": [{"id": "1", "cost": 3000, "ref": {"leads": 5, "mqls": 4, "deals": 2, "won": 1}}, {"id": "2", "ref": {"leads": 4, "mqls": 1, "deals": 0, "won": 0}}]}
     assert compare_with_board(act, board) == [(2, "leads", 3, 4)]
+    board["items"][0]["cost"] = 3500
+    assert compare_with_board(act, board)[0] == (1, "cost", 3000, 3500)
     assert compare_with_board(act, {"items": []})[0][1] == "missing from the board"
-    la = {"leads": {"1": {"c": "Event", "d2": "ev-a"}, "2": {"c": "Event", "d2": "ev-a"}, "3": {"c": "Sales"}}}
+    la = {"leads": {"1": {"c": "Event", "d2": "ev-a", "cr": "2099-01-01", "mq": 1, "pl": 700}, "2": {"c": "Event", "d2": "ev-a", "cr": "2099-01-02"}, "3": {"c": "Sales"}}}
     assert leads_per_slug(la) == {"ev-a": 2}
-    want = {"items": {"ev-a": {"leads": 5, "won_val": 1000}}, "prosp": {"camp-x": 2}, "lead_sources": [{"slug": "ev-a", "c": "Event"}]}
+    da = {"deals": {"9": {"d2": "ev-a", "cr": "2099-01-05", "st": "won", "am": 1000, "cp": 5000}}}
+    ev = {"events": [{"slug": "ev-a", "name": "x", "regs": 60}]}
+    want = {"items": {"ev-a": {"leads": 2, "mqls": 1, "mql_pum": 700, "won_val": 1000, "won_pum": 5000, "regs": 60, "cost": 3000}}, "prosp": {"camp-x": 2}, "lead_sources": [{"slug": "ev-a", "c": "Event"}]}
     prosp = [{"camp": "camp-x"}, {"camp": "camp-x"}]
-    assert release_failures(want, act, la, prosp) == []
-    assert [b[0] for b in release_failures({"items": {"ev-a": {"leads": 6}}, "prosp": {"camp-x": 3}}, act, la, prosp)] == ["release item 1 leads", "release campaign 1 leads"]
+    assert release_failures(want, act, la, prosp, da, ev) == []
+    assert [b[0] for b in release_failures({"items": {"ev-a": {"leads": 6}}, "prosp": {"camp-x": 3}}, act, la, prosp, da, ev)] == ["release item 1 leads", "release campaign 1 leads"]
 
 
 def test_a_release_deal_is_checked_by_id():
@@ -163,3 +181,80 @@ def test_a_release_deal_is_checked_by_id():
     ok = release_failures({"deals": [{"id": "501", "c": "Event", "d2": "ev-a"}]}, {"items": []}, {"leads": {}}, [], da)
     bad = release_failures({"deals": [{"id": "502", "c": "Event"}]}, {"items": []}, {"leads": {}}, [], da)
     assert ok == [] and bad == [("release deal 1 c", "Event", None)]
+
+
+def test_marketing_events_registrations_less_cancellations_one_per_slug():
+    from src import marketing_events as ME
+    rows = [{"event_slug": "ev-a", "hs_event_name": " Event A ", "event_series": "S", "hs_start_datetime": "2099-01-07T07:00:00Z", "hs_end_datetime": "2099-01-07T15:00:00Z", "hs_registrations": "91", "hs_cancellations": "4", "hs_attendees": "70"},
+            {"event_slug": "ev-b", "hs_event_name": "Event B", "hs_registrations": "60"},
+            {"event_slug": "ev-c", "hs_event_name": "Event C", "hs_registrations": "2", "hs_cancellations": "5"},
+            {"event_slug": "", "hs_event_name": "no slug: left out"}]
+    ev = {e["slug"]: e for e in ME.build(rows, asof="2099-01-20T00:00:00Z")["events"]}
+    assert ev["ev-a"] == {"slug": "ev-a", "name": "Event A", "series": "S", "start": "2099-01-07", "end": "2099-01-07", "regs": 87, "att": 70}
+    assert ev["ev-b"]["regs"] == 60 and "att" not in ev["ev-b"] and ev["ev-c"]["regs"] == 0 and len(ev) == 3
+
+
+class _SearchHub:
+    def __init__(self, fail=False):
+        self.fail, self.bodies = fail, []
+
+    def call(self, method, path, json=None):
+        if self.fail:
+            raise RuntimeError("down")
+        self.bodies.append((path, json))
+        return {"results": [{"properties": {"event_slug": "ev-a", "hs_event_name": "A", "hs_registrations": "3"}}]}
+
+
+def test_marketing_events_pull_asks_for_events_with_a_slug_and_a_failure_is_only_a_note():
+    from src import marketing_events as ME
+    hub = _SearchHub()
+    ds, why = ME.dataset(hub)
+    assert why is None and ds["events"][0]["slug"] == "ev-a" and hub.bodies[0][0] == "/crm/v3/objects/0-54/search"
+    assert hub.bodies[0][1]["filterGroups"] == [{"filters": [{"propertyName": "event_slug", "operator": "HAS_PROPERTY"}]}]
+    ds, why = ME.dataset(_SearchHub(fail=True))
+    assert ds is None and "act_events not refreshed" in why
+
+
+def test_lead_and_deal_figures_follow_the_mql_rule_and_carry_what_the_table_counts():
+    s = snap()
+    s["lead"]["30"] = {"lead_source_category": "Event", "lead_source_detail_2": "x", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": SB.PROSP_PIPELINE, "hs_createdate": "2099-02-03T10:00:00Z", "patient_list_size": "500"}
+    s["lead"]["31"] = {"lead_source_category": "Event", "lead_source_detail_2": "x", "hs_pipeline": SB.PROSP_PIPELINE, "original_lead_pipeline": SB.PROSP_PIPELINE, "hs_createdate": "2099-02-04T10:00:00Z"}
+    s["lead"]["32"] = {"lead_source_category": "Event", "lead_source_detail_2": "x", "hs_pipeline": "3996662008", "original_lead_pipeline": "lead-pipeline-id", "hs_createdate": "2099-02-05T10:00:00Z", "patient_list_size": "40"}
+    la = SB.lead_attr(s, LABELS)["leads"]
+    assert la["30"]["mq"] == 1 and la["30"]["cr"] == "2099-02-03" and la["30"]["pl"] == 500    # started in Prospecting, in MQL now: an MQL
+    assert "mq" not in la["31"] and la["32"]["mq"] == 1 and la["32"]["pl"] == 40               # started in MQL, now Strategic: an MQL
+    s["deal"]["40"] = {"lead_source_detail_2": "x", "createdate": "2099-03-01T00:00:00Z", "hs_is_closed_won": "true", "hs_is_closed": "true", "amount": "1000.5", "contracted_patient_list_size": "8000"}
+    s["deal"]["41"] = {"lead_source_detail_2": "x", "createdate": "2099-03-02T00:00:00Z", "hs_is_closed_won": "false", "hs_is_closed": "true", "amount": "7"}
+    da = SB.deal_attr(s, LABELS)["deals"]
+    assert da["40"] == {"d2": "x", "cr": "2099-03-01", "st": "won", "am": 1000.5, "cp": 8000} and da["41"]["st"] == "lost" and "cp" not in da["41"]
+
+
+def test_activity_figures_and_the_run_note_comparison_with_the_board():
+    from src import activity as ACT
+    la = {"leads": {"1": {"d2": "x", "cr": "2099-01-01", "mq": 1, "pl": 100}, "2": {"d2": "x", "cr": "2099-01-02"}, "3": {"d2": "no-item", "cr": "2099-01-02"}}}
+    da = {"deals": {"9": {"d2": "x", "cr": "2099-01-05", "st": "open", "am": 50}}}
+    fig = ACT.figures(la, da, {"events": [{"slug": "x", "regs": 7}, {"slug": "y", "regs": 0}]})
+    assert fig["x"] == {"leads": 2, "mqls": 1, "mql_pum": 100, "deals": 1, "won": 0, "won_pum": 0, "won_val": 0, "open": 50, "regs": 7} and "y" in fig
+    assert ACT.figures(la, da, None, lo="2099-01-02")["x"]["leads"] == 1
+    board = {"items": [{"id": "1", "code": "x", "ref": {"leads": 1, "mqls": 1, "deals": 1}}]}
+    w = ACT.warnings(la, da, None, board)
+    assert w[0] == "activity x: Atlas leads 2 (monday 1)" and "known causes" in w[1] and "1 codes on leads or deals have no monday item (no cost): no-item" in w[2]
+
+
+def test_codes_are_exact_keys_matched_to_the_board_after_trimming_ignoring_case_and_no_code_rows_count():
+    from src import activity as ACT
+    la = {"leads": {"1": {"c": "Email Marketing", "d2": "ICP | Nov26-Jan27 | C04 | Compliance", "cr": "2099-01-01"}, "2": {"c": "Email Marketing", "d2": "icp | nov26-jan27 | c04 | compliance", "cr": "2099-01-02"},
+                    "3": {"c": "Email Marketing", "cr": "2099-01-03"}, "4": {"c": "Import", "cr": "2099-01-04", "mq": 1, "pl": 10}}}
+    da = {"deals": {"9": {"c": "Import", "cr": "2099-01-05", "st": "won", "am": 5, "cp": 50}}}
+    fig = ACT.figures(la, da, None)
+    assert set(fig) == {"ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance", "~Email Marketing", "~Import"}   # never lowercased or slugified: two codes, one row each
+    assert fig["~Import"]["leads"] == 1 and fig["~Import"]["deals"] == 1 and fig["~Import"]["won_pum"] == 50 and fig["~Email Marketing"]["leads"] == 1
+    board = {"items": [{"id": "1", "code": "  icp | NOV26-jan27 | c04 | compliance ", "ref": {"leads": 2}}]}
+    assert ACT.warnings(la, da, None, board) == []                  # both exact codes match the board's slug (trimmed, any case) and add up to its 2 leads; the no-code rows are not codes
+    assert ACT.total_warnings(la, da, None, 4, 4, "2099-01") == []
+    assert ACT.total_warnings(la, da, None, 5, 3, "2099-01") == ["activity: the Activity performance total Leads (all time) is 4, the leads created in HubSpot are 5", "activity: the Activity performance total Leads (this month) is 4, the leads created in HubSpot are 3"]
+
+
+def test_lead_attr_labels_carry_the_recent_campaign_options():
+    labels = dict(LABELS, options=dict(LABELS["options"], recent_um_campaign={"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}))
+    assert SB.lead_attr(snap(), labels)["labels"]["rc"] == {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}

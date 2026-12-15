@@ -1,6 +1,5 @@
-"""monday.com -> the `mkt_activity` dataset: every event, webinar series (with its sessions) and marketing campaign on the ROI board, with the figures the nightly n8n sync
-(Naseef | monday ROI board nightly sync) keeps on it, and the cost Marketing enters there. Atlas shows these as they are and does not recount them, so the dashboard and the
-board always agree. Read-only: nothing is written to monday. Needs MONDAY_API_TOKEN (a monday personal API token with read access to the board)."""
+"""monday.com -> the `mkt_activity` dataset: the Cost Marketing enters on the ROI board for each campaign code, and the board's own counts kept only to compare with Atlas's figures (which Atlas
+ calculates itself from HubSpot). Read-only: nothing is written to monday. Needs MONDAY_API_TOKEN (a monday personal API token with read access to the board)."""
 import os
 from datetime import datetime, timezone
 
@@ -98,12 +97,41 @@ def build(items, asof=None):
     return {"note": NOTE, "asof": asof or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "board": BOARD, "groups": list(GROUPS.values()), "items": rows}
 
 
+FIGS = ("leads", "mqls", "mql_pum", "deals", "won", "won_pum", "won_val", "open", "regs", "att")   # the board's counts: kept only to compare with Atlas's own
+REDUCED_NOTE = ("From the monday ROI board, Cost only, matched to the campaign code on the board's HubSpot slug column. `ref` holds the board's own counts for the run-note comparison with Atlas's figures "
+                "and is read by nothing else. Every figure on the page is calculated by Atlas from HubSpot.")
+
+
+def _codes(rec):
+    return [x.strip() for x in str(rec.get("slug") or "").split(",") if x.strip()]
+
+
+def reduce(full):
+    """The published `mkt_activity`: [{id, code, cost?, ref?}] from the board's full read (see build). A slug cell can hold several comma-separated slugs (a webinar series): each is split out and carries the
+    item's Cost. An item with one slug also carries the board's counts (ref), and every session's own slug is an entry with the board's counts for the comparison in the run notes. Names, groups,
+    series and dates of the board are dropped."""
+    out = []
+    for it in full.get("items", []):
+        codes = _codes(it)
+        for n, c in enumerate(codes):
+            e = {"id": it["id"] if len(codes) == 1 else "%s#%d" % (it["id"], n + 1), "code": c}
+            if len(codes) == 1:
+                e["ref"] = {k: it[k] for k in FIGS if k in it}
+            if it.get("cost"):
+                e["cost"] = it["cost"]
+            out.append(e)
+        for s in it.get("sessions") or []:
+            for c in _codes(s):
+                out.append({"id": "%s:%s" % (it["id"], s["id"]), "code": c, "ref": {k: s[k] for k in FIGS if k in s}})
+    return {"note": REDUCED_NOTE, "asof": full.get("asof"), "board": full.get("board"), "items": out}
+
+
 def dataset(env=None, session=None):
     """(payload, None) when MONDAY_API_TOKEN is set and the board reads; (None, reason) otherwise, so the sync carries on without it."""
     token = (env or os.environ).get("MONDAY_API_TOKEN")
     if not token:
         return None, "MONDAY_API_TOKEN is not set: mkt_activity (the monday ROI board) was not refreshed"
     try:
-        return build(fetch_items(token, session)), None
+        return reduce(build(fetch_items(token, session))), None
     except Exception as e:   # the board is an extra: a monday outage must not stop the HubSpot sync
         return None, "mkt_activity not refreshed: %s" % type(e).__name__

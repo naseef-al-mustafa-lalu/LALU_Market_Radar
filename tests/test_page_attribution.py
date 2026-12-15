@@ -1,6 +1,7 @@
 """page_attribution.py: the Sales page's attribution switch-over, on a made-up minimal page that carries every text the patch looks for (the real page is stored with the data,
 never in the repository). Also the field test."""
 import pathlib
+import re
 import sys
 
 import pytest
@@ -95,12 +96,20 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert 'data-seg="tsrc"' not in h and 'data-seg="mktouch"' not in h and 'data-seg="dtouch"' not in h and 'data-draw="tbl_origgroup"' in h and 'data-draw="tbl_wongroup"' in h
     assert "mk-srcgroup" not in h and "What Turned Them into MQLs" not in h and "tbl_leadsrc" not in h
     assert "(contact-level)" in h and h.count("(contact-level)") == 3 and "marketing source filter" not in h and "Lead and deal source" in h
-    assert "Latest touch source" not in s2 and "'lead_attr', 'mkt_activity'];" in s2 and "SBS = ['strat_leads', 'lead_attr', 'mkt_activity']" in s2
+    assert "Latest touch source" not in s2 and "'lead_attr', 'act_events'];" in s2 and "SBS = ['strat_leads', 'lead_attr', 'act_events']" in s2
     assert "window.__dealKeys" in s0 and "fsrc" not in s0 and "fsrc" not in s2 and "dtouch" not in s2 and "mkLT" not in s2 and "mkt_mql_lt" not in s2 and "okSrc(r.fc)" not in s2
     assert s2.count("srcPass(r, ") == 5 and "leadGroupTable" in s2 and "data-seg=tsrc" not in s2
     assert "lead_attr" in h.split('data-draw="tbl_sb_det"')[1].split(">")[0] and "deal_attr" in h.split('data-draw="tbl_adeals"')[1].split(">")[0] and "deal_attr" in h.split('data-draw="ch_dsrc"')[1].split(">")[0]
     assert "startedStrat" in s2 and "filter(startedStrat)" in s2 and "startedProsp(r))" in s2 and "mql_leads_a" in s2.split("const mq =")[1][:300] and "or are in it now" in h and "mql_src" not in s2
     assert "differ by design" not in h and "agree like the other checks" in h and h.count("agree like the other checks") == 1
+    # Activity performance is calculated from HubSpot; monday gives Cost only, and no monday item name is used anywhere
+    assert "/*ATTR-V7*/" in s2 and "const actRows" in s2 and "act_events" in h.split('data-draw="tbl_activity"')[1].split(">")[0] and "mkt_activity" in h.split('data-draw="tbl_activity"')[1].split(">")[0]
+    assert not re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b", s2) and "const campName = (slug) => (slug ? codeName(slug)" in s2 and "const prCamp = (c) => (c ? codeName(c)" in s2
+    assert s2.count("rows('mkt_activity')") == 2 and "x.cost" in s2 and "monday ROI board as of" not in s2   # the cost lookup, and the as-of date shown above the table
+    assert "mkt_activity" not in re.sub(r'data-draw="tbl_activity"[^>]*>', "", h) and '"Webinars: the leads' not in s1 and "Calculated by Atlas from HubSpot" in s1
+    from src.attribution_check import field_test
+    assert field_test(out, "") == []
+    assert ("page script 2", "a monday field other than cost") in field_test(dict(out, scripts=out["scripts"][:2] + [s2 + "\nconst bad = L.rows('mkt_activity').items.map((x) => x.leads);\n"]), "")
     assert PA.apply(out) == out
 
 
@@ -119,3 +128,59 @@ def test_the_field_test_fails_the_old_page_and_passes_the_new_one():
 def test_nothing_is_written_when_an_old_text_is_missing():
     with pytest.raises(SystemExit):
         PA.apply(dict(PAGE, scripts=[S0, PAGE["scripts"][1], S2.replace("det = (r)", "dt = (r)")]))
+
+
+NODE_HARNESS = r"""
+const data = %DATA%;
+const L = { rows: (n) => data[n], base: () => ['2026-10', '2026-11'], rangeKey: () => 'fy', n: (x) => x };
+const dash = { params: () => ({}) };
+const D = () => {};
+const ATA = () => data.lead_attr;
+const atLbl = (f, v) => (v ? (((data.lead_attr.labels || {})[f] || {})[v] || v) : '');
+%JS%
+const w = actWin();
+console.log(JSON.stringify({ w, rows: actRows(w), all: actRows(Object.assign({}, w, { all: true })).map((r) => r.code), nameOf: codeName('nope') }));
+"""
+
+
+def _run_activity(data):
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    js = PA.ACTIVITY_V7_JS
+    src = NODE_HARNESS.replace("%DATA%", json.dumps(data)).replace("%JS%", js)
+    r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-400:]
+    return json.loads(r.stdout)
+
+
+def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
+    data = {
+        "lead_attr": {"labels": {"pc": {"leaflet_x": "Leaflet X 2026"}, "rc": {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}, "c": {"Import": "Import"}}, "leads": {
+            "1": {"c": "Event", "d2": "ev-1", "cr": "2026-10-10", "mq": 1, "pl": 1000}, "2": {"c": "Event", "d2": "ev-1", "cr": "2026-10-11", "mq": 1, "pl": 500},
+            "3": {"c": "Event", "d2": "ev-1", "cr": "2026-10-12"}, "4": {"c": "Event", "d2": "ev-1", "cr": "2025-10-12", "mq": 1, "pl": 99},   # last year: outside the Period
+            "5": {"c": "Webinar", "d2": "web-1", "cr": "2026-11-02"}, "6": {"c": "Import", "d2": "leaflet_x", "cr": "2026-11-03"}, "7": {"c": "Import", "d2": "old-camp", "cr": "2025-01-01"}, "8": {"c": "Import", "cr": "2026-11-05"}, "9": {"c": "Import", "cr": "2026-11-06", "mq": 1, "pl": 10},
+            "10": {"c": "Email Marketing", "d2": "ICP | Nov26-Jan27 | C04 | Compliance", "cr": "2026-11-07"}, "11": {"c": "Email Marketing", "d2": "icp | nov26-jan27 | c04 | compliance", "cr": "2026-11-08"}}},
+        "deal_attr": {"labels": {}, "deals": {"20": {"d2": "ev-1", "cr": "2026-10-20", "st": "won", "am": 1000.4, "cp": 8000}, "21": {"d2": "ev-1", "cr": "2026-10-21", "st": "open", "am": 2000}, "22": {"d2": "ev-1", "cr": "2026-10-22", "st": "lost", "am": 7},
+                                                "23": {"d2": "ev-1", "cr": "2025-10-22", "st": "won", "am": 9, "cp": 9}}},
+        "act_events": {"events": [{"slug": "ev-1", "name": "The Event", "series": "S", "start": "2026-10-07", "end": "2026-10-07", "regs": 60},
+                                  {"slug": "ev-2", "name": "Not yet", "series": "S", "start": "2027-04-01", "end": "2027-04-01", "regs": 0},
+                                  {"slug": "ev-3", "name": "Overlap only", "series": "S", "start": "2026-10-30", "end": "2026-11-02"}]},
+        "mkt_activity": {"asof": "2026-12-15", "items": [{"code": " EV-1 ", "cost": 3000, "ref": {"leads": 999}}, {"code": "leaflet_x"}, {"code": "ICP | Nov26-Jan27 | C04 | Compliance", "cost": 400}]},
+    }
+    out = _run_activity(data)
+    rows = {r["code"]: r for r in out["rows"]}
+    e = rows["ev-1"]
+    assert (e["group"], e["name"], e["regs"], e["leads"], e["mqls"], e["mql_pum"], e["deals"], e["won"], e["won_pum"], e["open"], e["cost"]) == ("Events", "The Event", 60, 3, 2, 1500, 3, 1, 8000, 2000, 3000)
+    assert round(e["won_val"]) == 1000 and "att" not in e
+    assert rows["web-1"]["group"] == "Webinars" and "regs" not in rows["web-1"] and rows["web-1"]["name"] == "web-1"
+    assert rows["leaflet_x"]["group"] == "Campaigns" and rows["leaflet_x"]["name"] == "Leaflet X 2026" and "cost" not in rows["leaflet_x"]
+    assert "ev-3" in rows and rows["ev-3"]["leads"] == 0 and "ev-2" not in rows and "old-camp" not in rows   # an event overlapping the Period shows with no leads; outside it, and codes with nothing in the Period, do not
+    nc = rows["~Import"]   # no code: one row for the lead source category, no Cost; its leads are counted with the rest
+    assert (nc["name"], nc["group"], nc["leads"], nc["mqls"], nc["mql_pum"]) == ("No campaign recorded · Import", "Campaigns", 2, 1, 10) and "cost" not in nc
+    em, em2 = rows["ICP | Nov26-Jan27 | C04 | Compliance"], rows["icp | nov26-jan27 | c04 | compliance"]   # exact keys: two codes differing only by case are two rows, both matched to the board's slug
+    assert em["leads"] == 1 and em2["leads"] == 1 and em["name"] == "ICP Nov26 C04 Compliance" and em2["name"] == "icp | nov26-jan27 | c04 | compliance" and em["cost"] == 400 and em2["cost"] == 400
+    assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp", "~Import", "ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance"} and out["nameOf"] == "nope"
+    assert sum(r["leads"] for r in out["rows"]) == 3 + 1 + 1 + 2 + 2   # every lead created in the Period is on a row
