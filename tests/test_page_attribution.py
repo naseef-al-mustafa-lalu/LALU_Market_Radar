@@ -144,7 +144,8 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert 'data-draw="mks_row1"' in h and 'data-draw="mks_row2"' in h and 'data-draw="mks_chan"' in h and 'data-draw="mks_prog"' in h and 'data-draw="mkl_tiles"' not in h and 'data-draw="mks_asof"' not in h and 'data-draw="mkl_ctx"' not in h   # eight tiles; the header texts are gone
     sv = h[h.index("<h2>Are we on target?</h2>"):h.index('<div data-v-ops>')]
     heads = re.findall(r"<h2>([^<]*)", sv)
-    assert heads == ["Are we on target?", "How did we get here?", "How did leads progress?", "Channel performance", "What do we need next?"]                       # the five sections, in order
+    assert heads == ["Are we on target?", "How did we get here?", "Which channels delivered?", "How did leads progress?", "What do we need next?"]                       # the five sections, in order
+    assert sv.index("ch-mkmqlt") < sv.index("ch-mkmonth") < sv.index("ch-mkchanl") < sv.index("ch-mkprog") < sv.index("ch-mkcap") and 'class="mks-trend"' in sv and ".mks-trend{" in h   # tiles, trend side by side, channels, progression, contacts needed
     assert "MQL detail" not in sv and "by job role" not in sv and "ch-mkchan\"" not in sv and "⊘ filter</span> <span" in sv and 'data-draw="mks_cap"' in sv and 'data-draw="mks_month"' in sv      # removed from Summary; the badge on Contacts needed; the new month chart and capacity panel
     assert "Lead label: MQL leads created in period" in h and "Lead label: MQL leads created in period" not in sv and 'id="ch-mklife"' in h and 'id="ch-mklife"' not in sv and h.index('id="ch-mklab"') < h.index("<h2>Contact Detail</h2>")   # the donut (renamed) and New / Engaged by month moved to Operational
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and '"mqls-by-month-channel"' in s1
@@ -286,12 +287,12 @@ const slim = (r) => ({ name: r.name, leads: r.leads, mqls: r.mqls, sql: r.sql, p
 const out = { rows: cur.rows.map(slim), tot: slim(cur.tot), un: cur.un, undated: cur.undated, outsideCost: cur.outside, perMql: cur.perMql, roi: cur.roi, vol: tiles('mks_row1'), money: tiles('mks_row2') };
 const box = new El('div'); draws['mks_chan'](box);
 out.top = box.children[0].textContent; out.outside = box.children[box.children.length - 1].textContent;
-out.table = box.children[1].children[0].children[0].children[0].children.map((th) => th.textContent);
+out.groups = box.children[1].children[0].children[0].children[0].children.map((th) => th.textContent + ':' + (th.colSpan || 1)); out.table = box.children[1].children[0].children[0].children[1].children.map((th) => th.textContent);
 params.chan = 'Events'; out.eventsOnly = tiles('mks_row2'); params.chan = null;
 const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
 const mo = new El('div'); draws['mks_month'](mo); out.segs = []; walk(mo, (e) => { if (e.title) out.segs.push(e.title); });
 walk(mo, (e) => { if (e.title && e.title.startsWith('Events:') && e.handlers.click && params.chan === null) e.handlers.click(); }); out.chanAfterClick = params.chan; params.chan = null;
-const cp = new El('div'); draws['mks_cap'](cp); out.cap = cp.children.map((c) => c.textContent);
+const cp = new El('div'); draws['mks_cap'](cp); out.cap = [cp.children[0].children.map((c) => c.textContent), cp.children[1].children[0].textContent];
 const pg = new El('div'); draws['mks_prog'](pg); out.prog = pg.children.map((r) => (r.children.length ? r.children.map((c) => c.textContent).join(' | ') : r.textContent));
 console.log(JSON.stringify(out));
 """
@@ -346,11 +347,11 @@ def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic
     nl = rows["Cost with no leads yet"]
     assert nl["cost"] == 11 and nl["leads"] == 0 and out["outsideCost"] == 26 and out["undated"] == 9     # monday's date was the last fallback; costs dated outside the period (an event last year, monday’s date next year); one with no date anywhere
     assert out["top"] == "Top activity: code1 (2 MQLs, £1,700 won to date) | Cheapest MQLs: Email at £50" and "Top channel" not in out["top"]
-    assert out["table"][0] == "Channel" and "MQLs ▼" in out["table"] and out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700") and "Undated cost (all periods): £9" in out["outside"]
+    assert out["groups"] == [":1", "Volume:2", "Conversion:3", "Value:2", "Return:3"] and out["table"][0] == "Channel" and "MQLs ▼" in out["table"] and out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700") and "Undated cost (all periods): £9" in out["outside"]
     assert out["prog"][0].startswith("MQL · 3") and out["prog"][1].startswith("SQL · 2 · 67% of MQL") and out["prog"][2].startswith("Opportunity · 2 · 100% of SQL") and out["prog"][3].startswith("Won · 2 · 100% of Opportunity")
     assert "1 still in stage · median 22 d in stage" in out["prog"][0] and out["prog"][-1].startswith("Leads from this period are on average ")
     assert out["segs"] == ["Events: 2 MQLs in 2026-10", "Email: 1 MQLs in 2026-11"] and out["chanAfterClick"] == "Events"      # stacked by channel; a click on a segment filters to that channel
-    assert out["cap"][0] == "1,197 MQLs still needed this FY" and out["cap"][1] == "Contacts needed per month for the 10 months left: 599 Engaged · 1,197 New"
+    assert out["cap"][0] == ["1,197MQLs still needed this FY", "11,970Contacts needed", "1,197Contacts needed per month (10 left)"] and out["cap"][1] == "Detail"   # a slim strip of three figures; the detail expands below
     only = {t[0].replace("⊘ filter", ""): t for t in out["eventsOnly"]}
     assert only["Spend vs return"][1] == "£300 spent → £1,700 won" and only["Open pipeline"][1] == "£300" and only["Best channel"][1] == "Events"   # a channel chip filters the tiles that follow it; Best channel ignores it
 

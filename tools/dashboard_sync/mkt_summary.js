@@ -103,11 +103,12 @@ D('mks_chan', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
     const line = document.createElement('p'); line.className = 'note'; line.id = 'mks-top';
     line.textContent = [top ? 'Top activity: ' + codeName(top.code) + ' (' + L.n(top.mqls) + ' MQLs, ' + mkGbp(top.wonAmt) + ' won to date)' : '', cheap ? 'Cheapest MQLs: ' + cheap.name + ' at ' + mkGbp2(cheap.cost / cheap.mqls) : ''].filter(Boolean).join(' | ') || 'No MQLs in this period';
     el.appendChild(line);
-    const t = document.createElement('table'), head = t.createTHead().insertRow(), cols = [['Channel', 'name'], ['Leads', 'leads'], ['MQLs', 'mqls'], ['Lead → MQL', 'l2m'], ['MQL → SQL', 'm2s'], ['Deals (won)', 'deals'], ['Won to date', 'won'], ['Pipeline', 'pipe'], ['Cost', 'cost'], ['£/MQL', 'per'], ['ROI', 'roi']];
+    const t = document.createElement('table'), hd = t.createTHead(), gr = hd.insertRow(), head = hd.insertRow(), cols = [['Channel', 'name'], ['Leads', 'leads'], ['MQLs', 'mqls'], ['Lead → MQL', 'l2m'], ['MQL → SQL', 'm2s'], ['Deals (won)', 'deals'], ['Won to date', 'won'], ['Pipeline', 'pipe'], ['Cost', 'cost'], ['£/MQL', 'per'], ['ROI', 'roi']];
+    [['', 1], ['Volume', 2], ['Conversion', 3], ['Value', 2], ['Return', 3]].forEach(([h, n]) => { const th = document.createElement('th'); th.textContent = h; th.colSpan = n; th.style.textAlign = 'center'; th.style.borderBottom = '1px solid rgba(128,128,128,.4)'; gr.appendChild(th); });
     cols.forEach(([h, k]) => { const th = document.createElement('th'); th.textContent = h + (mkSortS.k === k ? (mkSortS.dir > 0 ? ' ▲' : ' ▼') : ''); th.className = 'srt' + (k === 'name' ? '' : ' n'); th.addEventListener('click', () => { mkSortS = { k, dir: mkSortS.k === k ? -mkSortS.dir : (k === 'name' ? 1 : -1) }; draw(); }); head.appendChild(th); });
     const body = t.createTBody(), mx = (k) => d3.max(rows, (r) => mkSortKey[k](r)) || 0;
     const add = (r, foot) => {
-      const tr = (foot ? t.createTFoot() : body).insertRow(); if (!foot) { tr.style.cursor = 'pointer'; if (sel === r.name) tr.className = 'on'; tr.addEventListener('click', () => { dash.setParams({ chan: sel === r.name ? null : r.name }); }); }
+      const tr = (foot ? t.createTFoot() : body).insertRow(); if (!foot) { tr.style.cursor = 'pointer'; if (sel === r.name) tr.className = 'on'; if (r.name === MK_UNK) tr.style.background = 'rgba(216,90,48,.18)'; tr.addEventListener('click', () => { dash.setParams({ chan: sel === r.name ? null : r.name }); }); }
       const cell = (txt, small, bar) => { const td = tr.insertCell(); td.className = 'n'; td.textContent = txt; if (small) { const s = document.createElement('small'); s.style.display = 'block'; s.style.opacity = '.7'; s.textContent = small; td.appendChild(s); } if (bar) mkBar(td, bar[0], bar[1]); return td; };
       tr.insertCell().textContent = r.name;
       cell(L.n(r.leads)); cell(L.n(r.mqls), L.n(mkOrgSum(r.pumM)) + ' PuM', foot ? null : [r.mqls, mx('mqls')]); cell(r.leads ? L.pct(r.mqls / r.leads) : '0%'); cell(mkSqlPct(r));
@@ -196,9 +197,11 @@ D('mks_cap', ['mkt_daily', 'mkt_cohort', 'mql_leads_a', 'mql_leads_b', 'lead_att
   for (let m = fy0.slice(0, 7); m <= (+fy0.slice(0, 4) + 1) + '-09'; m = L.shift(m, 1)) months.push(m);
   const T = d3.sum(months, (m) => L.mqlTarget(m) || 0), got = mkCohort(fy0, today).tot.mqls, R = Math.max(0, T - got), left = months.filter((m) => m >= today.slice(0, 7)).length || 1;
   const rt = mkRates(), nE = rt.rEM ? R / rt.rEM : null, nN = nE !== null && rt.rNE ? nE / rt.rNE : null;
-  const big = document.createElement('div'); big.id = 'mks-cap-big'; big.style.fontSize = '1.8rem'; big.style.fontWeight = '500'; big.textContent = L.n(Math.ceil(R)) + ' MQLs still needed this FY';
-  const sub = document.createElement('p'); sub.className = 'note'; sub.id = 'mks-cap-month';
-  sub.textContent = nE === null ? 'No Engaged to MQL rate yet' : 'Contacts needed per month for the ' + L.n(left) + ' months left: ' + L.n(Math.ceil(nE / left)) + ' Engaged' + (nN !== null ? ' · ' + L.n(Math.ceil(nN / left)) + ' New' : '');
-  el.appendChild(big); el.appendChild(sub);
-  const box = document.createElement('div'); el.appendChild(box); mkCapChart(box, mkCapCalc(), 'Targets show for periods inside this financial year');
+  const strip = document.createElement('div'); strip.id = 'mks-cap-strip'; strip.style.display = 'flex'; strip.style.gap = '32px'; strip.style.flexWrap = 'wrap'; strip.style.alignItems = 'flex-end';
+  strip.title = 'MQLs still needed this financial year = the full-year target less the MQL leads created so far. Contacts needed = the New contacts that would produce them at the Engaged → MQL and New → Engaged rates of the last 12 months of new contacts (deliverable contacts only); Engaged contacts needed are in the detail. Per month = that divided by the months left, this one included.';
+  const fig = (v, label) => { const d = document.createElement('div'), b = document.createElement('b'), sm = document.createElement('small'); b.style.fontSize = '1.5rem'; b.style.fontWeight = '500'; b.textContent = v; sm.style.display = 'block'; sm.textContent = label; d.appendChild(b); d.appendChild(sm); strip.appendChild(d); };
+  fig(L.n(Math.ceil(R)), 'MQLs still needed this FY'); fig(nN === null ? '–' : L.n(Math.ceil(nN)), 'Contacts needed'); fig(nN === null ? '–' : L.n(Math.ceil(nN / left)), 'Contacts needed per month (' + L.n(left) + ' left)');
+  el.appendChild(strip);
+  const dt = document.createElement('details'), sm = document.createElement('summary'), box = document.createElement('div'); sm.textContent = 'Detail'; dt.appendChild(sm); dt.appendChild(box); el.appendChild(dt);
+  mkCapChart(box, mkCapCalc(), 'Targets show for periods inside this financial year');
 });

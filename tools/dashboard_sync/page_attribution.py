@@ -696,6 +696,7 @@ CARD_IDS = {"mqlt": "ch-mkmqlt", "life": "ch-mklife", "lab": "ch-mklab", "cap": 
 MONTH_CARD = '<div class="lx-card wide"><h3>MQLs by month, split by channel <span class="lx-i" data-note="mqls-by-month-channel"></span></h3><div class="lx-ch" id="ch-mkmonth" data-draw="mks_month" data-source="lead_attr"></div></div>'
 NOTE_MONTH = [["Shows", "the MQL leads created in each month of the selected period, stacked by channel (the same channels as the channel table). The line on MQLs against target is the expected pace: the target spread evenly over the days."],
               ["Click", "a segment or a channel name to filter to that channel; click it again to clear."]]
+MKS_CSS = ".mks-trend{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;margin:0 0 12px}@media (max-width:899px){.mks-trend{grid-template-columns:minmax(0,1fr)}}[data-v-live]>.lx-grid:last-child{margin-bottom:0}"
 PROG_CARD = '<div class="lx-card wide"><h3>Lead progression <span class="lx-i" data-note="lead-progression"></span></h3><div class="lx-ch" id="ch-mkprog" data-draw="mks_prog" data-source="lead_attr deal_lead"></div></div>'
 
 
@@ -730,12 +731,15 @@ def apply_v10(page):
         cap = cards["cap"].replace("Contacts needed to hit the MQL target <span", 'Contacts needed to hit the MQL target <span class="lx-badge">⊘ filter</span> <span', 1).replace('data-draw="ch_mkcap" data-source="', 'data-draw="mks_cap" data-source="lead_attr deal_lead act_events mkt_activity ', 1)
         grid = lambda c, cls="lx-grid": '<div class="%s">\n%s\n</div>\n' % (cls, c)   # noqa: E731
         row = lambda label, draw: '<section class="lx-tiles six r4" aria-label="%s" data-draw="%s" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n' % (label, draw)   # noqa: E731
+        trend = '<div class="mks-trend">\n%s\n%s\n</div>\n' % (cards["mqlt"].replace('lx-card wide', 'lx-card', 1), MONTH_CARD.replace('lx-card wide', 'lx-card', 1))   # side by side, about 60 / 40
         new_body = ('<h2>Are we on target?</h2>\n' + row("Contacts and MQLs", "mks_row1") + row("Pipeline and return", "mks_row2") +
-                    '<h2>How did we get here?</h2>\n' + grid(cards["mqlt"]) + grid(MONTH_CARD) +
+                    '<h2>How did we get here?</h2>\n' + trend +
+                    '<h2>Which channels delivered?</h2>\n' + grid(cards["chan"]) +
                     '<h2>How did leads progress?</h2>\n' + grid(PROG_CARD) +
-                    '<h2>Channel performance</h2>\n' + grid(cards["chan"]) +
-                    '<h2>What do we need next?</h2>\n' + grid(cap, "lx-grid two"))
+                    '<h2>What do we need next?</h2>\n' + grid(cap.replace('lx-card"', 'lx-card wide"', 1)))
         html = html[:a] + new_body + html[b:]
+        if ".mks-trend" not in html:
+            html = html.replace("</style>", MKS_CSS + "</style>", 1)
         # the contact-level channel card belongs in Operational's contact-level section (built in the next release): until then it sits at the end of Operational
         html = _once(html, "<h2>Contact Detail</h2>", grid(cards["contacts_chan"]) + grid(cards["life"]) + grid(lab, "lx-grid two") + "<h2>Contact Detail</h2>", "the end of the Operational activity section")
     scripts[n1], scripts[n2] = s1, s2
