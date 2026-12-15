@@ -77,6 +77,7 @@ def fetch_labels(hub):
         for pr in props:
             d = hub.call("GET", f"/crm/v3/properties/{obj}/{pr}")   # a failed lookup stops the run: labels must come from HubSpot, never fall back to raw values
             options.setdefault(pr, {}).update({o["value"]: o["label"] for o in d.get("options", [])})
+    options["recent_campaign"] = dict(options.get("recent_um_campaign") or {})   # the Recent Campaign options under a name of their own: the attribution builders read this, never the old field's name
     return {"pipelines": pipes, "stages": stages, "owners": owners, "options": options}
 
 
