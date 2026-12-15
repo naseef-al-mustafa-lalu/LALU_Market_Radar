@@ -83,7 +83,15 @@ HTML = ("""<h2>Before</h2><h2 id="sec-camp">Campaigns and Events <span></span></
 <dt>Filters</dt><dd>Everything follows Period. The marketing source filter only affects MQL, SQL, Opportunity and Customer counts (deals have no original source).</dd><dd>It follows the first-touch source and job role filters</dd>
 <div><dt>First and latest touch</dt><dd>First touch is the source that first brought the contact in. Latest touch is the most recent source recorded on the contact today, not at the moment of MQL.</dd></div>
 <dd>MQL tiles, source, job role and the MQL table count MQL pipeline leads by created date. y. Deal source is Latest Touch Source copied from the primary contact, not Latest Traffic Source, and updates when HubSpot refreshes it.</dd>""")
-PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]]};', S2]}
+HTML += """
+<section class="lx-tiles six r5" aria-label="Marketing scorecard" data-draw="mkl_tiles" data-source="mkt_daily mkt_cohort"></section>
+<div class="lx-grid">
+<div class="lx-card wide"><h3>MQL detail <span class="lx-i" data-note="mql-leads-created"></span></h3><div class="lx-ch" id="tbl-mkleads-l" data-draw="tbl_mkleads_l"></div></div>
+</div>
+<h3>Channel performance <span class="lx-i" data-note="channel-performance"></span></h3>
+"""
+S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\n"
+PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
 
 
 def test_the_whole_switch_over_applies_and_is_idempotent():
@@ -105,11 +113,14 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     # Activity performance is calculated from HubSpot; monday gives Cost only, and no monday item name is used anywhere
     assert "/*ATTR-V7*/" in s2 and "const actRows" in s2 and "act_events" in h.split('data-draw="tbl_activity"')[1].split(">")[0] and "mkt_activity" in h.split('data-draw="tbl_activity"')[1].split(">")[0]
     assert not re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b", s2) and "const campName = (slug) => (slug ? codeName(slug)" in s2 and "const prCamp = (c) => (c ? codeName(c)" in s2
-    assert s2.count("rows('mkt_activity')") == 3 and "x.cost" in s2 and "x.name" in s2 and "monday ROI board as of" not in s2   # the cost lookup, and the as-of date shown above the table
+    assert s2.count("rows('mkt_activity')") == 4 and "x.cost" in s2 and "x.name" in s2 and "monday ROI board as of" not in s2   # the cost lookup, and the as-of date shown above the table
     assert all("mkt_activity" in m for m in re.findall(r'data-source="([^"]*\bact_events\b[^"]*)"', h)) and "'act_events', 'mkt_activity', 'mkt_activity'" not in s2 and '"Webinars: the leads' not in s1 and "Calculated by Atlas from HubSpot" in s1
     from src.attribution_check import field_test
     assert field_test(out, "") == []
     assert ("page script 2", "a monday field other than cost") in field_test(dict(out, scripts=out["scripts"][:2] + [s2 + "\nconst bad = L.rows('mkt_activity').items.map((x) => x.leads);\n"]), "")
+    # Marketing Summary (brief v1, PR 2): Volume and Money tiles, the As-of stamp and the lead-based channel table; the old contact-level channel card keeps its content under its own name
+    assert 'data-draw="mks_vol"' in h and 'data-draw="mks_money"' in h and 'data-draw="mks_asof"' in h and 'data-draw="mks_chan"' in h and 'data-draw="mkl_tiles"' not in h
+    assert "Channel performance (contacts)" in h and h.count("<h3>Channel performance <span") == 1 and h.index('id="ch-mkchanl"') < h.index("MQL detail") and "channel-performance-leads" in s1 and "/*ATTR-V9*/" in s2
     assert PA.apply(out) == out
 
 
@@ -209,3 +220,92 @@ def test_webinar_series_group_their_sessions_and_the_older_codes_without_a_suffi
     assert sorted(dict(out["kids"])["series:Series A"]) == ["web-a", "web-a-1a104459", "web-a-6b66406d"]  # open it to see them (the session from last year is outside the Period)
     b, z = rows["series:Series B"], rows["web-z"]
     assert (b["leads"], b["regs"], b["cost"], b["att"]) == (1, 5, 50, 0) and (z["group"], z["leads"], z["regs"], z["att"]) == ("Webinars", 1, 0, 0)   # no dash: numbers
+
+
+NODE_SUMMARY = r"""
+const data = %DATA%;
+class El {
+  constructor(tag) { this.tag = tag; this.children = []; this._t = ''; this.style = {}; this.className = ''; this.id = ''; this.title = ''; this.handlers = {}; }
+  set textContent(v) { this._t = String(v); this.children = []; }
+  get textContent() { return this._t + this.children.map((c) => c.textContent).join(''); }
+  set innerHTML(v) { this.children = (String(v).match(/<(span|b)\b/g) || []).map(() => new El('span')); }
+  appendChild(c) { this.children.push(c); return c; }
+  replaceChildren() { this.children = []; this._t = ''; }
+  addEventListener(n, f) { this.handlers[n] = f; }
+  createTHead() { const h = new El('thead'); this.head = h; this.children.push(h); return h; }
+  createTBody() { const b = new El('tbody'); this.children.push(b); return b; }
+  createTFoot() { const b = new El('tfoot'); this.children.push(b); return b; }
+  insertRow() { const r = new El('tr'); this.children.push(r); return r; }
+  insertCell() { const c = new El('td'); this.children.push(c); return c; }
+}
+const document = { createElement: (t) => new El(t) };
+const window = {};
+const draws = {}, D = (name, ids, fn) => { draws[name] = fn; };
+const params = { chan: null };
+const dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
+const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), utcFormat: () => (d) => d.toISOString().slice(0, 10) };
+const L = { rows: (n) => data[n], n: (x) => Math.round(x).toLocaleString('en-GB'), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); } };
+const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15';
+const mkWin = () => ({ from0: '2026-10-01', upto: '2026-12-15', got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
+const mkSum = (k, ms) => (ms === 'g0' ? ({ new: 4012, engaged: 752 })[k] : ({ new: 3000, engaged: 600 })[k]);
+const mkTgt = (ms) => (ms === 'f' ? 1984 : 316), mkAddM = (d, n) => (+d.slice(0, 4) + Math.round(n / 12)) + d.slice(4);
+%JS%
+const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].textContent, t.children[2].textContent, t.title]); };
+const cur = mkCohort('2026-10-01', '2026-12-15');
+const slim = (r) => ({ name: r.name, leads: r.leads, mqls: r.mqls, sql: r.sql, pumM: mkOrgSum(r.pumM), deals: r.deals, won: r.won, wonAmt: r.wonAmt, pumW: mkOrgSum(r.pumW), openN: r.openN, pipe: r.pipe, cost: r.cost, perMql: mkPerMql(r), roi: mkRoi(r), sqlPct: mkSqlPct(r) });
+const out = { rows: cur.rows.map(slim), tot: slim(cur.tot), un: cur.un, undated: cur.undated, perMql: cur.perMql, roi: cur.roi, vol: tiles('mks_vol'), money: tiles('mks_money') };
+const box = new El('div'); draws['mks_chan'](box);
+out.top = box.children[0].textContent; out.outside = box.children[box.children.length - 1].textContent;
+out.table = box.children[1].children[0].children[0].children[0].children.map((th) => th.textContent);
+params.chan = 'Events'; out.eventsOnly = tiles('mks_money');
+console.log(JSON.stringify(out));
+"""
+
+
+def _run_summary(data):
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    src = NODE_SUMMARY.replace("%DATA%", json.dumps(data)).replace("%JS%", PA.MKT_SUMMARY_JS)
+    r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-600:]
+    return json.loads(r.stdout)
+
+
+def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic_data():
+    M, P, S = "lead-pipeline-id", "1654501563", "3996662008"
+    lead = lambda c, cr, **k: dict({"c": c, "cr": cr, "op": M, "cu": M}, **k)  # noqa: E731
+    leads = {"1": lead("Event", "2026-10-10", mq=1, sq="2026-11-01", pl=100, co="A", d2="code1"), "2": lead("Event", "2026-10-11", mq=1, pl=200, co="B", d2="code1"), "3": lead("Event", "2026-10-12", op=P, cu=P, d2="code1"),
+             "4": lead("Email Marketing", "2026-11-05", mq=1, pl=50, co="C", d2="code2"), "5": lead("Paid Media", "2026-11-06", op=P, cu=P, d2="code5"), "6": lead("Paid Media", "2026-11-07", op=P, cu=P, d2="code5"),
+             "7": lead("Event", "2025-10-10", mq=1, pl=10, co="Z", d2="code1"), "8": lead("Event", "2026-10-20", op=S, cu=S),            # last year; Strategic (not in the cohort)
+             "9": lead("Event", "2025-10-15", mq=1, pl=10, co="Y"), "10": lead("Event", "2025-11-15", pl=10, co="W"), "11": lead("Webinar", "2026-11-09", op=P, cu=P, d2="code3")}
+    deals = {"d1": {"pl": "1", "st": "won", "am": 1000, "cp": 400, "co": "X"}, "d2": {"pl": "1", "st": "open", "am": 300, "co": "Q"}, "d3": {"pl": "2", "st": "won", "am": 500, "cp": 900, "co": "X"},   # d1 and d3 are one organisation: its PuM once
+             "d4": {"pl": "3", "st": "won", "am": 200, "cp": 100, "co": "R"}, "d5": {"st": "won", "am": 700, "cd": "2026-11-20"}, "d6": {"pl": "7", "st": "won", "am": 99, "co": "S"},             # d5: unattributed; d6: its lead is last year's
+             "d7": {"pl": "1", "st": "lost", "am": 5, "co": "T"}}
+    data = {"lead_attr": {"leads": leads}, "deal_lead": {"deals": deals}, "act_events": {"events": [{"slug": "Code1", "start": "2026-10-07"}, {"slug": "code4", "start": "2025-01-01"}]},
+            "mkt_activity": {"items": [{"code": " CODE1 ", "cost": 300}, {"code": "code2", "cost": 50}, {"code": "code3", "cost": 80}, {"code": "code4", "cost": 20}, {"code": "code5", "cost": 40}, {"code": "code6", "cost": 9}]}, "recon": {"asof": "2026-12-15"}}
+    del data["mkt_activity"]["items"][2]["cost"]   # code3 has no cost: only its leads count
+    out = _run_summary(data)
+    rows = {r["name"]: r for r in out["rows"]}
+    e = rows["Events"]
+    assert (e["leads"], e["mqls"], e["sql"], e["pumM"], e["deals"], e["won"], e["wonAmt"], e["pumW"], e["openN"], e["pipe"], e["cost"]) == (3, 2, 1, 300, 5, 3, 1700, 1000, 1, 300, 300)   # 5 deals (a lost one too), each once; PuM once per organisation (X: 900)
+    assert rows["Email"]["mqls"] == 1 and rows["Email"]["cost"] == 50 and rows["Webinars"]["leads"] == 1 and rows["Strategic"]["leads"] if "Strategic" in rows else True
+    p = rows["Paid media (incl. Cardiff leaflet)"]
+    assert (p["leads"], p["mqls"], p["cost"], p["perMql"], p["sqlPct"], p["roi"]) == (2, 0, 40, "no MQLs", "no MQLs", "0×")                  # cost but no MQLs; cost and nothing won
+    assert rows["Webinars"]["perMql"] == "–" and rows["Webinars"]["roi"] == "–" and rows["Website"]["cost"] == 0                              # a dash is only ever "no cost recorded"
+    assert out["tot"]["leads"] == 7 and out["tot"]["mqls"] == 3 and out["tot"]["deals"] == 5 and out["tot"]["wonAmt"] == 1700 and out["tot"]["cost"] == 390     # the Strategic lead is not in the cohort; d6/d7 aside
+    assert out["un"] == {"n": 1, "amt": 700} and out["undated"] == 9                                                                           # unattributed won deals sit outside the totals
+    assert round(out["perMql"], 2) == round(390 / 3, 2) and round(out["roi"], 3) == round(1700 / 390, 3)                                        # the total uses the costed channels (all MQLs here are on costed channels)
+    vol = {t[0].replace("⊘ filter", ""): t for t in out["vol"]}; badges = [t[0] for t in out["vol"] if "⊘ filter" in t[0]]
+    assert vol["Contacts"][1] == "4,012 new · 752 engaged" and vol["Contacts"][2].startswith("Contacts · ▲ 34% · ▲ 25%") and badges == ["Contacts⊘ filter", "MQLs vs target⊘ filter"]   # the tiles that ignore filters say so
+    assert vol["MQLs vs target"][1] == "3 · 0% of FY" and "Behind: 316 due by today" in vol["MQLs vs target"][2] and vol["MQLs vs target"][2].endswith("▲ 50%") and "350 PuM" in vol["MQLs vs target"][2]   # 3 against 2 a year ago; PuM once per organisation
+    assert vol["MQL → SQL"][1] == "33%"
+    money = {t[0]: t for t in out["money"]}
+    assert money["Open pipeline"][1] == "£300" and money["Deals won"][1] == "3" and money["Won to date"][1] == "£1,700" and "1,000 PuM" in money["Won to date"][2]
+    assert money["Cost"][1] == "£390" and money["ROI"][1] == "4.4×" and "Won to date" in money["Won to date"][0]
+    assert out["top"].startswith("Top channel: Events · 2 of 3 MQLs | Cheapest MQLs: Email at £50")
+    assert out["table"][0] == "Channel" and "MQLs ▼" in out["table"] and out["outside"].startswith("Unattributed won deals (no primary lead): 1 · £700")
+    only = {t[0]: t for t in out["eventsOnly"]}
+    assert only["Cost"][1] == "£300" and only["ROI"][1] == "5.7×" and only["Open pipeline"][1] == "£300"                                    # a channel chip filters the tiles

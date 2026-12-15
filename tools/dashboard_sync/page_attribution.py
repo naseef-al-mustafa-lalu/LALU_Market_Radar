@@ -12,6 +12,7 @@ Sales:        the won, open and all-deals tables show Lead source and Origin fro
 Marketing:    'Marketing sourced or influenced' becomes 'Lead source group' and 'MQLs by converting activity' reads the lead's converting touch, both from lead_attr.
 Idempotent: each part is skipped when its marker is already in the page. Every old text it replaces must be found exactly once, or nothing is written."""
 import json
+import os
 import re
 import sys
 
@@ -653,6 +654,40 @@ def apply_v8(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- ninth pass (Marketing page brief v1, PR 2): the Summary's Volume and Money tile rows, the As-of stamp and the new lead-based Channel performance table; the code is mkt_summary.js
+MARK_V9 = "/*ATTR-V9*/"
+MKT_SUMMARY_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkt_summary.js"), encoding="utf-8").read()
+NOTE_V9 = [["Shows", "every lead created in the selected period (MQL and Prospecting pipelines), by lead source channel, with the deals and cost that follow them. Calculated by Atlas from HubSpot; monday gives Cost only."],
+           ["Definitions", "MQLs are cohort leads that started in the MQL pipeline or are in it now. MQL → SQL is the MQLs that reached SQL (call scheduled or later) divided by the MQLs. Deals (won) are deals whose primary lead (deal to lead association 583) is in the cohort, each counted once; Won to date is the value of those won deals today, so it will not match Sales, which shows deals closed in the period. PuM counts each organisation once, so the rows do not add up to the total. Cost is the monday Cost for the campaign code, placed in the period by the HubSpot date of the activity (the marketing event start, else the first lead created with the code). £/MQL = Cost ÷ MQLs and ROI = Won to date ÷ Cost; the total uses the channels that have a Cost. A dash means no cost recorded; cost but no MQLs says so; cost and nothing won is 0×."],
+           ["Outside the totals", "Unattributed won deals (won in the period, no primary lead) and Undated cost (monday Cost with no HubSpot date) sit under the table and are in no total or tile."],
+           ["Click", "a row to filter the new tiles and this table to that channel (the rest of the page follows in a later release); click it again to clear. Headings sort."]]
+V9_TILES_OLD = '<section class="lx-tiles six r5" aria-label="Marketing scorecard" data-draw="mkl_tiles" data-source="mkt_daily mkt_cohort"></section>'
+V9_TILES_NEW = ('<p class="note" id="mks-asof" data-draw="mks_asof" data-source="recon"></p>\n<h3 class="lx-sh">Volume</h3>\n'
+                '<section class="lx-tiles six r5" aria-label="Volume" data-draw="mks_vol" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n<h3 class="lx-sh">Money</h3>\n'
+                '<section class="lx-tiles six r5" aria-label="Money" data-draw="mks_money" data-source="lead_attr deal_lead act_events mkt_activity"></section>')
+V9_MQLDETAIL_OLD = '<div class="lx-grid">\n<div class="lx-card wide"><h3>MQL detail <span class="lx-i" data-note="mql-leads-created"></span></h3><div class="lx-ch" id="tbl-mkleads-l"'
+V9_CHAN_CARD = ('<div class="lx-grid">\n<div class="lx-card wide"><h3>Channel performance <span class="lx-i" data-note="channel-performance-leads"></span></h3>'
+                '<div class="lx-ch" id="ch-mkchanl" data-draw="mks_chan" data-source="lead_attr deal_lead act_events mkt_activity"></div></div>\n</div>\n')
+V9_CSS = ".lx-badge{margin-left:6px;font-size:.7rem;opacity:.7;border:1px solid currentColor;border-radius:8px;padding:0 5px;font-weight:400}.lx table tr.on td{background:rgba(55,138,221,.12)}"
+
+
+def apply_v9(page):
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2, s1 = scripts[n2], scripts[n1]
+    if MARK_V9 in s2:
+        return page
+    s2 = _once(s2, "D('ch_mkstage', [", MKT_SUMMARY_JS + "D('ch_mkstage', [", "the Marketing Summary logic")
+    s1 = _once(s1, '"actual-performance-and-pum-forecast":', '"channel-performance-leads": ' + json.dumps(NOTE_V9, ensure_ascii=False) + ',"actual-performance-and-pum-forecast":', "the channel note")
+    html = _once(html, V9_TILES_OLD, V9_TILES_NEW, "the Summary tiles")
+    html = _once(html, V9_MQLDETAIL_OLD, V9_CHAN_CARD + V9_MQLDETAIL_OLD, "the Summary MQL detail card")
+    html = _once(html, '<h3>Channel performance <span class="lx-i" data-note="channel-performance"></span></h3>', '<h3>Channel performance (contacts) <span class="lx-i" data-note="channel-performance"></span></h3>', "the contact-level channel card")
+    html = html.replace("</style>", V9_CSS + "</style>", 1)
+    scripts[n1], scripts[n2] = s1, s2
+    return dict(page, html=html, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -751,7 +786,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))
+    return apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))
 
 
 def live(apply_it, dashboard="sales"):
