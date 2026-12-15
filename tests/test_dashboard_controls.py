@@ -98,3 +98,12 @@ def test_a_december_run_counts_december_as_this_month():
     c = DC.live_controls(hub, {"today": "2026-12-05", "month_start": "2026-12-01"}, None, {"options": {"lifecyclestage": {}}})
     assert c["leads_new_m"] == 1                       # December's lead only: the month follows the run date
     assert DC.shift_month(__import__("datetime").date(2026, 1, 15), -2) == "2025-11"
+
+
+def test_mql_leads_made_count_those_that_started_in_mql_or_are_in_it_now():
+    leads = [{"hs_object_id": "a", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-02T00:00:00Z"},
+             {"hs_object_id": "b", "hs_pipeline": "3996662008", "original_lead_pipeline": "lead-pipeline-id", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-03T00:00:00Z"},      # started in MQL, now Strategic
+             {"hs_object_id": "c", "hs_pipeline": "lead-pipeline-id", "original_lead_pipeline": "1654501563", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-04T00:00:00Z"},     # started in Prospecting, MQL now
+             {"hs_object_id": "d", "hs_pipeline": "1654501563", "original_lead_pipeline": "1654501563", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-05T00:00:00Z"}]
+    c = DC.live_controls(FakeHub({"contacts": [], "leads": leads, "lead_contacts": {}}), {"today": "2026-12-06", "month_start": "2026-12-01"}, None, {"options": {"lifecyclestage": {}}})
+    assert (c["leads_new_m"], c["leads_new_r"], c["leads_new_s"]) == (3, 2, 0)    # MQL: a, b, c; Prospecting started: c, d; Strategic started: none

@@ -446,6 +446,17 @@ MARK_V4 = "/*ATTR-V4*/"
 MQL_PIPE_ID, PROSP_PIPE_ID, STRAT_PIPE_ID = "lead-pipeline-id", "1654501563", "3996662008"
 
 
+MQL_TEXT_V4 = "MQLs are leads that started in the MQL pipeline (their original pipeline), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting count the leads that started there."
+
+
+def apply_v5(page):
+    """The measured-numbers sentence of the fourth pass said MQLs started in the MQL pipeline; they started there or are in it now."""
+    old = MQL_TEXT_V4
+    if old not in page["html"]:
+        return page
+    return dict(page, html=page["html"].replace(old, "MQLs are leads that started in the MQL pipeline or are in it now (a lead that moves from Prospecting into MQL when it turns warm is an MQL too), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting added count the leads that started there.", 1))
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -465,7 +476,7 @@ def apply_v4(page):
     # Prospecting added counts the leads that started in Prospecting
     s2 = _once(s2, "const prIn = () => { const ms = L.base(); return prAll().filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created)); };",
                "const prIn = () => { const ms = L.base(); return prAll().filter((r) => r.created && ms.includes(r.created.slice(0, 7)) && L.dayOK(ms, r.created) && startedProsp(r)); };", "Prospecting leads added")
-    html = _once(html, "MQL tiles, source, job role and the MQL table count MQL pipeline leads by created date.", "MQLs are leads that started in the MQL pipeline (their original pipeline), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting count the leads that started there.", "the MQL counts text")
+    html = _once(html, "MQL tiles, source, job role and the MQL table count MQL pipeline leads by created date.", "MQLs are leads that started in the MQL pipeline or are in it now (a lead that moves from Prospecting into MQL when it turns warm is an MQL too), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting added count the leads that started there.", "the MQL counts text")
     scripts[n2] = s2
     return dict(page, html=html, scripts=scripts)
 
@@ -544,7 +555,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))
+    return apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))
 
 
 def live(apply_it, dashboard="sales"):

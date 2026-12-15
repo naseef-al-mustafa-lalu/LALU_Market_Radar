@@ -2947,7 +2947,7 @@ def test_cqc_prefixed_names_are_not_the_same_company():
     assert norm("Aspire Medical Health - Kings Family Practice") != norm("Aspire Medical Health")
 
 
-def test_an_mql_lead_is_one_that_started_in_the_mql_pipeline():
+def test_an_mql_lead_is_one_that_started_in_the_mql_pipeline_or_is_in_it_now():
     import sys
     sys.path.insert(0, "tools/dashboard_sync")
     import apply_leads as AL
@@ -2955,7 +2955,7 @@ def test_an_mql_lead_is_one_that_started_in_the_mql_pipeline():
     row = lambda i, pipe, orig: {"hs_object_id": i, "hs_pipeline": pipe, "original_lead_pipeline": orig, "hs_createdate": "1764547200000", "hs_pipeline_stage": "x", "hs_lead_name": "Lead " + i}   # noqa: E731
     rows = [row("1", "lead-pipeline-id", "lead-pipeline-id"), row("2", "3996662008", "lead-pipeline-id"), row("3", "lead-pipeline-id", "1654501563"), row("4", "lead-pipeline-id", "")]
     res, rep = AL.apply_changed(rows, base, None, {}, months_opp=["2026-12"])
-    assert sorted(r["id"] for r in res["mql_leads_a"] + res["mql_leads_b"]) == ["1", "2", "4"]   # started in MQL (4 has no original pipeline: its current one), including the one now in Strategic
+    assert sorted(r["id"] for r in res["mql_leads_a"] + res["mql_leads_b"]) == ["1", "2", "3", "4"]   # started in MQL (including the one now in Strategic) or in MQL now (3 started in Prospecting)
     assert sorted(r["id"] for r in res["lead_rows_a"] + res["lead_rows_b"]) == ["1", "3", "4"]   # live MQL-pipeline leads: by current pipeline
     base2 = dict(res)
     res2, rep2 = AL.apply_changed([row("1", "3996662008", "lead-pipeline-id"), row("3", "lead-pipeline-id", "1654501563")], base2, None, {}, months_opp=["2026-12"])
