@@ -457,6 +457,16 @@ def apply_v5(page):
     return dict(page, html=page["html"].replace(old, "MQLs are leads that started in the MQL pipeline or are in it now (a lead that moves from Prospecting into MQL when it turns warm is an MQL too), counted by created date, wherever they are now. The MQL tiles, Month by month, source, job role and the MQL table count them; Strategic and Prospecting added count the leads that started there.", 1))
 
 
+EVENT_NOTE_V3 = " The old event checks compare the contact’s first or latest touch with a lead’s own source, so they differ by design until the old fields are retired."
+
+
+def apply_v6(page):
+    """The two event checks now ask HubSpot for its own count every run and must agree like the others; the note that said they differ by design goes."""
+    if EVENT_NOTE_V3 not in page["html"]:
+        return page
+    return dict(page, html=page["html"].replace(EVENT_NOTE_V3, " The two event checks compare the dashboard with HubSpot’s own count of contacts and deals whose first or latest touch category is Event, and agree like the other checks.", 1))
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -555,7 +565,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))
+    return apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))
 
 
 def live(apply_it, dashboard="sales"):
