@@ -70,6 +70,7 @@ const mkTileEl = (parent, label, v, small, tip, o = {}) => {
   t.children[2].textContent = small;
   if (o.delta) mkDeltaEl(t.children[2], o.delta[0], o.delta[1]);
   if (o.badge) { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.textContent = o.badge; b.title = 'Ignores the channel filter'; t.children[0].appendChild(b); }
+  if (o.pill) { const b = document.createElement('span'); b.className = 'lx-at pill-live'; b.textContent = o.pill; b.title = 'Today, whatever the selected period'; t.children[0].appendChild(b); }
   if (tip) t.title = tip;
   parent.appendChild(t); if (window.LXN) LXN.tile(t);
 };
