@@ -53,13 +53,17 @@ def relabel(label, key, today):
     return re.sub(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*( 20\d\d)?", lambda mm: MONTHS[m] + (" %d" % y if mm.group(2) else ""), label, count=1)
 
 
+EVENT_LABELS = {"event_contacts": "Contacts whose first or latest touch category is Event, all events",
+                "event_deals": "Sales and Conversion deals linked to an Event contact, or with an Event first or latest touch of their own"}   # what HubSpot is now asked for, said as it is counted
+
+
 def recon_from_controls(template, controls, today):
     """The HubSpot totals for every check that has a control pull; checks that are fixed settings or come from elsewhere keep their value. Month names in the labels follow the data's date."""
     r = json.loads(json.dumps(template))
     for c in r['checks']:
         if c[0] in controls:
             c[3] = controls[c[0]]
-        c[1] = relabel(c[1], c[0], today)
+        c[1] = relabel(EVENT_LABELS.get(c[0], c[1]), c[0], today)
     r['asof'] = today.isoformat()
     return r
 

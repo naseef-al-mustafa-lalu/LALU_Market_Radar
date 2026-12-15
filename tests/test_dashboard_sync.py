@@ -151,13 +151,12 @@ def test_a_failed_build_is_kept_in_the_shadow_for_inspection_only_when_asked():
     assert not seen   # never for the live dashboard
 
 
-def test_the_named_unverified_event_checks_do_not_block_but_everything_else_does():
-    ev = [{"name": "Contacts whose first or latest touch was an Event (by category or form wording), all events", "agree": False}, {"name": "Deals linked to an event (touch on the deal)", "agree": False}]
-    ok_checks = [{"name": "a", "agree": True}] * 91 + ev
-    assert ds.gate(ok_checks) == (True, 93, 91)
-    assert ds.gate(ok_checks[:-3] + [{"name": "Closed-won deals", "agree": False}] + ev)[0] is False
+def test_every_check_must_agree_including_the_two_event_checks():
+    ev = [{"name": "Contacts whose first or latest touch category is Event, all events", "agree": False}, {"name": "Sales and Conversion deals linked to an Event contact, or with an Event first or latest touch of their own", "agree": False}]
+    ok = [{"name": "a", "agree": True}] * 93
+    assert ds.gate(ok) == (True, 93, 93)
+    assert ds.gate(ok[:-2] + ev)[0] is False   # an event check that differs from HubSpot blocks the publish like any other
     assert ds.gate([])[0] is False
-    assert ds.disagreements(ev, tag=True)[0].startswith("Not verified (no independent HubSpot figure), did not block: Contacts whose")
 
 
 def test_a_slack_failure_never_changes_how_the_run_is_recorded():

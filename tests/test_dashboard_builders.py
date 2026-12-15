@@ -101,11 +101,12 @@ def test_dq_segment_lists_overdue_and_waiting_contacts_and_leaves_out_open_leads
     assert by["2"]["st"] == "waiting" and by["2"]["path"] == "sql" and by["2"]["deal"] == "closed" and by["7"]["st"] == "overdue" and by["7"]["days"] == (date(2026, 11, 23) - date(2026, 2, 2)).days
 
 
-def test_event_deals_links_contacts_to_events_by_text_then_category_and_deals_through_them():
+def test_event_deals_links_contacts_whose_touch_category_is_event_and_deals_through_them():
     d = lambda iso: MS(iso + "T12:00:00")  # noqa: E731
     sn = {
         "contact": {
-            "1": {"first_conversion_event_name": "Best Practice Show 2026 registration", "first_conversion_date": d("2026-03-01"), SB.MQL: d("2026-03-03")},
+            "1": {"source_category": "Event", "first_conversion_event_name": "Best Practice Show 2026 registration", "first_conversion_date": d("2026-03-01"), SB.MQL: d("2026-03-03")},
+            "4": {"source_category": "Import", "first_conversion_event_name": "Best Practice Show 2026 registration"},   # names an event but its category is not Event: not counted
             "2": {"um_lt_source_category": "Event", "um_lt_source_detail_1": "Other", "createdate": d("2026-04-01")},
             "3": {"source_category": "Import"},
         },

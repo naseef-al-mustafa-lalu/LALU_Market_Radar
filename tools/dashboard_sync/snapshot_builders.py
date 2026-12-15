@@ -265,7 +265,7 @@ def dq_segment(snap, labels=None, today=None):
 EVENT_NAMES = (("best practice", "Best Practice"), ("lmc", "LMC Conference"), ("management in practice", "Management In Practice"), ("digital transformation", "Digital Transformation Summit (Pathfinder)"))
 EVENT_TEXT_FIELDS = ("first_conversion_event_name", "recent_conversion_event_name", "um_source_detail_1", "um_lt_source_detail_1", "hs_analytics_first_touch_converting_campaign", "hs_analytics_last_touch_converting_campaign")
 EVENT_PIPELINES = ("default", "2298660077")   # Sales and Conversion
-EVENT_NOTE = ("Contacts and deals linked to an event, by HubSpot's source category or by the event named in the form, source or campaign text. touch: for each contact linked to an event, the event and the date of that touch. "
+EVENT_NOTE = ("Contacts and deals linked to an event: contacts whose first or latest touch category is Event (the event is named by the form, source or campaign text where it says one). touch: for each contact linked to an event, the event and the date of that touch. "
               "deals: Sales and Conversion pipeline deals linked to the event, [event, deal id, status, created, closed or expected close, amount, PuM (contracted patient list size, else patient list size), contact's MQL date, event date].")
 
 
@@ -275,7 +275,10 @@ def _event_in(text):
 
 
 def event_of(c):
-    """(event, the field that named it) for a contact: the event named in its form, source or campaign text; else its latest-touch category is Event (detail names the event, else Other); else the first-touch category."""
+    """(event, the field that named it) for a contact linked to an event: its first-touch or latest-touch category is Event (the figure HubSpot gives independently, so the sync can check it).
+    The event is the one named in its form, source or campaign text; else its latest-touch detail; else the first-touch detail; else Other."""
+    if "Event" not in (c.get("source_category"), c.get("um_lt_source_category")):
+        return None, None
     for f in EVENT_TEXT_FIELDS:
         e = _event_in(c.get(f))
         if e:

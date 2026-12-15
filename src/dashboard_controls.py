@@ -254,6 +254,20 @@ def assoc_to(hub, from_obj, to_obj, ids):
     return out
 
 
+EVENT_PIPELINES = ("default", "2298660077")   # Sales and Conversion (the same two the event table uses)
+
+
+def event_controls(hub):
+    """HubSpot's own counts for the two event checks: contacts whose first or latest touch category is Event, and Sales or Conversion deals linked to one of them or with an Event first or latest touch of their own."""
+    ids = sorted({r["hs_object_id"] for r in search_rows(hub, "contacts", [[f("source_category", "EQ", "Event")], [f("um_lt_source_category", "EQ", "Event")]], ["hs_object_id"])})
+    own = {r["hs_object_id"] for r in search_rows(hub, "deals", [[f("pipeline", "EQ", pl), f(cat, "EQ", "Event")] for pl in EVENT_PIPELINES for cat in ("ft_source_category", "lt_source_category")], ["hs_object_id"])}
+    linked = sorted({d for ds in assoc_to(hub, "contacts", "deals", ids).values() for d in ds})
+    for i in range(0, len(linked), 100):
+        r = hub.call("POST", "/crm/v3/objects/deals/batch/read", json={"inputs": [{"id": x} for x in linked[i:i + 100]], "properties": ["pipeline"]})
+        own |= {str(x["id"]) for x in r.get("results", []) if (x.get("properties") or {}).get("pipeline") in EVENT_PIPELINES}
+    return {"event_contacts": len(ids), "event_deals": len(own)}
+
+
 def live_controls(hub, p, today, labels):
     """Controls for the checks the pull files do not cover, each asked of HubSpot directly: leads created this month by pipeline, the contact cohort funnel (September to November), the drop-off segment and the
     five-stage totals. Months are relative to the run date (this month, last month, the month before), as on the dashboard page; a month boundary is UTC midnight."""
@@ -290,6 +304,7 @@ def live_controls(hub, p, today, labels):
         c["coh_won_" + name] = sum(1 for i in ids if linked(i, "closedwon"))
         c["coh_lost_" + name] = sum(1 for i in ids if linked(i, "closedlost"))
         c["coh_disq_" + name] = sum(1 for i in ids if i in dq_contacts)
+    c.update(event_controls(hub))
     d = deliverable_counts(hub, labels["options"].get("lifecyclestage", {}))
     totals = stage_counts(hub, labels["options"].get("lifecyclestage", {}))
     c["stagex_src_nd"] = c["stagex_role_nd"] = sum(d.values())

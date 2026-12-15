@@ -30,7 +30,7 @@ class FakeHub:
     def call(self, method, path, json=None, params=None):
         self.calls += 1
         if path.startswith("/crm/v3/objects/") and path.endswith("/search"):
-            rows = [r for r in self.data[path.split("/")[4]] if any(all(match(r, f) for f in g["filters"]) for g in json["filterGroups"])]
+            rows = [r for r in self.data.get(path.split("/")[4], []) if any(all(match(r, f) for f in g["filters"]) for g in json["filterGroups"])]
             return {"total": len(rows), "results": [{"properties": r} for r in rows]}
         if path == "/crm/v4/associations/leads/contacts/batch/read":
             return {"results": [{"from": {"id": i["id"]}, "to": [{"toObjectId": c} for c in self.data["lead_contacts"].get(i["id"], [])]} for i in json["inputs"]]}
@@ -107,3 +107,15 @@ def test_mql_leads_made_count_those_that_started_in_mql_or_are_in_it_now():
              {"hs_object_id": "d", "hs_pipeline": "1654501563", "original_lead_pipeline": "1654501563", "hs_pipeline_stage": "x", "hs_createdate": "2026-12-05T00:00:00Z"}]
     c = DC.live_controls(FakeHub({"contacts": [], "leads": leads, "lead_contacts": {}}), {"today": "2026-12-06", "month_start": "2026-12-01"}, None, {"options": {"lifecyclestage": {}}})
     assert (c["leads_new_m"], c["leads_new_r"], c["leads_new_s"]) == (3, 2, 0)    # MQL: a, b, c; Prospecting started: c, d; Strategic started: none
+
+
+def test_event_controls_count_contacts_by_touch_category_and_deals_linked_or_own():
+    contacts = [{"hs_object_id": "1", "source_category": "Event"}, {"hs_object_id": "2", "um_lt_source_category": "Event"}, {"hs_object_id": "3", "source_category": "Event", "um_lt_source_category": "Event"},   # 3 counts once
+                {"hs_object_id": "4", "source_category": "Import"}]
+    deals = [{"hs_object_id": "10", "pipeline": "default", "ft_source_category": "Event"},          # own Event touch
+             {"hs_object_id": "11", "pipeline": "2298660077", "lt_source_category": "Event"},       # own, Conversion pipeline
+             {"hs_object_id": "12", "pipeline": "other", "ft_source_category": "Event"},            # other pipeline: no
+             {"hs_object_id": "13", "pipeline": "default"}, {"hs_object_id": "14", "pipeline": "other"}, {"hs_object_id": "15", "pipeline": "default"}]
+    hub = FakeHub({"contacts": contacts, "deals": deals, "contact_deals": {"1": ["13", "10"], "2": ["14"], "3": ["13"], "4": ["15"]},
+                   "deal_by_id": {"10": {"pipeline": "default"}, "13": {"pipeline": "default"}, "14": {"pipeline": "other"}, "15": {"pipeline": "default"}}})
+    assert DC.event_controls(hub) == {"event_contacts": 3, "event_deals": 3}   # deals 10 and 11 (own) and 13 (linked to an Event contact); 15 is linked only to a non-Event contact

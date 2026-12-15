@@ -51,9 +51,9 @@ def choose_mode(rest, dashboard, override=None):
     return mode
 
 
-# Checks with no independent HubSpot figure to compare against (the event rule reads the form and source wording): they are listed in every report as not verified and do not block a publish.
-# Every other check must agree. Matched on the check's label.
-UNVERIFIED = ("Contacts whose first or latest touch was an Event", "Deals linked to an event")
+# Checks with no independent HubSpot figure to compare against: they are listed in every report as not verified and do not block a publish. None now: every check has a HubSpot count and must agree.
+# (The two event checks used to be here, compared with a typed-in number; they now read HubSpot every run.) Matched on the check's label.
+UNVERIFIED = ()
 
 
 def is_unverified(check):
