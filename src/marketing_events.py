@@ -50,7 +50,7 @@ def build(rows, asof=None):
         if reg is not None:
             e["regs"] = max(reg - (_n(r.get("hs_cancellations")) or 0), 0)
         att = _n(r.get("hs_attendees"))
-        if att is not None:
+        if att:   # HubSpot has no attendance for an event until it is recorded (an upcoming one reads 0): left out, so the page shows a dash
             e["att"] = att
         out.append(e)
     for slug, rs in web.items():

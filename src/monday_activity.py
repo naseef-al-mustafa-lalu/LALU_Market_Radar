@@ -108,13 +108,14 @@ def _codes(rec):
 
 def reduce(full):
     """The published `mkt_activity`: [{id, code, cost?, ref?}] from the board's full read (see build). A slug cell can hold several comma-separated slugs (a webinar series): each is split out; the item's Cost is
-    on the first slug only (counted once). An item with one slug also carries the board's counts (ref), and every session's own slug is an entry with the board's counts for the comparison in the run notes. Names, groups,
-    series and dates of the board are dropped."""
+    on the first slug only (counted once). An item with one slug also carries the board's counts (ref), and every session's own slug is an entry with the board's counts for the comparison in the run notes. The item's name is kept as a label for the page; groups, series and dates of the board are dropped."""
     out = []
     for it in full.get("items", []):
         codes = _codes(it)
         for n, c in enumerate(codes):
             e = {"id": it["id"] if len(codes) == 1 else "%s#%d" % (it["id"], n + 1), "code": c}
+            if it.get("name"):
+                e["name"] = it["name"]   # a label for a code HubSpot has no name for; never a figure
             if len(codes) == 1:
                 e["ref"] = {k: it[k] for k in FIGS if k in it}
             if it.get("cost") and n == 0:   # an item's Cost is counted once, on its first slug

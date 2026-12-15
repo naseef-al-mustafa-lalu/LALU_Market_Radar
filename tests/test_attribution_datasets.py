@@ -79,10 +79,10 @@ ITEMS = [
 def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
     full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
     out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
-    assert out["items"] == [{"id": "1", "code": "ev-a", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
-                            {"id": "2#1", "code": "web-1", "cost": 90}, {"id": "2#2", "code": "WEB-2"}, {"id": "2#3", "code": "web-3"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
+    assert out["items"] == [{"id": "1", "code": "ev-a", "name": "Test Event", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
+                            {"id": "2#1", "code": "web-1", "name": "Test Webinar Series", "cost": 90}, {"id": "2#2", "code": "WEB-2", "name": "Test Webinar Series"}, {"id": "2#3", "code": "web-3", "name": "Test Webinar Series"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
                             {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
-    assert "name" not in out["items"][0] and out["asof"] == "2099-01-20T00:00:00Z"
+    assert out["asof"] == "2099-01-20T00:00:00Z"
 
 
 def test_the_board_read_keeps_the_figures_as_they_are():
@@ -283,3 +283,13 @@ def test_webinar_sessions_take_their_code_from_the_url_and_their_series_from_the
     shared = ev["test-a-live-overview"]   # two events share one URL: added together; the series name has no leading "Copy of"
     assert (shared["regs"], shared["att"], shared["start"], shared["end"], shared["series"], shared["web"]) == (5, 1, "2099-01-05", "2099-02-05", "Test A Live Overview", 1)
     assert ME.url_slug("https://x.io/register/a-b-12345678/?utm=1") == "a-b-12345678" and ME.series_name("  copy of Name ") == "Name"
+
+
+def test_attendance_is_left_out_until_hubspot_has_some_but_a_webinar_always_has_a_number():
+    from src import marketing_events as ME
+    rows = [{"event_slug": "ev-up", "hs_event_name": "Upcoming", "hs_registrations": "4", "hs_attendees": "0"}, {"event_slug": "ev-none", "hs_event_name": "None recorded", "hs_registrations": "4"},
+            {"event_slug": "ev-done", "hs_event_name": "Done", "hs_registrations": "4", "hs_attendees": "3"},
+            {"hs_object_source_detail_1": "Contrast webinars", "hs_event_url": "https://watch.getcontrast.io/register/w-1", "hs_event_name": "W", "hs_registrations": "2", "hs_attendees": "0"}]
+    ev = {e["slug"]: e for e in ME.build(rows)["events"]}
+    assert "att" not in ev["ev-up"] and "att" not in ev["ev-none"] and ev["ev-done"]["att"] == 3   # a dash on the page
+    assert ev["w-1"]["att"] == 0                                                                       # a webinar shows a number

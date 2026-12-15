@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.2.0 (December 2026)
+- Activity performance: a row's lead list uses the same Period as the row; a code HubSpot has no name for is named by the monday item whose slug matches (a label only, never a figure; the field test allows the name, still only Cost as a figure); Attended shows a dash when HubSpot has no attendance for an event (webinars always show numbers).
 Atlas calculates every Activity performance figure from HubSpot; monday gives Cost only.
 - Marketing › Activity performance (Events, Webinars, Campaigns): one row per campaign code (Lead Source Detail 2) found on a lead or deal, plus every HubSpot marketing event that has an
   `event_slug`. Leads, MQLs (started in the MQL pipeline or in it now), MQL PuM, Deals, Won, Won PuM, Won value and Open pipeline are worked out on the page from `lead_attr` and
