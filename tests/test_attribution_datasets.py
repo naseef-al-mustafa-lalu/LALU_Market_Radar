@@ -35,8 +35,8 @@ def snap():
 
 def test_lead_attr_keeps_the_leads_own_values_and_labels_them_once():
     out = SB.lead_attr(snap(), LABELS)
-    assert out["leads"]["10"] == {"c": "Event", "d1": "Test Event Series", "ct": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01", "mq": 1}
-    assert out["leads"]["11"] == {"c": "Email Marketing", "mq": 1}   # the internal value, not the label "Email"; in the MQL pipeline now
+    assert out["leads"]["10"] == {"c": "Event", "d1": "Test Event Series", "ct": "Event", "op": "lead-pipeline-id", "d2": "test-event-2099-01", "mq": 1, "co": "l10", "cu": "lead-pipeline-id"}
+    assert out["leads"]["11"] == {"c": "Email Marketing", "mq": 1, "co": "l11", "cu": "lead-pipeline-id"}   # the internal value, not the label "Email"; in the MQL pipeline now
     assert "12" not in out["leads"]   # nothing recorded: left out, never filled from the contact
     assert out["labels"]["c"]["Email Marketing"] == "Email" and out["labels"]["op"]["lead-pipeline-id"] == "MQL Pipeline"
     assert out["labels"]["group"]["Direct Traffic"] == "Marketing sourced" and out["labels"]["group"]["Meeting Link"] == "Outbound and sales-led"
@@ -147,7 +147,7 @@ def test_pre_publish_checks_count_only_and_monday_is_a_warning():
     checks, warns = attribution_checks(hub, snap, out)
     assert [c["agree"] for c in checks] == [True, True]
     assert len(hub.bodies[0]["filterGroups"]) == 2           # in the Prospecting pipeline now, or created in it
-    assert [w for w in warns if not w.startswith("activity: the Activity performance total")] == []   # Atlas's figures agree with the board's (ev-b has no leads in Atlas: it is not a code Atlas knows)
+    assert [w for w in warns if not w.startswith(("activity: the Activity performance total", "deals:"))] == []   # Atlas's figures agree with the board's (ev-b has no leads in Atlas: it is not a code Atlas knows)
     assert not any("(all time)" in w for w in warns) and any("total Leads (this month) is 0, the leads created in HubSpot are 1" in w for w in warns)   # all 3 leads are on rows (the one with no code on its category's row); the made-up dates are not this month
     out["mkt_activity"]["items"][0]["ref"]["leads"] = 9      # the board differs: a note, never a block
     checks, warns = attribution_checks(_Hub(1), snap, out)
@@ -293,3 +293,43 @@ def test_attendance_is_left_out_until_hubspot_has_some_but_a_webinar_always_has_
     ev = {e["slug"]: e for e in ME.build(rows)["events"]}
     assert "att" not in ev["ev-up"] and "att" not in ev["ev-none"] and ev["ev-done"]["att"] == 3   # a dash on the page
     assert ev["w-1"]["att"] == 0                                                                       # a webinar shows a number
+
+
+def test_deal_lead_credits_each_deal_once_to_its_earliest_primary_lead_and_flags_two():
+    s = snap()
+    s["lead"]["40"] = {"hs_createdate": "2099-02-01T00:00:00Z", "hs_pipeline": "lead-pipeline-id", "_assoc": {"companies": ["900"]}}
+    s["lead"]["41"] = {"hs_createdate": "2099-01-01T00:00:00Z", "hs_pipeline": "lead-pipeline-id"}
+    s["deal"] = {"50": {"createdate": "2099-03-01T00:00:00Z", "hs_is_closed_won": "true", "hs_is_closed": "true", "amount": "100", "contracted_patient_list_size": "5000", "pipeline": "default", "closedate": "2099-04-01T00:00:00Z",
+                        "_assoc": {"companies": ["900", "901"], "leads": ["40"], "lead_primary": ["40"]}},
+                 "51": {"createdate": "2099-03-02T00:00:00Z", "hs_is_closed": "false", "amount": "7", "patient_list_size": "300", "_assoc": {"leads": ["40", "41"], "lead_primary": ["40", "41"]}},   # two primary leads
+                 "52": {"createdate": "2099-03-03T00:00:00Z", "hs_is_closed_won": "true", "hs_is_closed": "true", "amount": "9", "_assoc": {"leads": ["41"]}},                                              # linked, not as primary
+                 "53": {"createdate": "2099-03-04T00:00:00Z", "amount": "1", "_assoc": {"lead_primary": ["999"]}}}                                                                                       # primary lead not in the snapshot
+    d = SB.deal_lead(s)["deals"]
+    assert d["50"] == {"cr": "2099-03-01", "st": "won", "am": 100, "pp": "default", "co": "900", "cp": 5000, "cd": "2099-04-01", "pl": "40"}
+    assert d["51"]["pl"] == "41" and d["51"]["mp"] == 1 and d["51"]["co"] == "d51" and d["51"]["cp"] == 300 and d["51"]["st"] == "open"      # the earliest-created primary lead is credited and the deal flagged
+    assert "pl" not in d["52"] and "pl" not in d["53"] and d["52"]["st"] == "won" and len(d) == 4                                              # unattributed: no primary lead; each deal once
+
+
+def test_lead_figures_carry_the_organisation_and_the_date_it_reached_sql():
+    s = snap()
+    s["lead"]["60"] = {"lead_source_category": "Event", "hs_createdate": "2099-01-01T00:00:00Z", "hs_pipeline": "lead-pipeline-id", "_assoc": {"companies": ["900", "901"]},
+                       "hs_v2_date_entered_4992794873": "2099-02-10T10:00:00Z", "hs_v2_date_entered_2218634480": "2099-02-05T10:00:00Z"}
+    r = SB.lead_attr(s, LABELS)["leads"]["60"]
+    assert r["co"] == "900" and r["sq"] == "2099-02-05" and r["cu"] == "lead-pipeline-id"     # the earliest of scheduled, completed, qualified
+    s["lead"]["61"] = {"lead_source_category": "Event", "hs_createdate": "2099-01-01T00:00:00Z"}
+    assert "sq" not in SB.lead_attr(s, LABELS)["leads"]["61"]
+
+
+def test_cohort_notes_count_unattributed_won_deals_two_primary_leads_and_undated_cost():
+    from datetime import date
+    from src import activity as ACT
+    deals = {"deals": {"1": {"st": "won", "am": 1000, "cd": "2099-11-01"}, "2": {"st": "won", "am": 500, "cd": "2098-01-01"}, "3": {"st": "won", "am": 9, "pl": "10", "cd": "2099-11-02"},
+                       "4": {"st": "open", "am": 1}, "5": {"st": "open", "pl": "10", "mp": 1}}}
+    board = {"items": [{"code": "ev-a", "cost": 300}, {"code": "no-date", "cost": 50}, {"code": "ev-b"}]}
+    events = {"events": [{"slug": "EV-A", "start": "2099-10-05"}]}
+    la = {"leads": {"1": {"d2": "ev-b", "cr": "2099-10-01"}}}
+    assert ACT.fy_start(date(2099, 12, 15)) == "2099-10-01" and ACT.fy_start(date(2099, 3, 1)) == "2098-10-01"
+    assert ACT.cost_dates(board, events, la) == {"ev-a": "2099-10-05", "no-date": ""}    # the event's start (any case); a code with neither has no date
+    n = ACT.cohort_notes(deals, la, events, board, date(2099, 12, 15))
+    assert n[0] == "deals: 2 won deals have no primary lead (£1,500); 1 of them closed this financial year (£1,000); each of the 5 deals is counted once"
+    assert n[1] == "deals: 1 deals have two primary leads (credited to the earliest-created): 5" and n[2] == "cost: £50 of monday Cost on 1 codes has no HubSpot date (no marketing event, no lead): no-date"

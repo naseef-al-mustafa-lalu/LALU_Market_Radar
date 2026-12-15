@@ -17,6 +17,7 @@ import sys
 
 from . import activity as ACT, marketing_events, monday_activity
 from .common import Rest
+from .dashboard_pull import lead_links
 from .dashboard_controls import f as hs_filter, search_total
 from .hubspot_sync import Hub
 
@@ -153,6 +154,12 @@ def main(mode="live"):
             for n, k, a, b in bad:
                 check(False, f"mkt_activity item {n}: {k} published {a}, board {b}")
             check(not bad, f"all {len(activity.get('items', []))} mkt_activity entries agree with the board (Cost, and its Leads, MQLs, Deals, Won kept for comparison)")
+        try:   # the deal to lead links the Marketing page's cohort figures rest on: counts only
+            ids = sorted(((published(rest, "deal_attr") or {}).get("deals") or {}))[:1000]
+            ln = lead_links(hub, ids)
+            check(bool(ln), f"HubSpot returns deal to lead associations: {len(ln)} of {len(ids)} attributed deals have a lead, {sum(1 for v in ln.values() if v['primary'])} a primary lead (type 583), {sum(1 for v in ln.values() if len(v['primary']) > 1)} two or more")
+        except Exception as e:
+            check(False, f"the deal to lead associations could not be read ({str(e)[:200]})")
         ds, why = marketing_events.dataset(hub)   # the sync's own pull, read-only: counts and HubSpot's reason, never an event
         check(ds is not None, "the HubSpot marketing events can be read" + ("" if ds else f" ({why})"))
         if ds is not None:

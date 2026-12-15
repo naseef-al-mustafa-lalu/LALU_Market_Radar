@@ -145,3 +145,44 @@ def test_a_snapshot_row_that_has_not_changed_is_not_written_again():
     moved = {"a": 1, "_assoc": {"companies": ["10"]}}                                          # an association change is a change even when the record's own fields are the same
     assert [r["id"] for r in changed_only(rest, "sales", "deal", [{"id": "1", "props": moved}])] == ["1"]
     assert len(changed_only(object(), "sales", "deal", rows)) == 3                              # a double without select_in writes everything
+
+
+class LinkHub:
+    """The v4 batch read of deal to lead associations: one deal with a primary lead, one with two leads (none primary), one with two primaries, one with none."""
+    def __init__(self):
+        self.calls = []
+
+    def call(self, method, path, **kw):
+        self.calls.append((method, path, [i["id"] for i in kw["json"]["inputs"]]))
+        assert path == "/crm/v4/associations/deals/leads/batch/read"
+        t = lambda lead, *types: {"toObjectId": lead, "associationTypes": [{"category": "HUBSPOT_DEFINED", "typeId": x} for x in types]}   # noqa: E731
+        return {"results": [{"from": {"id": "1"}, "to": [t(10, 586, 583), t(11, 586)]}, {"from": {"id": "2"}, "to": [t(20, 586)]}, {"from": {"id": "3"}, "to": [t(30, 583), t(31, 583)]}]}
+
+
+class LinkRest(FakeRest):
+    def select_all(self, table, columns="*", order="id", params=None, page=1000):
+        return [{"id": "1", "props": {"amount": "5", "_assoc": {"companies": ["7"]}}}, {"id": "2", "props": {"amount": "6"}}, {"id": "3", "props": {"_assoc": {"leads": ["30"]}}}, {"id": "4", "props": {"amount": "7", "_assoc": {"leads": ["40"], "lead_primary": ["40"]}}}]
+
+
+def test_every_deals_lead_links_are_read_each_run_and_only_changed_rows_are_written():
+    hub, rest = LinkHub(), LinkRest()
+    n = dp.sync_lead_links(rest, hub, "sales_shadow", 9, NOW)
+    assert hub.calls == [("POST", "/crm/v4/associations/deals/leads/batch/read", ["1", "2", "3", "4"])]   # all four deals in one call
+    by = {r["id"]: r["props"] for r in rest.rows}
+    assert n == 4 and by["1"]["_assoc"] == {"companies": ["7"], "leads": ["10", "11"], "lead_primary": ["10"]}   # the primary lead is the one linked with type 583
+    assert by["2"]["_assoc"] == {"leads": ["20"]} and "lead_primary" not in by["2"]["_assoc"]                    # linked, but not as a primary
+    assert by["3"]["_assoc"] == {"leads": ["30", "31"], "lead_primary": ["30", "31"]}                              # two primary leads are both kept: the build credits the earliest
+    assert "_assoc" not in by["4"] and by["4"]["amount"] == "7"                                                     # unlinked in HubSpot now: the stored links go
+    rest2 = LinkRest()
+    rest2.select_all = lambda *a, **k: [{"id": "2", "props": {"_assoc": {"leads": ["20"]}}}]   # already as HubSpot has it
+    assert dp.sync_lead_links(rest2, LinkHub(), "sales_shadow", 9, NOW) == 0 and rest2.rows == []
+
+
+def test_a_failure_reading_deal_links_is_a_note_and_never_stops_the_pull():
+    class Boom(FakeHub):
+        def call(self, method, path, **kw):
+            if "/associations/deals/leads/" in path:
+                raise RuntimeError("HubSpot POST ... -> 403")
+            return super().call(method, path, **kw)
+    out = dp.pull_snapshot(LinkRest(), "full", {"dashboard": "sales_shadow"}, 7, hub=Boom([rec(1), rec(2), rec(3)]), now=NOW, kinds=["deal"])
+    assert out["records"]["deal"] == 3 and any("deal links to leads not refreshed" in n for n in out["notes"])

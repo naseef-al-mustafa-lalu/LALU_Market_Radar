@@ -221,9 +221,57 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
         if removed:
             notes.append("%d %s record%s no longer in HubSpot removed from the snapshot" % (removed, kind, "" if removed == 1 else "s"))
         counts[kind] = n
+    if "deal" in (kinds or KINDS):
+        try:
+            n = sync_lead_links(rest, hub, dashboard, run_id, now)
+            if n:
+                notes.append("%d deals had their links to leads updated" % n)
+        except Exception as e:   # an extra read: its failure must not stop the sync (the links stored last time stay)
+            notes.append("deal links to leads not refreshed: %s" % str(e)[:200])
     if isinstance(getattr(hub, "calls", None), int):
         counts["api_calls"] = hub.calls   # HubSpot requests this pull made (shown in Latest syncs)
     return {"records": counts, "cut": now.isoformat(), "notes": notes}
+
+
+PRIMARY_LEAD = 583   # the deal-to-lead association type that marks a deal's primary lead
+
+
+def lead_links(hub, deal_ids):
+    """{deal id: {'leads': [every linked lead id], 'primary': [the ones linked as the primary lead]}} from the v4 batch read of deal to lead associations (1000 deals a call). A deal with no lead is not in it."""
+    out = {}
+    for ch in chunks(sorted(deal_ids), 1000):
+        d = hub.call("POST", "/crm/v4/associations/deals/leads/batch/read", json={"inputs": [{"id": i} for i in ch]})
+        for res in d.get("results", []):
+            leads = [t for t in res.get("to") or []]
+            if leads:
+                out[str((res.get("from") or {}).get("id"))] = {"leads": sorted({str(t["toObjectId"]) for t in leads}),
+                                                                "primary": sorted({str(t["toObjectId"]) for t in leads if any(a.get("typeId") == PRIMARY_LEAD for a in t.get("associationTypes") or [])})}
+    return out
+
+
+def sync_lead_links(rest, hub, dashboard, run_id, now):
+    """Every deal's links to leads, read on every run and stored with the deal (_assoc.leads, and _assoc.lead_primary for the primary lead): a deal is few enough to read all of them in one call, and HubSpot does not
+    always move a deal's modified date when a lead is linked or unlinked, so a changes-only read would miss it. Only a row whose links differ from the stored ones is written. Returns the number of deals updated."""
+    rows = rest.select_all("dashboard_sync_snapshot", "id,props,modified_at", order="id", params={"dashboard": f"eq.{dashboard}", "kind": "eq.deal"}, page=1000)
+    links = lead_links(hub, [r["id"] for r in rows])
+    out = []
+    for r in (r for r in rows if "props" in r):
+        props = json.loads(json.dumps(r["props"]))
+        assoc = props.setdefault("_assoc", {})
+        link = links.get(r["id"]) or {}
+        for key, val in (("leads", link.get("leads")), ("lead_primary", link.get("primary"))):
+            if val:
+                assoc[key] = val
+            else:
+                assoc.pop(key, None)
+        if not assoc:
+            props.pop("_assoc", None)
+        if props != r["props"]:
+            out.append({"dashboard": dashboard, "kind": "deal", "id": r["id"], "props": props, "modified_at": r.get("modified_at"), "seen_run": run_id, "updated_at": now.isoformat()})
+    out = changed_only(rest, dashboard, "deal", out)
+    if out:
+        rest.upsert("dashboard_sync_snapshot", out, "dashboard,kind,id", batch=300)
+    return len(out)
 
 
 def snapshot(rest, dashboard, kind):
