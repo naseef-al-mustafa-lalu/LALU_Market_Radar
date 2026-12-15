@@ -76,19 +76,28 @@ def dataset(hub):
         return None, "act_events not refreshed: %s" % str(e)[:200]   # HubSpot's status and message (no token or record is in it): the reason has to be readable
 
 
-PROBES = ("/crm/v3/objects/0-54?limit=1&properties=hs_event_name,event_slug,hs_registrations,hs_event_url,hs_object_source_detail_1",
-          "/crm/v3/objects/marketing_events?limit=1&properties=hs_event_name,event_slug,hs_registrations,hs_event_url,hs_object_source_detail_1",
-          "/marketing/v3/marketing-events/?limit=1")
-
-
 def probe(hub):
-    """[(path, outcome)]: which read endpoints answer for marketing events, with the names of the fields in the first result (never a value)."""
-    out = []
-    for path in PROBES:
-        try:
-            d = hub.call("GET", path)
-            first = (d.get("results") or [{}])[0]
-            out.append((path.split("?")[0], "ok: %d results, paging=%s, fields=%s, properties=%s" % (len(d.get("results") or []), bool(d.get("paging")), sorted(first)[:20], sorted((first.get("properties") or {}))[:20])))
-        except Exception as e:
-            out.append((path.split("?")[0], str(e)[:260]))
+    """[(label, outcome)] from HubSpot's Marketing Events API: how many events, how they are tagged, which custom properties they carry, and the counts of two spot-check events (numbers only, never a name)."""
+    import collections
+    out, rows, after = [], [], None
+    try:
+        while True:
+            d = hub.call("GET", "/marketing/v3/marketing-events/", params={"limit": 100, **({"after": after} if after else {})})
+            rows += d.get("results") or []
+            after = ((d.get("paging") or {}).get("next") or {}).get("after")
+            if not after:
+                break
+    except Exception as e:
+        return [("list", str(e)[:260])]
+    cp = lambda r: {c.get("name"): c.get("value") for c in r.get("customProperties") or []}   # noqa: E731
+    out.append(("events", str(len(rows))))
+    out.append(("by app and type", str(collections.Counter(((r.get("appInfo") or {}).get("name"), r.get("eventType")) for r in rows).most_common(8))))
+    out.append(("custom property names", str(sorted({k for r in rows for k in cp(r)}))))
+    out.append(("with event_slug", str(sum(1 for r in rows if cp(r).get("event_slug")))))
+    out.append(("url hosts", str(collections.Counter(__import__("urllib.parse").parse.urlparse(r.get("eventUrl") or "").netloc for r in rows).most_common(5))))
+    out.append(("source-like values", str(collections.Counter(str(cp(r).get(k)) for r in rows for k in cp(r) if "source" in k.lower()).most_common(6))))
+    for i, slug in enumerate(("best-practice-birmingham-2026-10", "best-practice-birmingham-2025-10")):
+        for r in rows:
+            if cp(r).get("event_slug") == slug:
+                out.append(("spot %d" % (i + 1), "registrants=%s attendees=%s cancellations=%s noShows=%s" % (r.get("registrants"), r.get("attendees"), r.get("cancellations"), r.get("noShows"))))
     return out
