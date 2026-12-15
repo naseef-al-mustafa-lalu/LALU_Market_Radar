@@ -78,9 +78,10 @@ ITEMS = [
 
 def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
     full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
+    full["items"][0]["start"] = "2099-02-03"
     out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
-    assert out["items"] == [{"id": "1", "code": "ev-a", "name": "Test Event", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
-                            {"id": "2#1", "code": "web-1", "name": "Test Webinar Series", "cost": 90}, {"id": "2#2", "code": "WEB-2", "name": "Test Webinar Series"}, {"id": "2#3", "code": "web-3", "name": "Test Webinar Series"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
+    assert out["items"] == [{"id": "1", "code": "ev-a", "name": "Test Event", "date": "2099-02-03", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
+                            {"id": "2#1", "code": "web-1", "name": "Test Webinar Series", "date": "2099-01-03", "cost": 90}, {"id": "2#2", "code": "WEB-2", "name": "Test Webinar Series", "date": "2099-01-03"}, {"id": "2#3", "code": "web-3", "name": "Test Webinar Series", "date": "2099-01-03"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
                             {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
     assert out["asof"] == "2099-01-20T00:00:00Z"
 
@@ -320,16 +321,18 @@ def test_lead_figures_carry_the_organisation_and_the_date_it_reached_sql():
     assert "sq" not in SB.lead_attr(s, LABELS)["leads"]["61"]
 
 
-def test_cohort_notes_count_unattributed_won_deals_two_primary_leads_and_undated_cost():
+def test_cohort_notes_count_unattributed_won_deals_two_primary_leads_and_cost_dated_by_monday_or_undated():
     from datetime import date
     from src import activity as ACT
     deals = {"deals": {"1": {"st": "won", "am": 1000, "cd": "2099-11-01"}, "2": {"st": "won", "am": 500, "cd": "2098-01-01"}, "3": {"st": "won", "am": 9, "pl": "10", "cd": "2099-11-02"},
                        "4": {"st": "open", "am": 1}, "5": {"st": "open", "pl": "10", "mp": 1}}}
-    board = {"items": [{"code": "ev-a", "cost": 300}, {"code": "no-date", "cost": 50}, {"code": "ev-b"}]}
+    board = {"items": [{"code": "ev-a", "cost": 300, "date": "2099-12-30"}, {"code": "from-monday", "cost": 50, "date": "2099-11-01"}, {"code": "no-date", "cost": 70}, {"code": "ev-b", "date": "2099-10-01"}]}
     events = {"events": [{"slug": "EV-A", "start": "2099-10-05"}]}
     la = {"leads": {"1": {"d2": "ev-b", "cr": "2099-10-01"}}}
     assert ACT.fy_start(date(2099, 12, 15)) == "2099-10-01" and ACT.fy_start(date(2099, 3, 1)) == "2098-10-01"
-    assert ACT.cost_dates(board, events, la) == {"ev-a": "2099-10-05", "no-date": ""}    # the event's start (any case); a code with neither has no date
+    assert ACT.cost_dates(board, events, la) == {"ev-a": ("2099-10-05", "event"), "from-monday": ("2099-11-01", "monday"), "no-date": ("", "")}    # HubSpot event, then first HubSpot lead, then monday's date, else none
     n = ACT.cohort_notes(deals, la, events, board, date(2099, 12, 15))
     assert n[0] == "deals: 2 won deals have no primary lead (£1,500); 1 of them closed this financial year (£1,000); each of the 5 deals is counted once"
-    assert n[1] == "deals: 1 deals have two primary leads (credited to the earliest-created): 5" and n[2] == "cost: £50 of monday Cost on 1 codes has no HubSpot date (no marketing event, no lead): no-date"
+    assert n[1] == "deals: 1 deals have two primary leads (credited to the earliest-created): 5"
+    assert n[2] == "cost: £50 of monday Cost on 1 codes is dated by monday's own date (no HubSpot event, no HubSpot lead): from-monday"
+    assert n[3] == "cost: £70 of monday Cost on 1 codes has no date at all (no HubSpot event, no HubSpot lead, no monday date): no-date"
