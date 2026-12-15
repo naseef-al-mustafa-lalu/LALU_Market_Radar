@@ -89,15 +89,21 @@ def fy_start(today):
 
 
 def cost_dates(board, events, lead_attr):
-    """{board code: the HubSpot date its Cost belongs to}: the start of the marketing event with that code (matched trimmed, ignoring case), else the date the first lead with that code was created, else ''
-    (undated: the Marketing page keeps it out of every total). Only entries with a Cost."""
+    """{board code: (date, where it came from)} for every entry with a Cost: the start of the marketing event with that code (matched trimmed, ignoring case) ('event'), else the date the first lead with that
+    code was created ('lead'), else monday's own date for the item ('monday'), else ('', ''): undated, which the Marketing page keeps out of every total."""
     ev = {norm(e["slug"]): e.get("start") or "" for e in (events or {}).get("events") or []}
     first = {}
     for a in ((lead_attr or {}).get("leads") or {}).values():
         if a.get("d2") and a.get("cr"):
             k = norm(a["d2"])
             first[k] = min(first.get(k, "9999"), a["cr"])
-    return {i["code"]: ev.get(norm(i["code"])) or first.get(norm(i["code"])) or "" for i in (board or {}).get("items") or [] if i.get("cost")}
+    out = {}
+    for i in (board or {}).get("items") or []:
+        if not i.get("cost"):
+            continue
+        k = norm(i["code"])
+        out[i["code"]] = (ev.get(k), "event") if ev.get(k) else (first.get(k), "lead") if first.get(k) else (i.get("date"), "monday") if i.get("date") else ("", "")
+    return out
 
 
 def cohort_notes(deal_lead, lead_attr, events, board, today):
@@ -114,7 +120,10 @@ def cohort_notes(deal_lead, lead_attr, events, board, today):
         out.append("deals: %d deals have two primary leads (credited to the earliest-created): %s" % (len(two), ", ".join(two)))
     dates = cost_dates(board, events, lead_attr)
     costs = {i["code"]: i["cost"] for i in (board or {}).get("items") or [] if i.get("cost")}
-    undated = [c for c, d in dates.items() if not d]
+    by_monday = sorted(c for c, d in dates.items() if d[1] == "monday")
+    if by_monday:
+        out.append("cost: £%s of monday Cost on %d codes is dated by monday's own date (no HubSpot event, no HubSpot lead): %s" % (format(round(sum(costs[c] for c in by_monday)), ","), len(by_monday), ", ".join(by_monday)))
+    undated = sorted(c for c, d in dates.items() if not d[0])
     if undated:
-        out.append("cost: £%s of monday Cost on %d codes has no HubSpot date (no marketing event, no lead): %s" % (format(round(sum(costs[c] for c in undated)), ","), len(undated), ", ".join(sorted(undated))))
+        out.append("cost: £%s of monday Cost on %d codes has no date at all (no HubSpot event, no HubSpot lead, no monday date): %s" % (format(round(sum(costs[c] for c in undated)), ","), len(undated), ", ".join(undated)))
     return out

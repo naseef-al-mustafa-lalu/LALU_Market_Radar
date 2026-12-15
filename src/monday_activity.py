@@ -116,6 +116,8 @@ def reduce(full):
             e = {"id": it["id"] if len(codes) == 1 else "%s#%d" % (it["id"], n + 1), "code": c}
             if it.get("name"):
                 e["name"] = it["name"]   # a label for a code HubSpot has no name for; never a figure
+            if it.get("start"):
+                e["date"] = it["start"]   # monday's date for the activity: the last fallback for placing its Cost in a period (after the HubSpot event and the first HubSpot lead)
             if len(codes) == 1:
                 e["ref"] = {k: it[k] for k in FIGS if k in it}
             if it.get("cost") and n == 0:   # an item's Cost is counted once, on its first slug
