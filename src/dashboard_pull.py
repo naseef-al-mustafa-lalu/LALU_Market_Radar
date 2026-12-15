@@ -222,9 +222,12 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
             notes.append("%d %s record%s no longer in HubSpot removed from the snapshot" % (removed, kind, "" if removed == 1 else "s"))
         counts[kind] = n
     if "deal" in (kinds or KINDS):
-        n = sync_lead_links(rest, hub, dashboard, run_id, now)
-        if n:
-            notes.append("%d deals had their links to leads updated" % n)
+        try:
+            n = sync_lead_links(rest, hub, dashboard, run_id, now)
+            if n:
+                notes.append("%d deals had their links to leads updated" % n)
+        except Exception as e:   # an extra read: its failure must not stop the sync (the links stored last time stay)
+            notes.append("deal links to leads not refreshed: %s" % str(e)[:200])
     if isinstance(getattr(hub, "calls", None), int):
         counts["api_calls"] = hub.calls   # HubSpot requests this pull made (shown in Latest syncs)
     return {"records": counts, "cut": now.isoformat(), "notes": notes}

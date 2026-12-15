@@ -176,3 +176,13 @@ def test_every_deals_lead_links_are_read_each_run_and_only_changed_rows_are_writ
     rest2 = LinkRest()
     rest2.select_all = lambda *a, **k: [{"id": "2", "props": {"_assoc": {"leads": ["20"]}}}]   # already as HubSpot has it
     assert dp.sync_lead_links(rest2, LinkHub(), "sales_shadow", 9, NOW) == 0 and rest2.rows == []
+
+
+def test_a_failure_reading_deal_links_is_a_note_and_never_stops_the_pull():
+    class Boom(FakeHub):
+        def call(self, method, path, **kw):
+            if "/associations/deals/leads/" in path:
+                raise RuntimeError("HubSpot POST ... -> 403")
+            return super().call(method, path, **kw)
+    out = dp.pull_snapshot(LinkRest(), "full", {"dashboard": "sales_shadow"}, 7, hub=Boom([rec(1), rec(2), rec(3)]), now=NOW, kinds=["deal"])
+    assert out["records"]["deal"] == 3 and any("deal links to leads not refreshed" in n for n in out["notes"])
