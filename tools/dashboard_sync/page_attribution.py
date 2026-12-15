@@ -730,7 +730,7 @@ def apply_v10(page):
         lab = cards["lab"].replace("Lead label of MQLs", "Lead label: MQL leads created in period")
         cap = cards["cap"].replace("Contacts needed to hit the MQL target <span", 'Contacts needed to hit the MQL target <span class="lx-badge">⊘ filter</span> <span', 1).replace('data-draw="ch_mkcap" data-source="', 'data-draw="mks_cap" data-source="lead_attr deal_lead act_events mkt_activity ', 1)
         grid = lambda c, cls="lx-grid": '<div class="%s">\n%s\n</div>\n' % (cls, c)   # noqa: E731
-        row = lambda label, draw: '<section class="lx-tiles six r4" aria-label="%s" data-draw="%s" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n' % (label, draw)   # noqa: E731
+        row = lambda label, draw: '<section class="lx-tiles six r4w mid" aria-label="%s" data-draw="%s" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n' % (label, draw)   # noqa: E731
         trend = '<div class="mks-trend">\n%s\n%s\n</div>\n' % (cards["mqlt"].replace('lx-card wide', 'lx-card', 1), MONTH_CARD.replace('lx-card wide', 'lx-card', 1))   # side by side, about 60 / 40
         new_body = ('<h2>Are we on target?</h2>\n' + row("Contacts and MQLs", "mks_row1") + row("Pipeline and return", "mks_row2") +
                     '<h2>How did we get here?</h2>\n' + trend +
@@ -743,6 +743,24 @@ def apply_v10(page):
         # the contact-level channel card belongs in Operational's contact-level section (built in the next release): until then it sits at the end of Operational
         html = _once(html, "<h2>Contact Detail</h2>", grid(cards["contacts_chan"]) + grid(cards["life"]) + grid(lab, "lx-grid two") + "<h2>Contact Detail</h2>", "the end of the Operational activity section")
     scripts[n1], scripts[n2] = s1, s2
+    return dict(page, html=html, scripts=scripts)
+
+
+# ---- eleventh pass (Marketing page brief v1, PR 3): the new tiles follow the other pages' style: the page's own multi-value tiles, pills and four-to-a-row grid
+MARK_V11 = "/*ATTR-V11*/"
+V9_BADGE_CSS = ".lx-badge{margin-left:6px;font-size:.7rem;opacity:.7;border:1px solid currentColor;border-radius:8px;padding:0 5px;font-weight:400}"
+
+
+def apply_v11(page):
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if MARK_V11 not in s2:
+        a, b = s2.index(MARK_V9), s2.index("D('ch_mkstage', [")
+        s2 = s2[:a] + MKT_SUMMARY_JS + s2[b:]
+    html = html.replace(V9_BADGE_CSS, "")   # the heading badge is the page's own lx-badge
+    html = html.replace('<section class="lx-tiles six r4" aria-label="Contacts and MQLs"', '<section class="lx-tiles six r4w mid" aria-label="Contacts and MQLs"').replace('<section class="lx-tiles six r4" aria-label="Pipeline and return"', '<section class="lx-tiles six r4w mid" aria-label="Pipeline and return"')
+    scripts[n2] = s2
     return dict(page, html=html, scripts=scripts)
 
 
@@ -844,7 +862,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))
+    return apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))
 
 
 def live(apply_it, dashboard="sales"):

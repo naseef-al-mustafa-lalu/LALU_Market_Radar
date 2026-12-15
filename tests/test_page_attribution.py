@@ -148,6 +148,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert sv.index("ch-mkmqlt") < sv.index("ch-mkmonth") < sv.index("ch-mkchanl") < sv.index("ch-mkprog") < sv.index("ch-mkcap") and 'class="mks-trend"' in sv and ".mks-trend{" in h   # tiles, trend side by side, channels, progression, contacts needed
     assert "MQL detail" not in sv and "by job role" not in sv and "ch-mkchan\"" not in sv and "⊘ filter</span> <span" in sv and 'data-draw="mks_cap"' in sv and 'data-draw="mks_month"' in sv      # removed from Summary; the badge on Contacts needed; the new month chart and capacity panel
     assert "Lead label: MQL leads created in period" in h and "Lead label: MQL leads created in period" not in sv and 'id="ch-mklife"' in h and 'id="ch-mklife"' not in sv and h.index('id="ch-mklab"') < h.index("<h2>Contact Detail</h2>")   # the donut (renamed) and New / Engaged by month moved to Operational
+    assert h.count('lx-tiles six r4w mid') == 2 and ".lx-badge{margin-left:6px" not in h and "/*ATTR-V11*/" in s2   # four to a row as on Sales; the page's own badge style
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and '"mqls-by-month-channel"' in s1
     assert h.index('id="ch-mkchan"') < h.index("<h2>Contact Detail</h2>") and "Channel performance (contacts)" in h and "channel-performance-leads" in s1 and '"lead-progression"' in s1 and "/*ATTR-V10*/" in s2
     assert PA.apply(out) == out
@@ -259,6 +260,7 @@ class El {
   get textContent() { return this._t + this.children.map((c) => c.textContent).join(''); }
   set innerHTML(v) { this.children = (String(v).match(/<(span|b)\b/g) || []).map(() => new El('span')); }
   appendChild(c) { this.children.push(c); return c; }
+  prepend(...ns) { if (this._t) { const tn = new El('#text'); tn._t = this._t; this._t = ''; this.children.push(tn); } this.children.unshift(...ns); }
   replaceChildren() { this.children = []; this._t = ''; }
   addEventListener(n, f) { this.handlers[n] = f; }
   createTHead() { const h = new El('thead'); this.head = h; this.children.push(h); return h; }
@@ -273,7 +275,7 @@ const draws = {}, D = (name, ids, fn) => { draws[name] = fn; };
 const params = { chan: null };
 const dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
 const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), utcFormat: () => (d) => d.toISOString().slice(0, 10) };
-const L = { rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: 12 }), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); } };
+const L = { dual: (el, ...items) => { el.replaceChildren(); const w = new El('span'); w.className = 'lx-dual'; items.forEach(([cap, v, cls]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; n.className = 'n' + (cls ? ' ' + cls : ''); c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); }, rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: 12 }), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); } };
 const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15', codeName = (c) => c;
 const mkWin = () => ({ from0: '2026-10-01', upto: '2026-12-15', got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
 const mkSum = (k, ms) => (ms === 'g0' ? ({ new: 4012, engaged: 752 })[k] : ({ new: 3000, engaged: 30 })[k]);
@@ -281,7 +283,7 @@ const mkRates = () => ({ rEM: 0.2, rNE: 0.5 }), mkCapChart = () => {}, mkCapCalc
 L.mqlTarget = () => 100;
 const mkTgt = (ms) => (ms === 'f' ? 1984 : 316), mkAddM = (d, n) => (+d.slice(0, 4) + Math.round(n / 12)) + d.slice(4);
 %JS%
-const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].textContent, t.children[2].textContent, t.title]); };
+const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].children.length ? t.children[1].children[0].children.map((k) => k.children[0].textContent + ' ' + k.children[1].textContent + (/cv-/.test(k.children[0].className) ? ' [' + k.children[0].className.replace('n ', '') + ']' : '')).join(' | ') : t.children[1].textContent, t.children[2].textContent, t.title, t.children[0].children.map((b) => b.className)]); };
 const cur = mkCohort('2026-10-01', '2026-12-15');
 const slim = (r) => ({ name: r.name, leads: r.leads, mqls: r.mqls, sql: r.sql, pumM: mkOrgSum(r.pumM), deals: r.deals, won: r.won, wonAmt: r.wonAmt, pumW: mkOrgSum(r.pumW), openN: r.openN, pipe: r.pipe, cost: r.cost, perMql: mkPerMql(r), roi: mkRoi(r), sqlPct: mkSqlPct(r) });
 const out = { rows: cur.rows.map(slim), tot: slim(cur.tot), un: cur.un, undated: cur.undated, outsideCost: cur.outside, perMql: cur.perMql, roi: cur.roi, vol: tiles('mks_row1'), money: tiles('mks_row2') };
@@ -292,7 +294,7 @@ params.chan = 'Events'; out.eventsOnly = tiles('mks_row2'); params.chan = null;
 const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
 const mo = new El('div'); draws['mks_month'](mo); out.segs = []; walk(mo, (e) => { if (e.title) out.segs.push(e.title); });
 walk(mo, (e) => { if (e.title && e.title.startsWith('Events:') && e.handlers.click && params.chan === null) e.handlers.click(); }); out.chanAfterClick = params.chan; params.chan = null;
-const cp = new El('div'); draws['mks_cap'](cp); out.cap = [cp.children[0].children.map((c) => c.textContent), cp.children[1].children[0].textContent];
+const cp = new El('div'); draws['mks_cap'](cp); out.cap = [cp.children[0].children[0].children.map((k) => k.children[0].textContent + ' / ' + k.children[1].textContent), cp.children[1].children[0].textContent];
 const pg = new El('div'); draws['mks_prog'](pg); out.prog = pg.children.map((r) => (r.children.length ? r.children.map((c) => c.textContent).join(' | ') : r.textContent));
 console.log(JSON.stringify(out));
 """
@@ -336,13 +338,13 @@ def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic
     assert round(out["perMql"], 2) == round(401 / 3, 2) and round(out["roi"], 3) == round(1700 / 401, 3)                                        # the total uses the costed channels (all MQLs here are on costed channels)
     vol = {t[0].replace("⊘ filter", ""): t for t in out["vol"]}; badges = [t[0] for t in out["vol"] if "⊘ filter" in t[0]]
     assert [t[0].replace("⊘ filter", "") for t in out["vol"]] == ["New contacts", "Engaged contacts", "MQLs vs target", "MQL → SQL"] and [t[0] for t in out["money"]] == ["Open pipeline", "Won to date", "Spend vs return", "Best channel⊘ filter"]   # eight tiles, four to a row
-    assert vol["New contacts"][1] == "4,012" and vol["New contacts"][2] == "Contacts · ▲ 34%" and vol["Engaged contacts"][1] == "752" and vol["Engaged contacts"][2] == "Contacts · –"   # last year's engaged was under 50: no comparison
-    assert badges == ["New contacts⊘ filter", "Engaged contacts⊘ filter", "MQLs vs target⊘ filter"]   # the tiles that ignore filters say so
-    assert vol["MQLs vs target"][1] == "3 · 0% of FY" and "Behind: 316 due by today" in vol["MQLs vs target"][2] and vol["MQLs vs target"][2].endswith(" · –") and "350 PuM" in vol["MQLs vs target"][2]   # 2 MQLs a year ago: under 50, so a dash
+    assert vol["New contacts"][1] == "4,012" and vol["New contacts"][2] == "▲ 34% · Contacts" and vol["Engaged contacts"][1] == "752" and vol["Engaged contacts"][2] == "– · Contacts"   # the arrow comes first, as on the other pages; last year's engaged was under 50: a dash
+    assert badges == ["New contacts⊘ filter", "Engaged contacts⊘ filter", "MQLs vs target⊘ filter"] and all(t[4] == ["lx-at pill-fixed"] for t in out["vol"] if "⊘ filter" in t[0])   # the tiles that ignore filters say so, with the page's own pill
+    assert vol["MQLs vs target"][1] == "3 MQLs | 0% Of FY [cv-low cv-bad]" and vol["MQLs vs target"][2] == "– · Leads · Behind: 316 due by today · 350 PuM"   # two values as the page's multi-value tiles do; 2 MQLs a year ago: under 50, so a dash
     assert vol["MQL → SQL"][1] == "33%"
     money = {t[0].replace("⊘ filter", ""): t for t in out["money"]}
-    assert money["Open pipeline"][1] == "£300" and money["Won to date"][1] == "£1,700" and money["Won to date"][2] == "3 deals · 1,000 PuM"
-    assert money["Spend vs return"][1] == "£401 spent → £1,700 won" and money["Spend vs return"][2] == "£4.24 back per £1 · channels with a cost only"      # a cost dated by monday and with no leads yet counts; only costed channels
+    assert money["Open pipeline"][1] == "£300" and money["Won to date"][1] == "£1,700 Won | 1,000 PuM" and money["Won to date"][2] == "3 deals"
+    assert money["Spend vs return"][1] == "£401 Spent | £1,700 Won" and money["Spend vs return"][2] == "£4.24 back per £1 · channels with a cost only"      # a cost dated by monday and with no leads yet counts; only costed channels
     assert money["Best channel"][1] == "Events" and money["Best channel"][2] == "£1,700 won · 2 MQLs · by value won"
     nl = rows["Cost with no leads yet"]
     assert nl["cost"] == 11 and nl["leads"] == 0 and out["outsideCost"] == 26 and out["undated"] == 9     # monday's date was the last fallback; costs dated outside the period (an event last year, monday’s date next year); one with no date anywhere
@@ -351,7 +353,7 @@ def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic
     assert out["prog"][0].startswith("MQL · 3") and out["prog"][1].startswith("SQL · 2 · 67% of MQL") and out["prog"][2].startswith("Opportunity · 2 · 100% of SQL") and out["prog"][3].startswith("Won · 2 · 100% of Opportunity")
     assert "1 still in stage · median 22 d in stage" in out["prog"][0] and out["prog"][-1].startswith("Leads from this period are on average ")
     assert out["segs"] == ["Events: 2 MQLs in 2026-10", "Email: 1 MQLs in 2026-11"] and out["chanAfterClick"] == "Events"      # stacked by channel; a click on a segment filters to that channel
-    assert out["cap"][0] == ["1,197MQLs still needed this FY", "11,970Contacts needed", "1,197Contacts needed per month (10 left)"] and out["cap"][1] == "Detail"   # a slim strip of three figures; the detail expands below
+    assert out["cap"][0] == ["1,197 / MQLs still needed this FY", "11,970 / Contacts needed", "1,197 / Contacts needed per month (10 left)"] and out["cap"][1] == "Detail"   # a slim strip of three figures; the detail expands below
     only = {t[0].replace("⊘ filter", ""): t for t in out["eventsOnly"]}
-    assert only["Spend vs return"][1] == "£300 spent → £1,700 won" and only["Open pipeline"][1] == "£300" and only["Best channel"][1] == "Events"   # a channel chip filters the tiles that follow it; Best channel ignores it
+    assert only["Spend vs return"][1] == "£300 Spent | £1,700 Won" and only["Open pipeline"][1] == "£300" and only["Best channel"][1] == "Events"   # a channel chip filters the tiles that follow it; Best channel ignores it
 

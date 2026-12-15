@@ -1,4 +1,4 @@
-/*ATTR-V9*//*ATTR-V10*/
+/*ATTR-V9*//*ATTR-V10*//*ATTR-V11*/
 /* Marketing Summary, brief v1 (PR 2): every figure is worked out here from HubSpot data (lead_attr, deal_lead, act_events); monday gives Cost only.
    Lead cohort = leads created in the selected period in the MQL or Prospecting pipeline (now or when created). */
 const MK_MQL = 'lead-pipeline-id', MK_PRO = '1654501563', MK_UNK = 'Unknown (should be 0)', MK_NOLEADS = 'Cost with no leads yet';
@@ -55,11 +55,21 @@ const mkSqlPct = (r) => (r.mqls ? L.pct(r.sql / r.mqls) : 'no MQLs');
 const mkSel = (c, chan) => (chan ? c.rows.find((r) => r.name === chan) || mkNewRow(chan) : c.tot);
 const mkRange = () => { const w = mkWin(); return { w, lo: w.from0, hi: w.upto }; };
 const mkMsDays = (a, b) => { const ms = []; for (let m = a.slice(0, 7); m <= b.slice(0, 7); m = L.shift(m, 1)) ms.push(m); ms.days = [a, b]; return ms; };
-const mkChg = (cur, prev) => { if (!prev || prev < 50) return '–'; const n = Math.round((cur - prev) / prev * 100); return n === 0 ? '' : (n > 0 ? '▲ ' : '▼ ') + Math.abs(n) + '%'; };   /* last year's same-day figure under 50: too small to compare */
-const mkTileEl = (parent, label, v, small, tip, badge) => {
+/* the change arrow, as on the other pages (a span in the small line, before its text); a dash when last year's same-day figure is under 50 */
+const mkDeltaEl = (small, cur, prev) => {
+  const sp = document.createElement('span');
+  if (!prev || prev < 50) { sp.className = 'dl flat'; sp.textContent = '–'; small.title = 'Last year’s figure for the same number of days is under 50: too small to compare.'; }
+  else { const n = Math.round((cur - prev) / prev * 100); sp.className = 'dl ' + (n === 0 ? 'flat' : n > 0 ? 'up' : 'down'); sp.textContent = (n > 0 ? '▲ ' : n < 0 ? '▼ ' : '') + Math.abs(n) + '%'; small.title = sp.textContent + ' vs the same number of days into the previous financial year (' + L.n(prev) + ').'; }
+  small.prepend(sp, document.createTextNode(' · '));
+};
+/* a tile as on the other pages: label, value (several values go through L.dual: a number with its caption under it), small line; the definition is the hover text */
+const mkTileEl = (parent, label, v, small, tip, o = {}) => {
   const t = document.createElement('div'); t.className = 'lx-tile'; t.innerHTML = '<span class="l"></span><b class="v"></b><span class="s"></span>';
-  t.children[0].textContent = label; t.children[1].textContent = v; t.children[2].textContent = small;
-  if (badge) { const b = document.createElement('span'); b.className = 'lx-badge'; b.textContent = badge; t.children[0].appendChild(b); }
+  t.children[0].textContent = label;
+  if (Array.isArray(v)) L.dual(t.children[1], ...v); else t.children[1].textContent = v;
+  t.children[2].textContent = small;
+  if (o.delta) mkDeltaEl(t.children[2], o.delta[0], o.delta[1]);
+  if (o.badge) { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.textContent = o.badge; b.title = 'Ignores the channel filter'; t.children[0].appendChild(b); }
   if (tip) t.title = tip;
   parent.appendChild(t); if (window.LXN) LXN.tile(t);
 };
@@ -69,14 +79,12 @@ D('mks_row1', ['mkt_daily', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activit
   el.replaceChildren();
   const { w, lo, hi } = mkRange(), cur = mkCohort(lo, hi), p = dash.params(), s = mkSel(cur, p.chan);
   const lo2 = mkAddM(lo, -12), hi2 = mkAddM(hi, -12), prev = mkCohort(lo2, hi2), ms2 = mkMsDays(lo2, hi2);   /* the same number of days into the previous financial year */
-  const nw = mkSum('new', w.got0), en = mkSum('engaged', w.got0), full = mkTgt(w.full), due = mkTgt(w.got);
-  const arrows = 'The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.';
-  mkTileEl(el, 'New contacts', L.n(nw), 'Contacts · ' + mkChg(nw, mkSum('new', ms2)), 'Contacts that entered New in the selected period. ' + arrows, '⊘ filter');
-  mkTileEl(el, 'Engaged contacts', L.n(en), 'Contacts · ' + mkChg(en, mkSum('engaged', ms2)), 'Contacts that entered Engaged in the selected period. ' + arrows, '⊘ filter');
-  const fy = w.from0 === mkFyStart() && full ? 'of FY' : 'of target';
-  const pace = !full ? 'Targets show for periods inside this financial year' : (cur.tot.mqls >= due ? 'Ahead: ' : 'Behind: ') + L.n(Math.round(due)) + ' due by today';
-  mkTileEl(el, 'MQLs vs target', L.n(cur.tot.mqls) + (full ? ' · ' + L.pct(cur.tot.mqls / full) + ' ' + fy : ''), ['Leads', pace, L.n(mkOrgSum(cur.tot.pumM)) + ' PuM', mkChg(cur.tot.mqls, prev.tot.mqls)].join(' · '),
-    'MQL leads created in the selected period (started in the MQL pipeline or in it now) against the full-period target. Due by today is the target spread evenly over the days so far. PuM counts each organisation once. ' + arrows, '⊘ filter');
+  const nw = mkSum('new', w.got0), en = mkSum('engaged', w.got0), full = mkTgt(w.full), due = mkTgt(w.got), cls = (r) => (r >= 1 ? 'cv-good' : r >= 0.9 ? 'cv-mid' : 'cv-low cv-bad');
+  mkTileEl(el, 'New contacts', L.n(nw), 'Contacts', 'Contacts that entered New in the selected period. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [nw, mkSum('new', ms2)] });
+  mkTileEl(el, 'Engaged contacts', L.n(en), 'Contacts', 'Contacts that entered Engaged in the selected period. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [en, mkSum('engaged', ms2)] });
+  const fy = w.from0 === mkFyStart() && full ? 'Of FY' : 'Of target', pace = !full ? 'Targets show for periods inside this financial year' : (cur.tot.mqls >= due ? 'Ahead: ' : 'Behind: ') + L.n(Math.round(due)) + ' due by today';
+  mkTileEl(el, 'MQLs vs target', [['MQLs', L.n(cur.tot.mqls)]].concat(full ? [[fy, L.pct(cur.tot.mqls / full), due ? cls(cur.tot.mqls / due) : '']] : []), 'Leads · ' + pace + ' · ' + L.n(mkOrgSum(cur.tot.pumM)) + ' PuM',
+    'MQL leads created in the selected period (started in the MQL pipeline or in it now) against the full-period target. Due by today is the target spread evenly over the days so far. PuM counts each organisation once. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [cur.tot.mqls, prev.tot.mqls] });
   mkTileEl(el, 'MQL → SQL', s.mqls ? L.pct(s.sql / s.mqls) : 'no MQLs', 'Leads', 'MQLs that reached SQL (call scheduled or later) divided by the MQLs, for leads created in the selected period.');
 });
 D('mks_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => {
@@ -84,12 +92,12 @@ D('mks_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
   const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), sel = dash.params().chan, s = mkSel(cur, sel);
   const costed = (sel ? [s] : cur.rows).filter((r) => r.cost > 0), spend = d3.sum(costed, (r) => r.cost), ret = d3.sum(costed, (r) => r.wonAmt);
   mkTileEl(el, 'Open pipeline', mkGbp(s.pipe), 'Leads · ' + L.n(s.openN) + ' open deals', 'Open deals today whose primary lead was created in the selected period.');
-  mkTileEl(el, 'Won to date', mkGbp(s.wonAmt), L.n(s.won) + ' deals · ' + L.n(mkOrgSum(s.pumW)) + ' PuM', 'Value of deals won so far from leads created in the selected period. Will not match Sales, which shows deals closed in the period. Each deal is counted once; PuM counts each organisation once.');
-  mkTileEl(el, 'Spend vs return', spend ? mkGbp(spend) + ' spent → ' + mkGbp(ret) + ' won' : 'No spend in period', spend ? mkGbp2(ret / spend) + ' back per £1 · channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
+  mkTileEl(el, 'Won to date', [['Won', mkGbp(s.wonAmt)], ['PuM', L.n(mkOrgSum(s.pumW))]], L.n(s.won) + ' deals', 'Value of deals won so far from leads created in the selected period, and the PuM of the organisations on them. Will not match Sales, which shows deals closed in the period. Each deal is counted once; PuM counts each organisation once.');
+  mkTileEl(el, 'Spend vs return', spend ? [['Spent', mkGbp(spend)], ['Won', mkGbp(ret)]] : 'No spend in period', spend ? mkGbp2(ret / spend) + ' back per £1 · channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
     'monday Cost matched to the campaign code and placed in the period by the date of the activity (the HubSpot event start, else the first HubSpot lead with the code, else monday’s date). The return is Won to date from the same channels. A cost with no date at all is shown as undated and left out.');
   const best = mkBest(cur.rows, (r) => r.wonAmt, (r) => r.mqls).r;
   mkTileEl(el, 'Best channel', best ? best.name : 'No MQLs', best ? (best.wonAmt > 0 ? mkGbp(best.wonAmt) + ' won · ' + L.n(best.mqls) + ' MQLs · by value won' : L.n(best.mqls) + ' MQLs · by MQLs') : '',
-    'The channel with the most Won to date; with nothing won in the period, the most MQLs. Ties go to the channel with more MQLs.', '⊘ filter');
+    'The channel with the most Won to date; with nothing won in the period, the most MQLs. Ties go to the channel with more MQLs.', { badge: '⊘ filter' });
 });
 const mkBar = (td, v, max) => { td.style.background = max > 0 ? 'linear-gradient(90deg, rgba(55,138,221,.18) ' + Math.max(0, Math.min(100, v / max * 100)) + '%, transparent 0)' : ''; };
 const mkSortKey = { name: (r) => r.name, leads: (r) => r.leads, mqls: (r) => r.mqls, l2m: (r) => (r.leads ? r.mqls / r.leads : -1), m2s: (r) => (r.mqls ? r.sql / r.mqls : -1), deals: (r) => r.deals, won: (r) => r.wonAmt, pipe: (r) => r.pipe,
@@ -197,10 +205,9 @@ D('mks_cap', ['mkt_daily', 'mkt_cohort', 'mql_leads_a', 'mql_leads_b', 'lead_att
   for (let m = fy0.slice(0, 7); m <= (+fy0.slice(0, 4) + 1) + '-09'; m = L.shift(m, 1)) months.push(m);
   const T = d3.sum(months, (m) => L.mqlTarget(m) || 0), got = mkCohort(fy0, today).tot.mqls, R = Math.max(0, T - got), left = months.filter((m) => m >= today.slice(0, 7)).length || 1;
   const rt = mkRates(), nE = rt.rEM ? R / rt.rEM : null, nN = nE !== null && rt.rNE ? nE / rt.rNE : null;
-  const strip = document.createElement('div'); strip.id = 'mks-cap-strip'; strip.style.display = 'flex'; strip.style.gap = '32px'; strip.style.flexWrap = 'wrap'; strip.style.alignItems = 'flex-end';
+  const strip = document.createElement('div'); strip.id = 'mks-cap-strip';
   strip.title = 'MQLs still needed this financial year = the full-year target less the MQL leads created so far. Contacts needed = the New contacts that would produce them at the Engaged → MQL and New → Engaged rates of the last 12 months of new contacts (deliverable contacts only); Engaged contacts needed are in the detail. Per month = that divided by the months left, this one included.';
-  const fig = (v, label) => { const d = document.createElement('div'), b = document.createElement('b'), sm = document.createElement('small'); b.style.fontSize = '1.5rem'; b.style.fontWeight = '500'; b.textContent = v; sm.style.display = 'block'; sm.textContent = label; d.appendChild(b); d.appendChild(sm); strip.appendChild(d); };
-  fig(L.n(Math.ceil(R)), 'MQLs still needed this FY'); fig(nN === null ? '–' : L.n(Math.ceil(nN)), 'Contacts needed'); fig(nN === null ? '–' : L.n(Math.ceil(nN / left)), 'Contacts needed per month (' + L.n(left) + ' left)');
+  L.dual(strip, ['MQLs still needed this FY', L.n(Math.ceil(R))], ['Contacts needed', nN === null ? '–' : L.n(Math.ceil(nN))], ['Contacts needed per month (' + L.n(left) + ' left)', nN === null ? '–' : L.n(Math.ceil(nN / left))]);
   el.appendChild(strip);
   const dt = document.createElement('details'), sm = document.createElement('summary'), box = document.createElement('div'); sm.textContent = 'Detail'; dt.appendChild(sm); dt.appendChild(box); el.appendChild(dt);
   mkCapChart(box, mkCapCalc(), 'Targets show for periods inside this financial year');
