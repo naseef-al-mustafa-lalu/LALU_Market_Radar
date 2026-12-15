@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from ..hubspot_sync import chunks
+from ..snapshot_write import changed_only
 from .rules import bucket, pipeline as stage_pipeline
 from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
 from .work import CONV_PIPELINE, CONV_STAGES
@@ -218,8 +219,9 @@ def store(rest, dashboard, kind, rows, run_id, now):
             newest[i] = (i, p)
     rows = list(newest.values())
     out = [{"dashboard": dashboard, "kind": kind, "id": i, "props": p, "modified_at": p.get("hs_lastmodifieddate"), "seen_run": run_id, "updated_at": now.isoformat()} for i, p in rows]
-    if out:
-        rest.upsert("dashboard_sync_snapshot", out, "dashboard,kind,id", batch=300)
+    written = changed_only(rest, dashboard, kind, out)   # a row that has not changed is not written again (disk IO)
+    if written:
+        rest.upsert("dashboard_sync_snapshot", written, "dashboard,kind,id", batch=300)
     return len(out)
 
 

@@ -78,6 +78,14 @@ class Rest:
                 return rows
             offset += page
 
+    def select_in(self, table, columns, key, values, params=None, chunk=200):
+        """Rows whose `key` is one of `values` (read in chunks): used to look at a few stored rows without paging the whole table."""
+        out = []
+        for i in range(0, len(values), chunk):
+            ids = ",".join(str(v) for v in values[i:i + chunk])
+            out += self._ok(self.s.get(f"{self.base}/{table}", params={"select": columns, key: f"in.({ids})", **(params or {})}, timeout=120)).json()
+        return out
+
     def select_keyset(self, table, columns="id", key="id", params=None, page=1000):
         """Every row in `key` order, paged by 'key greater than the last one seen' instead of OFFSET: a deep OFFSET over a large table (193,000 report deals with their properties)
         runs into the database's statement timeout, while this reads each page from the key's index. `key` must be unique and in `columns` (it is added when missing)."""

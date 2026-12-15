@@ -122,3 +122,26 @@ def test_the_copy_with_the_latest_modified_date_wins_even_when_it_comes_first():
     rest = FakeRest()
     dp.store(rest, "sales_shadow", "deal", [rec(1, amount="new", hs_lastmodifieddate="2026-12-04T10:00:00Z"), rec(1, amount="old", hs_lastmodifieddate="2026-12-04T09:00:00Z")], 7, NOW)
     assert len(rest.rows) == 1 and rest.rows[0]["props"]["amount"] == "new"
+
+
+def test_a_snapshot_row_that_has_not_changed_is_not_written_again():
+    from src.snapshot_write import changed_only, props_md5
+
+    class Rest:
+        def __init__(self, stored):
+            self.stored, self.asked = stored, []
+
+        def select_in(self, table, columns, key, values, params=None, chunk=200):
+            self.asked.append((params, list(values)))
+            return [{"id": i, "props_md5": h} for i, h in self.stored.items() if i in values]
+
+    same, other = {"a": 1, "_assoc": {"companies": ["9"]}}, {"a": 2}
+    rows = [{"id": "1", "props": same}, {"id": "2", "props": other}, {"id": "3", "props": {"a": 3}}]
+    rest = Rest({"1": props_md5(same), "2": props_md5({"a": 1}), "3": None})   # 1 unchanged; 2 changed; 3 has no stored hash yet
+    out = changed_only(rest, "sales", "deal", rows)
+    assert [r["id"] for r in out] == ["2", "3"] and all(r["props_md5"] for r in out)
+    assert rest.asked[0][0] == {"dashboard": "eq.sales", "kind": "eq.deal"}
+    assert props_md5({"b": 1, "a": 2}) == props_md5({"a": 2, "b": 1})                        # key order does not matter
+    moved = {"a": 1, "_assoc": {"companies": ["10"]}}                                          # an association change is a change even when the record's own fields are the same
+    assert [r["id"] for r in changed_only(rest, "sales", "deal", [{"id": "1", "props": moved}])] == ["1"]
+    assert len(changed_only(object(), "sales", "deal", rows)) == 3                              # a double without select_in writes everything
