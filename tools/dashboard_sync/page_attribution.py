@@ -764,6 +764,20 @@ def apply_v11(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- twelfth pass (Marketing page brief v1): the MQL pace wording ("Behind by 211 (316 due by today)")
+MARK_V12 = "/*ATTR-V12*/"
+
+
+def apply_v12(page):
+    scripts = list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if MARK_V12 not in s2:
+        a, b = s2.index(MARK_V9), s2.index("D('ch_mkstage', [")
+        scripts[n2] = s2[:a] + MKT_SUMMARY_JS + s2[b:]
+    return dict(page, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -862,7 +876,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))
+    return apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))))
 
 
 def live(apply_it, dashboard="sales"):
