@@ -112,7 +112,7 @@ HTML += """
 </div>
 <div data-v-ops>x</div></div>
 """
-S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\n"
+S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\nconst SERX = [['cumqt', MO ? 'Cumulative target' : 'Cumulative ' + QL + ' target', C[0], 'dash', 'k.mql.cumqt']];\n"
 PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
 
 
@@ -145,7 +145,9 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     sv = h[h.index("<h2>Are we on target?</h2>"):h.index('<div data-v-ops>')]
     heads = re.findall(r"<h2>([^<]*)", sv)
     assert heads == ["Are we on target?", "How did we get here?", "How did leads progress?", "Channel performance", "What do we need next?"]                       # the five sections, in order
-    assert "MQL detail" not in sv and "by job role" not in sv and "ch-mkchan\"" not in sv and "Lead label: MQL leads created in period" in sv and "⊘ filter</span> <span" in sv      # removed from Summary; the donut renamed; the badge on Contacts needed
+    assert "MQL detail" not in sv and "by job role" not in sv and "ch-mkchan\"" not in sv and "⊘ filter</span> <span" in sv and 'data-draw="mks_cap"' in sv and 'data-draw="mks_month"' in sv      # removed from Summary; the badge on Contacts needed; the new month chart and capacity panel
+    assert "Lead label: MQL leads created in period" in h and "Lead label: MQL leads created in period" not in sv and 'id="ch-mklife"' in h and 'id="ch-mklife"' not in sv and h.index('id="ch-mklab"') < h.index("<h2>Contact Detail</h2>")   # the donut (renamed) and New / Engaged by month moved to Operational
+    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and '"mqls-by-month-channel"' in s1
     assert h.index('id="ch-mkchan"') < h.index("<h2>Contact Detail</h2>") and "Channel performance (contacts)" in h and "channel-performance-leads" in s1 and '"lead-progression"' in s1 and "/*ATTR-V10*/" in s2
     assert PA.apply(out) == out
 
@@ -264,7 +266,7 @@ class El {
   insertRow() { const r = new El('tr'); this.children.push(r); return r; }
   insertCell() { const c = new El('td'); this.children.push(c); return c; }
 }
-const document = { createElement: (t) => new El(t) };
+const document = { createElement: (t) => new El(t), createTextNode: (t) => { const e = new El('#text'); e.textContent = t; return e; } };
 const window = {};
 const draws = {}, D = (name, ids, fn) => { draws[name] = fn; };
 const params = { chan: null };
@@ -274,6 +276,8 @@ const L = { rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB', { 
 const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15', codeName = (c) => c;
 const mkWin = () => ({ from0: '2026-10-01', upto: '2026-12-15', got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
 const mkSum = (k, ms) => (ms === 'g0' ? ({ new: 4012, engaged: 752 })[k] : ({ new: 3000, engaged: 30 })[k]);
+const mkRates = () => ({ rEM: 0.2, rNE: 0.5 }), mkCapChart = () => {}, mkCapCalc = () => null;
+L.mqlTarget = () => 100;
 const mkTgt = (ms) => (ms === 'f' ? 1984 : 316), mkAddM = (d, n) => (+d.slice(0, 4) + Math.round(n / 12)) + d.slice(4);
 %JS%
 const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].textContent, t.children[2].textContent, t.title]); };
@@ -284,6 +288,10 @@ const box = new El('div'); draws['mks_chan'](box);
 out.top = box.children[0].textContent; out.outside = box.children[box.children.length - 1].textContent;
 out.table = box.children[1].children[0].children[0].children[0].children.map((th) => th.textContent);
 params.chan = 'Events'; out.eventsOnly = tiles('mks_row2'); params.chan = null;
+const walk = (e, f) => { f(e); e.children.forEach((c) => walk(c, f)); };
+const mo = new El('div'); draws['mks_month'](mo); out.segs = []; walk(mo, (e) => { if (e.title) out.segs.push(e.title); });
+walk(mo, (e) => { if (e.title && e.title.startsWith('Events:') && e.handlers.click && params.chan === null) e.handlers.click(); }); out.chanAfterClick = params.chan; params.chan = null;
+const cp = new El('div'); draws['mks_cap'](cp); out.cap = cp.children.map((c) => c.textContent);
 const pg = new El('div'); draws['mks_prog'](pg); out.prog = pg.children.map((r) => (r.children.length ? r.children.map((c) => c.textContent).join(' | ') : r.textContent));
 console.log(JSON.stringify(out));
 """
@@ -341,6 +349,8 @@ def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic
     assert out["table"][0] == "Channel" and "MQLs ▼" in out["table"] and out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700") and "Undated cost (all periods): £9" in out["outside"]
     assert out["prog"][0].startswith("MQL · 3") and out["prog"][1].startswith("SQL · 2 · 67% of MQL") and out["prog"][2].startswith("Opportunity · 2 · 100% of SQL") and out["prog"][3].startswith("Won · 2 · 100% of Opportunity")
     assert "1 still in stage · median 22 d in stage" in out["prog"][0] and out["prog"][-1].startswith("Leads from this period are on average ")
+    assert out["segs"] == ["Events: 2 MQLs in 2026-10", "Email: 1 MQLs in 2026-11"] and out["chanAfterClick"] == "Events"      # stacked by channel; a click on a segment filters to that channel
+    assert out["cap"][0] == "1,197 MQLs still needed this FY" and out["cap"][1] == "Contacts needed per month for the 10 months left: 599 Engaged · 1,197 New"
     only = {t[0].replace("⊘ filter", ""): t for t in out["eventsOnly"]}
     assert only["Spend vs return"][1] == "£300 spent → £1,700 won" and only["Open pipeline"][1] == "£300" and only["Best channel"][1] == "Events"   # a channel chip filters the tiles that follow it; Best channel ignores it
 

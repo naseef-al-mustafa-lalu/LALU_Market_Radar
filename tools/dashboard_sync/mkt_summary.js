@@ -164,3 +164,41 @@ D('mks_prog', ['lead_attr', 'deal_lead'], (el) => {
   note.textContent = g.age === null ? 'No leads created in this period' : 'Leads from this period are on average ' + L.n(Math.round(g.age)) + ' days old';
   el.appendChild(note);
 });
+/* MQLs by month, split by channel: stacked bars of the MQL leads created in each month of the period; a click on a segment filters to that channel. */
+const MK_COL = ['#378ADD', '#1D9E75', '#BA7517', '#7F77DD', '#D85A30', '#D4537E', '#888780'];
+D('mks_month', ['lead_attr'], (el) => {
+  el.replaceChildren();
+  const { lo, hi } = mkRange(), LD = (ATA().leads) || {}, sel = dash.params().chan, names = MK_CHAN.map((x) => x[0]).concat([MK_UNK]), months = [];
+  for (let m = lo.slice(0, 7); m <= hi.slice(0, 7); m = L.shift(m, 1)) months.push(m);
+  const by = new Map(months.map((m) => [m, new Map()]));
+  Object.keys(LD).forEach((id) => { const a = LD[id]; if (!a.mq || !a.cr || a.cr < lo || a.cr > hi) return; const m = by.get(a.cr.slice(0, 7)), ch = mkChanOf(a.c); if (m) m.set(ch, (m.get(ch) || 0) + 1); });
+  const sum = (m) => d3.sum([...by.get(m).values()]), max = d3.max(months, sum) || 1;
+  const leg = document.createElement('p'); leg.className = 'lx-leg';
+  names.forEach((n, i) => { const sp = document.createElement('span'), sw = document.createElement('i'); sw.style.background = MK_COL[i % MK_COL.length]; sp.appendChild(sw); sp.appendChild(document.createTextNode(n)); if (sel && sel !== n) sp.className = 'off'; sp.style.cursor = 'pointer'; sp.addEventListener('click', () => dash.setParams({ chan: sel === n ? null : n })); leg.appendChild(sp); });
+  el.appendChild(leg);
+  const chart = document.createElement('div'); chart.style.display = 'flex'; chart.style.alignItems = 'flex-end'; chart.style.gap = '8px'; chart.style.height = '170px';
+  months.forEach((m) => {
+    const col = document.createElement('div'); col.style.flex = '1'; col.style.display = 'flex'; col.style.flexDirection = 'column'; col.style.justifyContent = 'flex-end'; col.style.textAlign = 'center';
+    const tot = document.createElement('small'); tot.textContent = L.n(sum(m)); col.appendChild(tot);
+    names.slice().reverse().forEach((n) => {
+      const v = by.get(m).get(n) || 0; if (!v) return;
+      const seg = document.createElement('div'); seg.style.height = Math.max(2, v / max * 120) + 'px'; seg.style.background = MK_COL[names.indexOf(n) % MK_COL.length]; seg.style.opacity = !sel || sel === n ? '1' : '.25'; seg.style.cursor = 'pointer';
+      seg.title = n + ': ' + L.n(v) + ' MQLs in ' + m; seg.addEventListener('click', () => dash.setParams({ chan: sel === n ? null : n })); col.appendChild(seg);
+    });
+    const lab = document.createElement('small'); lab.textContent = m.slice(5) + '/' + m.slice(2, 4); col.appendChild(lab); chart.appendChild(col);
+  });
+  el.appendChild(chart);
+});
+/* Contacts needed: the MQLs still needed this financial year and the contacts needed each month for the months left; the rates are the page's own (the last 12 months of new contacts) */
+D('mks_cap', ['mkt_daily', 'mkt_cohort', 'mql_leads_a', 'mql_leads_b', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => {
+  el.replaceChildren();
+  const today = ukd(new Date().toISOString()), fy0 = mkFyStart(), months = [];
+  for (let m = fy0.slice(0, 7); m <= (+fy0.slice(0, 4) + 1) + '-09'; m = L.shift(m, 1)) months.push(m);
+  const T = d3.sum(months, (m) => L.mqlTarget(m) || 0), got = mkCohort(fy0, today).tot.mqls, R = Math.max(0, T - got), left = months.filter((m) => m >= today.slice(0, 7)).length || 1;
+  const rt = mkRates(), nE = rt.rEM ? R / rt.rEM : null, nN = nE !== null && rt.rNE ? nE / rt.rNE : null;
+  const big = document.createElement('div'); big.id = 'mks-cap-big'; big.style.fontSize = '1.8rem'; big.style.fontWeight = '500'; big.textContent = L.n(Math.ceil(R)) + ' MQLs still needed this FY';
+  const sub = document.createElement('p'); sub.className = 'note'; sub.id = 'mks-cap-month';
+  sub.textContent = nE === null ? 'No Engaged to MQL rate yet' : 'Contacts needed per month for the ' + L.n(left) + ' months left: ' + L.n(Math.ceil(nE / left)) + ' Engaged' + (nN !== null ? ' · ' + L.n(Math.ceil(nN / left)) + ' New' : '');
+  el.appendChild(big); el.appendChild(sub);
+  const box = document.createElement('div'); el.appendChild(box); mkCapChart(box, mkCapCalc(), 'Targets show for periods inside this financial year');
+});
