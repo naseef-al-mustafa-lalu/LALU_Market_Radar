@@ -80,7 +80,7 @@ def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
     full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
     out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
     assert out["items"] == [{"id": "1", "code": "ev-a", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
-                            {"id": "2#1", "code": "web-1", "cost": 90}, {"id": "2#2", "code": "WEB-2", "cost": 90}, {"id": "2#3", "code": "web-3", "cost": 90},     # several slugs are split before the Cost lookup
+                            {"id": "2#1", "code": "web-1", "cost": 90}, {"id": "2#2", "code": "WEB-2"}, {"id": "2#3", "code": "web-3"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
                             {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
     assert "name" not in out["items"][0] and out["asof"] == "2099-01-20T00:00:00Z"
 
@@ -210,7 +210,7 @@ def test_marketing_events_pull_asks_for_events_with_a_slug_and_a_failure_is_only
     hub = _SearchHub()
     ds, why = ME.dataset(hub)
     assert why is None and ds["events"][0]["slug"] == "ev-a" and hub.bodies[0][0] == "/crm/v3/objects/0-54/search"
-    assert hub.bodies[0][1]["filterGroups"] == [{"filters": [{"propertyName": "event_slug", "operator": "HAS_PROPERTY"}]}]
+    assert hub.bodies[0][1]["filterGroups"] == [{"filters": [{"propertyName": "event_slug", "operator": "HAS_PROPERTY"}]}, {"filters": [{"propertyName": "hs_object_source_detail_1", "operator": "EQ", "value": "Contrast webinars"}]}]   # events with a slug, or webinars
     ds, why = ME.dataset(_SearchHub(fail=True))
     assert ds is None and "act_events not refreshed" in why
 
@@ -258,3 +258,20 @@ def test_codes_are_exact_keys_matched_to_the_board_after_trimming_ignoring_case_
 def test_lead_attr_labels_carry_the_recent_campaign_options():
     labels = dict(LABELS, options=dict(LABELS["options"], recent_campaign={"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}))
     assert SB.lead_attr(snap(), labels)["labels"]["rc"] == {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}
+
+
+def test_webinar_sessions_take_their_code_from_the_url_and_their_series_from_the_name():
+    from src import marketing_events as ME
+    W = "Contrast webinars"
+    u = "https://watch.getcontrast.io/register/"
+    rows = [{"hs_object_source_detail_1": W, "hs_event_url": u + "test-a-live-overview-1a104459", "hs_event_name": "Test A Live Overview", "hs_registrations": "5", "hs_cancellations": "1", "hs_attendees": "2",
+             "hs_start_datetime": "2099-03-02T12:45:00Z", "hs_end_datetime": "2099-03-02T13:00:00Z"},
+            {"hs_object_source_detail_1": W, "hs_event_url": u + "test-a-live-overview", "hs_event_name": "Copy of Test A Live Overview", "hs_registrations": "2", "hs_start_datetime": "2099-01-05T10:00:00Z", "hs_end_datetime": "2099-01-05T11:00:00Z"},
+            {"hs_object_source_detail_1": W, "hs_event_url": u + "test-a-live-overview", "hs_event_name": "Test A Live Overview", "hs_registrations": "3", "hs_attendees": "1", "hs_start_datetime": "2099-02-05T10:00:00Z", "hs_end_datetime": "2099-02-05T11:00:00Z"},
+            {"hs_object_source_detail_1": "Other source", "hs_event_url": u + "not-a-webinar", "hs_event_name": "x"}, {"hs_object_source_detail_1": W, "hs_event_url": "", "hs_event_name": "no url"}]
+    ev = {e["slug"]: e for e in ME.build(rows, asof="2099-01-20T00:00:00Z")["events"]}
+    assert set(ev) == {"test-a-live-overview-1a104459", "test-a-live-overview"}
+    assert ev["test-a-live-overview-1a104459"] == {"slug": "test-a-live-overview-1a104459", "name": "Test A Live Overview", "series": "Test A Live Overview", "start": "2099-03-02", "end": "2099-03-02", "regs": 4, "att": 2, "web": 1}
+    shared = ev["test-a-live-overview"]   # two events share one URL: added together; the series name has no leading "Copy of"
+    assert (shared["regs"], shared["att"], shared["start"], shared["end"], shared["series"], shared["web"]) == (5, 1, "2099-01-05", "2099-02-05", "Test A Live Overview", 1)
+    assert ME.url_slug("https://x.io/register/a-b-12345678/?utm=1") == "a-b-12345678" and ME.series_name("  copy of Name ") == "Name"

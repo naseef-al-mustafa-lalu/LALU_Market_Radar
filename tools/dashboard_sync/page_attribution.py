@@ -469,14 +469,15 @@ def apply_v6(page):
 # ---- seventh pass (Activity performance from HubSpot): every figure in the table is worked out here from lead_attr, deal_attr and act_events (HubSpot marketing events); the monday board gives Cost only.
 MARK_V7 = "/*ATTR-V7*/"
 NOTE_V7_PERF = [["Shows", "every campaign code (Lead Source Detail 2) found on a lead or a deal, and every HubSpot marketing event that has an event_slug, as Events, Webinars or Campaigns. Calculated by Atlas from HubSpot."],
-                ["Definitions", "Leads and Deals are those with the code, created in the Period. MQLs are those leads that started in the MQL pipeline or are in it now; MQL PuM is their Patient List Size. Won, Won PuM (contracted patient list size) and Won value are the closed-won deals; Open pipeline is the amount of open deals. Registrations are the HubSpot marketing event's registrations less cancellations, and Attended its attendance. Cost comes from the monday ROI board, matched to the code: it is the only thing read from monday. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost; a dash when Cost is blank or zero."],
+                ["Definitions", "Leads and Deals are those with the code, created in the Period. MQLs are those leads that started in the MQL pipeline or are in it now; MQL PuM is their Patient List Size. Won, Won PuM (contracted patient list size) and Won value are the closed-won deals; Open pipeline is the amount of open deals. Registrations are the HubSpot marketing event's registrations less cancellations, and Attended its attendance (a webinar series adds up its sessions). Cost comes from the monday ROI board, matched to the code: it is the only thing read from monday. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost; a dash when Cost is blank or zero."],
                 ["Codes", "a code is an exact key, never changed before it is grouped: an email lead's code is its contact's Recent Campaign value, a prospecting lead's its Prospecting Campaign value, an event's its event_slug. It is matched to the monday board's slugs after trimming, ignoring case. Leads and deals with no code are on one No campaign recorded row for each lead source category, with no Cost, so the table adds up to every lead."],
-                ["Sections", "Events: the code is a HubSpot marketing event's event_slug. Webinars: the leads' Lead Source Category is Webinar (each session under its own code until HubSpot's webinar events carry a slug and series; their Registrations and Attended show a dash). Campaigns: everything else, named by the marketing event, else the Prospecting Campaign option, else the Recent Campaign option, else its code."],
+                ["Sections", "Events: the code is a HubSpot marketing event's event_slug. Webinars: HubSpot's Contrast webinar events (a session's code is the last part of its URL; its series is its name without a leading Copy of; click a series to open its sessions), plus any code whose leads' Lead Source Category is Webinar. An older lead code without the 8-character suffix counts to the series, not to a session. Campaigns: everything else, named by the marketing event, else the Prospecting Campaign option, else the Recent Campaign option, else its code."],
                 ["Applies to", "the Period: a code shows when it has leads or deals created in it, or its event dates overlap it."]]
 NOTE_V7_TABLE = [["Click", "a row to list the leads whose Lead Source Detail 2 is its code; a heading to sort."],
                  ["Note", "Registrations and Attended show a dash where HubSpot has no marketing event for the code, or none recorded."]]
 
 ACTIVITY_V7_JS = MARK_A + MARK_V7 + r"""
+const actOpen = new Set();
 let actSel = null;
 const actWin = () => { const B = L.base(), all = L.rangeKey() === 'all' && !dash.params().month; return { all, lo: B.days ? B.days[0] : B[0] + '-01', hi: B.days ? B.days[1] : B[B.length - 1] + '-31' }; };
 const gbp0 = (v) => '£' + L.n(Math.round(v));
@@ -487,27 +488,54 @@ const actKey = (c) => String(c || '').trim().toLowerCase();   /* only to match t
 const actCost = () => new Map(((L.rows('mkt_activity') || {}).items || []).filter((x) => x.cost).map((x) => [actKey(x.code), x.cost]));
 const optLbl = (f, v) => (((ATA().labels || {})[f] || {})[v] || '');
 const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || optLbl('pc', code) || optLbl('rc', code) || code; };   /* marketing event, Prospecting Campaign, Recent Campaign, else the code */
+const FIG = ['leads', 'mqls', 'mql_pum', 'deals', 'won', 'won_pum', 'won_val', 'open'];
+/* webinars: a session is a marketing event (its code is its URL's last part); sessions are grouped into series by name; an older lead code without the 8-character suffix is the series' */
+const webBase = (s) => String(s).replace(/-[0-9a-f]{8}$/, '');
+const webSeries = () => {
+const ser = new Map(), slugs = new Map(), baseOf = new Map();
+actEv().filter((e) => e.web).forEach((e) => { const nm = e.series || e.name; if (!ser.has(nm)) ser.set(nm, { name: nm, sess: [], bases: new Set() }); ser.get(nm).sess.push(e); ser.get(nm).bases.add(webBase(e.slug)); slugs.set(e.slug, nm); });
+ser.forEach((g) => g.bases.forEach((b) => { const cur = baseOf.get(b); if (!cur || ser.get(cur).sess.length < g.sess.length || (ser.get(cur).sess.length === g.sess.length && g.name < cur)) baseOf.set(b, g.name); }));
+return { ser, slugs, baseOf };
+};
 const actRows = (w) => {
-const LD = ATA().leads || {}, DL = (L.rows('deal_attr') || {}).deals || {}, cost = actCost(), by = new Map();
+const LD = ATA().leads || {}, DL = (L.rows('deal_attr') || {}).deals || {}, cost = actCost(), by = new Map(), WS = webSeries();
 const get = (c) => { if (!by.has(c)) by.set(c, { code: c, nc: false, cat: '', leads: 0, mqls: 0, mql_pum: 0, deals: 0, won: 0, won_pum: 0, won_val: 0, open: 0, web: false, nl: 0 }); return by.get(c); };
 const inWin = (d) => w.all || (!!d && d >= w.lo && d <= w.hi);
 const key = (a) => (a.d2 ? a.d2 : '~' + (a.c || ''));   /* a lead or deal with no code: one row for its lead source category */
 Object.keys(LD).forEach((id) => { const a = LD[id], r = get(key(a)); if (!a.d2) { r.nc = true; r.cat = a.c || ''; } if (a.c === 'Webinar') r.web = true; r.nl += 1; if (!inWin(a.cr)) return; r.leads += 1; if (a.mq) { r.mqls += 1; r.mql_pum += a.pl || 0; } });
 Object.keys(DL).forEach((id) => { const a = DL[id], r = get(key(a)); if (!a.d2) { r.nc = true; r.cat = a.c || ''; } if (!inWin(a.cr)) return; r.deals += 1; if (a.st === 'won') { r.won += 1; r.won_pum += a.cp || 0; r.won_val += a.am || 0; } else if (a.st === 'open') r.open += a.am || 0; });
 actEv().forEach((e) => { get(e.slug).ev = e; });
-const out = [];
-by.forEach((r) => {
-const e = r.ev, overlap = !!e && !!e.start && e.start <= w.hi && (e.end || e.start) >= w.lo;
-if (!(w.all || r.leads || r.deals || overlap)) return;
-out.push(Object.assign(r, { name: r.nc ? 'No campaign recorded' + (r.cat ? ' · ' + atLbl('c', r.cat) : '') : codeName(r.code), group: e ? 'Events' : (r.web || r.cat === 'Webinar' ? 'Webinars' : 'Campaigns'), start: e ? e.start : '', end: e ? e.end : '', regs: e ? e.regs : undefined, att: e ? e.att : undefined, cost: r.nc ? undefined : cost.get(actKey(r.code)), id: r.code }));
+const overlap = (e) => !!e && !!e.start && e.start <= w.hi && (e.end || e.start) >= w.lo;
+const fin = (r, e) => Object.assign(r, { name: r.nc ? 'No campaign recorded' + (r.cat ? ' · ' + atLbl('c', r.cat) : '') : codeName(r.code), start: e ? e.start : '', end: e ? e.end : '', regs: e ? e.regs : undefined, att: e ? e.att : undefined, cost: r.nc ? undefined : cost.get(actKey(r.code)), id: r.code });
+const out = [], inSeries = new Set(), kids = new Map();
+/* webinar series: the sessions, plus the older codes that are a series' own */
+WS.ser.forEach((g, nm) => {
+const codes = g.sess.map((e) => e.slug);
+by.forEach((r, c) => { if (!r.nc && !WS.slugs.has(c) && WS.baseOf.get(c) === nm) codes.push(c); });
+const rows = codes.map((c) => { inSeries.add(c); const r = get(c); return fin(r, r.ev); });
+const s = { code: 'series:' + nm, id: 'series:' + nm, name: nm, group: 'Webinars', series: true, codes, leads: 0, mqls: 0, mql_pum: 0, deals: 0, won: 0, won_pum: 0, won_val: 0, open: 0, regs: 0, att: 0, cost: undefined, start: '', end: '' };
+rows.forEach((r) => { FIG.forEach((k) => { s[k] += r[k]; }); if (w.all || overlap(r.ev)) { s.regs += r.regs || 0; s.att += r.att || 0; }   /* a session counts when its dates are in the Period */ if (r.cost) s.cost = (s.cost || 0) + r.cost; if (r.start && (!s.start || r.start < s.start)) s.start = r.start; if (r.end && r.end > s.end) s.end = r.end; });
+kids.set(s.id, rows.filter((r) => w.all || r.leads || r.deals || overlap(r.ev)).sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.leads - a.leads || a.name.localeCompare(b.name)).map((r) => Object.assign(r, { sess: true, group: 'Webinars', id: r.code })));
+if (w.all || s.leads || s.deals || rows.some((r) => overlap(r.ev))) out.push(s);
 });
-return out.sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.leads - a.leads || a.name.localeCompare(b.name));
+by.forEach((r, c) => {
+if (inSeries.has(c)) return;
+const e = r.ev;
+if (!(w.all || r.leads || r.deals || overlap(e))) return;
+const web = !!(e && e.web) || r.web || r.cat === 'Webinar';
+const row = fin(r, e);
+out.push(Object.assign(row, { group: e && !e.web ? 'Events' : (web ? 'Webinars' : 'Campaigns') }));
+if (web) { row.regs = row.regs || 0; row.att = row.att || 0; }   /* a webinar shows numbers, never a dash */
+});
+out.sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.leads - a.leads || a.name.localeCompare(b.name));
+out.kids = kids;
+return out;
 };
-const actCols = () => {
+const actCols = (open) => {
 const c = (h, k, f) => ({ h, num: 1, f: (r) => (r.foot && r[k] === undefined ? '' : (f || actNum)(r[k])), s: (r) => (r[k] === undefined || r[k] === null ? -1 : r[k]) });
 const ratio = (h, f) => ({ h, num: 1, f: (r) => { const v = f(r); return v === null ? '–' : v.txt; }, s: (r) => { const v = f(r); return v === null ? -1 : v.n; } });
 const per = (den) => (r) => (!r.cost || !r[den] ? null : { n: r.cost / r[den], txt: gbp2(r.cost / r[den]) });
-return [{ h: 'Name', w: 260, min: 140, f: (r) => r.name, s: (r) => r.name },
+return [{ h: 'Name', w: 260, min: 140, f: (r) => (r.sess ? '↳ ' + (r.start ? r.start + ' ' : '') + r.name : (r.series ? (open.has(r.id) ? '▾ ' : '▸ ') : '') + r.name), s: (r) => r.name },
 { h: 'Dates', f: (r) => (r.foot ? '' : r.start ? r.start + (r.end && r.end !== r.start ? ' – ' + r.end : '') : '–'), s: (r) => r.start || '' },
 c('Registrations', 'regs'), c('Attended', 'att'), c('Leads', 'leads'), c('MQLs', 'mqls'), c('MQL PuM', 'mql_pum'), c('Deals', 'deals'), c('Won', 'won'), c('Won PuM', 'won_pum'),
 c('Won value', 'won_val', (v) => (v === undefined || v === null ? '–' : gbp0(v))), c('Open pipeline', 'open', (v) => (v === undefined || v === null ? '–' : gbp0(v))),
@@ -521,25 +549,28 @@ el.replaceChildren();
 const nn = document.createElement('div'); nn.className = 'note';
 nn.textContent = 'Calculated by Atlas from HubSpot leads, deals and marketing events. Cost is from the monday ROI board' + (A.asof ? ' (as of ' + A.asof.slice(0, 10) + ')' : '') + ' and is the only figure taken from it.';
 el.appendChild(nn);
-const items = actRows(w);
+const items = actRows(w), kids = items.kids;
 if (!items.length) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing in this Period'; el.appendChild(p); return; }
 const gt = (k) => d3.sum(items, (it) => it[k] || 0);
 const tn = document.createElement('div'); tn.className = 'note'; tn.id = 'tbl-activity-total'; tn.textContent = 'All sections: ' + L.n(gt('leads')) + ' leads, ' + L.n(gt('mqls')) + ' MQLs, ' + L.n(gt('deals')) + ' deals, ' + L.n(gt('won')) + ' won (the same leads as the Origination total for this Period).';
 el.appendChild(tn);
 ['Events', 'Webinars', 'Campaigns'].forEach((g) => {
-const rows = items.filter((it) => it.group === g);
-if (!rows.length) return;
-const sum = (k) => { const v = rows.map((it) => it[k]).filter((x) => x !== undefined && x !== null); return v.length ? d3.sum(v) : undefined; };
-const tot = { name: 'Total (' + L.n(rows.length) + ')', foot: true, regs: sum('regs'), att: sum('att'), leads: sum('leads'), mqls: sum('mqls'), mql_pum: sum('mql_pum'), deals: sum('deals'), won: sum('won'), won_pum: sum('won_pum'), won_val: sum('won_val'), open: sum('open'), cost: sum('cost') };
+const top = items.filter((it) => it.group === g);
+if (!top.length) return;
+const rows = [];
+top.forEach((it) => { rows.push(it); if (it.series && actOpen.has(it.id)) (kids.get(it.id) || []).forEach((k) => rows.push(k)); });
+const sum = (k) => { const v = top.map((it) => it[k]).filter((x) => x !== undefined && x !== null); return v.length ? d3.sum(v) : undefined; };
+const tot = { name: 'Total (' + L.n(top.length) + ')', foot: true, regs: sum('regs'), att: sum('att'), leads: sum('leads'), mqls: sum('mqls'), mql_pum: sum('mql_pum'), deals: sum('deals'), won: sum('won'), won_pum: sum('won_pum'), won_val: sum('won_val'), open: sum('open'), cost: sum('cost') };
 const h = document.createElement('h4'); h.textContent = g; el.appendChild(h);
 const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase(); el.appendChild(box);
-L.table(box, actCols(), rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel, onRow: (r) => { if (r.foot) return; actSel = r.id !== actSel ? r.id : null; draw(); } });
+L.table(box, actCols(actOpen), rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } actSel = r.id !== actSel ? r.id : null; draw(); } });
 });
 if (actSel) {
-const LD = ATA().leads || {}, nc = actSel.charAt(0) === '~', ids = Object.keys(LD).filter((i) => (nc ? !LD[i].d2 && (LD[i].c || '') === actSel.slice(1) : LD[i].d2 === actSel));
+const LD = ATA().leads || {}, nc = actSel.charAt(0) === '~', sr = items.find((x) => x.id === actSel && x.series), set = sr ? new Set(sr.codes) : null;
+const ids = Object.keys(LD).filter((i) => (nc ? !LD[i].d2 && (LD[i].c || '') === actSel.slice(1) : (set ? set.has(LD[i].d2) : LD[i].d2 === actSel)));
 const nm = new Map([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b'), L.rows('prosp_leads')).map((r) => [String(r.id), r]));
 const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, LD[i])).sort((a, b) => ((a.created || a.cr || '') < (b.created || b.cr || '') ? 1 : -1));
-const h = document.createElement('h4'); h.textContent = 'Leads from ' + (nc ? 'No campaign recorded' + (actSel.length > 1 ? ' · ' + atLbl('c', actSel.slice(1)) : '') : codeName(actSel)) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+const h = document.createElement('h4'); h.textContent = 'Leads from ' + (nc ? 'No campaign recorded' + (actSel.length > 1 ? ' · ' + atLbl('c', actSel.slice(1)) : '') : (sr ? sr.name : codeName(actSel))) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
 const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
 L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || r.cr || '–', s: (r) => r.created || r.cr || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
 { h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});
@@ -571,7 +602,7 @@ def apply_v7(page):
         raise SystemExit("page_attribution: the naming helpers were not found exactly once (%s)" % ((k1, k2, k3, k4),))
     before, after = before.replace("'mkt_activity'", "'act_events'"), after.replace("'mkt_activity'", "'act_events'")   # the other tables need the names of codes, no longer the board
     s2 = before + ACTIVITY_V7_JS + after
-    if re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b|\bactIn\b|\bactOpen\b", s2):
+    if re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b|\bactIn\b", s2):
         raise SystemExit("page_attribution: a removed activity helper is still referenced; nothing was written")
     s1, k = re.subn(r'"activity-performance": \[\[.*?\]\], "activity-table": \[\[.*?\]\],', '"activity-performance": ' + json.dumps(NOTE_V7_PERF, ensure_ascii=False) + ', "activity-table": ' + json.dumps(NOTE_V7_TABLE, ensure_ascii=False) + ',', scripts[n1], count=1, flags=re.S)
     if k != 1:

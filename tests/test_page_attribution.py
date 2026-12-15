@@ -139,7 +139,8 @@ const ATA = () => data.lead_attr;
 const atLbl = (f, v) => (v ? (((data.lead_attr.labels || {})[f] || {})[v] || v) : '');
 %JS%
 const w = actWin();
-console.log(JSON.stringify({ w, rows: actRows(w), all: actRows(Object.assign({}, w, { all: true })).map((r) => r.code), nameOf: codeName('nope') }));
+const rowsOut = actRows(w);
+console.log(JSON.stringify({ w, rows: rowsOut, kids: [...rowsOut.kids].map(([k, v]) => [k, v.map((r) => r.code)]), all: actRows(Object.assign({}, w, { all: true })).map((r) => r.code), nameOf: codeName('nope') }));
 """
 
 
@@ -175,7 +176,7 @@ def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
     e = rows["ev-1"]
     assert (e["group"], e["name"], e["regs"], e["leads"], e["mqls"], e["mql_pum"], e["deals"], e["won"], e["won_pum"], e["open"], e["cost"]) == ("Events", "The Event", 60, 3, 2, 1500, 3, 1, 8000, 2000, 3000)
     assert round(e["won_val"]) == 1000 and "att" not in e
-    assert rows["web-1"]["group"] == "Webinars" and "regs" not in rows["web-1"] and rows["web-1"]["name"] == "web-1"
+    assert rows["web-1"]["group"] == "Webinars" and rows["web-1"]["regs"] == 0 and rows["web-1"]["att"] == 0 and rows["web-1"]["name"] == "web-1"   # a webinar shows numbers, never a dash
     assert rows["leaflet_x"]["group"] == "Campaigns" and rows["leaflet_x"]["name"] == "Leaflet X 2026" and "cost" not in rows["leaflet_x"]
     assert "ev-3" in rows and rows["ev-3"]["leads"] == 0 and "ev-2" not in rows and "old-camp" not in rows   # an event overlapping the Period shows with no leads; outside it, and codes with nothing in the Period, do not
     nc = rows["~Import"]   # no code: one row for the lead source category, no Cost; its leads are counted with the rest
@@ -184,3 +185,24 @@ def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
     assert em["leads"] == 1 and em2["leads"] == 1 and em["name"] == "ICP Nov26 C04 Compliance" and em2["name"] == "icp | nov26-jan27 | c04 | compliance" and em["cost"] == 400 and em2["cost"] == 400
     assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp", "~Import", "ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance"} and out["nameOf"] == "nope"
     assert sum(r["leads"] for r in out["rows"]) == 3 + 1 + 1 + 2 + 2   # every lead created in the Period is on a row
+
+
+def test_webinar_series_group_their_sessions_and_the_older_codes_without_a_suffix():
+    la = lambda c, d2, cr, **k: dict({"c": c, "d2": d2, "cr": cr}, **k)  # noqa: E731
+    leads = {"1": la("Webinar", "web-a-1a104459", "2026-10-11"), "2": la("Webinar", "web-a-1a104459", "2026-10-12", mq=1, pl=100), "3": la("Webinar", "web-a-6b66406d", "2026-10-18"),
+             "4": la("Webinar", "web-a", "2026-10-02"), "5": la("Webinar", "web-a", "2026-10-03"),     # older codes without the suffix: the series', not a session's
+             "6": la("Webinar", "web-b", "2026-10-21"), "7": la("Webinar", "web-z", "2026-10-22")}
+    data = {"lead_attr": {"labels": {}, "leads": leads}, "deal_attr": {"labels": {}, "deals": {"20": {"d2": "web-a-6b66406d", "cr": "2026-10-19", "st": "won", "am": 100, "cp": 7}, "21": {"d2": "web-a", "cr": "2026-10-04", "st": "open", "am": 50}}},
+            "act_events": {"events": [{"slug": "web-a-1a104459", "name": "Series A", "series": "Series A", "start": "2026-10-10", "end": "2026-10-10", "regs": 2, "att": 1, "web": 1},
+                                      {"slug": "web-a-6b66406d", "name": "Series A", "series": "Series A", "start": "2026-10-17", "end": "2026-10-17", "regs": 3, "att": 2, "web": 1},
+                                      {"slug": "web-b", "name": "Series B", "series": "Series B", "start": "2026-10-20", "end": "2026-10-20", "regs": 5, "web": 1},
+                                      {"slug": "web-old", "name": "Series A", "series": "Series A", "start": "2025-01-01", "end": "2025-01-01", "regs": 9, "att": 9, "web": 1}]},   # last year: its registrations are not in this Period's series total
+            "mkt_activity": {"items": [{"code": "web-b", "cost": 50}]}}
+    out = _run_activity(data)
+    rows = {r["code"]: r for r in out["rows"]}
+    a = rows["series:Series A"]
+    assert (a["group"], a["leads"], a["mqls"], a["mql_pum"], a["deals"], a["won"], a["won_pum"], a["open"], a["regs"], a["att"], a["series"]) == ("Webinars", 5, 1, 100, 2, 1, 7, 50, 5, 3, True)   # sessions and the older code, added up
+    assert "web-a-1a104459" not in rows and "web-a" not in rows and "web-a-6b66406d" not in rows       # folded into the series, not listed twice
+    assert sorted(dict(out["kids"])["series:Series A"]) == ["web-a", "web-a-1a104459", "web-a-6b66406d"]  # open it to see them (the session from last year is outside the Period)
+    b, z = rows["series:Series B"], rows["web-z"]
+    assert (b["leads"], b["regs"], b["cost"], b["att"]) == (1, 5, 50, 0) and (z["group"], z["leads"], z["regs"], z["att"]) == ("Webinars", 1, 0, 0)   # no dash: numbers
