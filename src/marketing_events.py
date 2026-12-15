@@ -47,4 +47,4 @@ def dataset(hub):
     try:
         return build(search_rows(hub, OBJ, [[f("event_slug", "HAS_PROPERTY")]], PROPS)), None
     except Exception as e:   # an extra pull: its failure must not stop the rest of the sync
-        return None, "act_events not refreshed: %s" % type(e).__name__
+        return None, "act_events not refreshed: %s" % str(e)[:200]   # HubSpot's status and message (no token or record is in it): the reason has to be readable

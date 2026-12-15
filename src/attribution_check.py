@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-from . import activity as ACT, monday_activity
+from . import activity as ACT, marketing_events, monday_activity
 from .common import Rest
 from .dashboard_controls import f as hs_filter, search_total
 from .hubspot_sync import Hub
@@ -129,7 +129,7 @@ def main(mode="live"):
     activity, lead_attr, prosp, deal_attr, events = published(rest, "mkt_activity"), published(rest, "lead_attr"), published(rest, "prosp_leads"), published(rest, "deal_attr"), published(rest, "act_events")
     for name, v in (("mkt_activity", activity), ("lead_attr", lead_attr), ("prosp_leads", prosp), ("act_events", events)):
         check(v is not None, f"{name} is published")
-    if None in (activity, lead_attr, prosp, events):
+    if None in (activity, lead_attr, prosp):   # act_events may be missing: that is reported, and the HubSpot read below says why
         sys.exit(1)
     check(bool(activity.get("asof")), "mkt_activity carries its 'as of' date")
     page = published(rest, "_page")
@@ -153,6 +153,10 @@ def main(mode="live"):
             for n, k, a, b in bad:
                 check(False, f"mkt_activity item {n}: {k} published {a}, board {b}")
             check(not bad, f"all {len(activity.get('items', []))} mkt_activity entries agree with the board (Cost, and its Leads, MQLs, Deals, Won kept for comparison)")
+        ds, why = marketing_events.dataset(hub)   # the sync's own pull, read-only: counts and HubSpot's reason, never an event
+        check(ds is not None, "the HubSpot marketing events can be read" + ("" if ds else f" ({why})"))
+        if ds is not None:
+            check(bool(ds["events"]), f"{len(ds['events'])} marketing events carry an event_slug")
         per = leads_per_slug(lead_attr)
         off = 0
         for n, (slug, got) in enumerate(sorted(per.items()), 1):

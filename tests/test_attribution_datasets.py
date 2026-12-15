@@ -256,5 +256,5 @@ def test_codes_are_exact_keys_matched_to_the_board_after_trimming_ignoring_case_
 
 
 def test_lead_attr_labels_carry_the_recent_campaign_options():
-    labels = dict(LABELS, options=dict(LABELS["options"], recent_um_campaign={"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}))
+    labels = dict(LABELS, options=dict(LABELS["options"], recent_campaign={"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}))
     assert SB.lead_attr(snap(), labels)["labels"]["rc"] == {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}
