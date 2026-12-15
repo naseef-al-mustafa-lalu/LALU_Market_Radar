@@ -340,7 +340,7 @@ def test_marketing_summary_cohort_figures_tiles_and_channel_table_from_synthetic
     assert [t[0].replace("⊘ filter", "") for t in out["vol"]] == ["New contacts", "Engaged contacts", "MQLs vs target", "MQL → SQL"] and [t[0] for t in out["money"]] == ["Open pipeline", "Won to date", "Spend vs return", "Best channel⊘ filter"]   # eight tiles, four to a row
     assert vol["New contacts"][1] == "4,012" and vol["New contacts"][2] == "▲ 34% · Contacts" and vol["Engaged contacts"][1] == "752" and vol["Engaged contacts"][2] == "– · Contacts"   # the arrow comes first, as on the other pages; last year's engaged was under 50: a dash
     assert badges == ["New contacts⊘ filter", "Engaged contacts⊘ filter", "MQLs vs target⊘ filter"] and all(t[4] == ["lx-at pill-fixed"] for t in out["vol"] if "⊘ filter" in t[0])   # the tiles that ignore filters say so, with the page's own pill
-    assert vol["MQLs vs target"][1] == "3 MQLs | 0% Of FY [cv-low cv-bad]" and vol["MQLs vs target"][2] == "– · Leads · Behind: 316 due by today · 350 PuM"   # two values as the page's multi-value tiles do; 2 MQLs a year ago: under 50, so a dash
+    assert vol["MQLs vs target"][1] == "3 MQLs | 0% Of FY [cv-low cv-bad]" and vol["MQLs vs target"][2] == "– · Leads · Behind by 313 (316 due by today) · 350 PuM"   # two values as the page's multi-value tiles do; 2 MQLs a year ago: under 50, so a dash
     assert vol["MQL → SQL"][1] == "33%"
     money = {t[0].replace("⊘ filter", ""): t for t in out["money"]}
     assert money["Open pipeline"][1] == "£300" and money["Won to date"][1] == "£1,700 Won | 1,000 PuM" and money["Won to date"][2] == "3 deals"

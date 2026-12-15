@@ -1,4 +1,4 @@
-/*ATTR-V9*//*ATTR-V10*//*ATTR-V11*/
+/*ATTR-V9*//*ATTR-V10*//*ATTR-V11*//*ATTR-V12*/
 /* Marketing Summary, brief v1 (PR 2): every figure is worked out here from HubSpot data (lead_attr, deal_lead, act_events); monday gives Cost only.
    Lead cohort = leads created in the selected period in the MQL or Prospecting pipeline (now or when created). */
 const MK_MQL = 'lead-pipeline-id', MK_PRO = '1654501563', MK_UNK = 'Unknown (should be 0)', MK_NOLEADS = 'Cost with no leads yet';
@@ -82,7 +82,7 @@ D('mks_row1', ['mkt_daily', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activit
   const nw = mkSum('new', w.got0), en = mkSum('engaged', w.got0), full = mkTgt(w.full), due = mkTgt(w.got), cls = (r) => (r >= 1 ? 'cv-good' : r >= 0.9 ? 'cv-mid' : 'cv-low cv-bad');
   mkTileEl(el, 'New contacts', L.n(nw), 'Contacts', 'Contacts that entered New in the selected period. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [nw, mkSum('new', ms2)] });
   mkTileEl(el, 'Engaged contacts', L.n(en), 'Contacts', 'Contacts that entered Engaged in the selected period. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [en, mkSum('engaged', ms2)] });
-  const fy = w.from0 === mkFyStart() && full ? 'Of FY' : 'Of target', pace = !full ? 'Targets show for periods inside this financial year' : (cur.tot.mqls >= due ? 'Ahead: ' : 'Behind: ') + L.n(Math.round(due)) + ' due by today';
+  const fy = w.from0 === mkFyStart() && full ? 'Of FY' : 'Of target', dueN = Math.round(due), pace = !full ? 'Targets show for periods inside this financial year' : (cur.tot.mqls >= dueN ? 'Ahead by ' + L.n(cur.tot.mqls - dueN) : 'Behind by ' + L.n(dueN - cur.tot.mqls)) + ' (' + L.n(dueN) + ' due by today)';
   mkTileEl(el, 'MQLs vs target', [['MQLs', L.n(cur.tot.mqls)]].concat(full ? [[fy, L.pct(cur.tot.mqls / full), due ? cls(cur.tot.mqls / due) : '']] : []), 'Leads · ' + pace + ' · ' + L.n(mkOrgSum(cur.tot.pumM)) + ' PuM',
     'MQL leads created in the selected period (started in the MQL pipeline or in it now) against the full-period target. Due by today is the target spread evenly over the days so far. PuM counts each organisation once. The arrow compares with the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { badge: '⊘ filter', delta: [cur.tot.mqls, prev.tot.mqls] });
   mkTileEl(el, 'MQL → SQL', s.mqls ? L.pct(s.sql / s.mqls) : 'no MQLs', 'Leads', 'MQLs that reached SQL (call scheduled or later) divided by the MQLs, for leads created in the selected period.');

@@ -118,6 +118,9 @@ def cohort_notes(deal_lead, lead_attr, events, board, today):
     two = sorted(i for i, d in deals.items() if d.get("mp"))
     if two:
         out.append("deals: %d deals have two primary leads (credited to the earliest-created): %s" % (len(two), ", ".join(two)))
+    ex = (board or {}).get("excluded") or []
+    if ex:
+        out.append("cost: £%s of monday Cost on %d items is not counted because the Status is not Approved or Done: %s" % (format(round(sum(e["cost"] for e in ex)), ","), len(ex), ", ".join("%s (%s)" % (e["code"], e["status"]) for e in sorted(ex, key=lambda e: e["code"]))))
     dates = cost_dates(board, events, lead_attr)
     costs = {i["code"]: i["cost"] for i in (board or {}).get("items") or [] if i.get("cost")}
     by_monday = sorted(c for c, d in dates.items() if d[1] == "monday")

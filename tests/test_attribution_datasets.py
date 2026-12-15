@@ -79,7 +79,7 @@ ITEMS = [
 def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
     full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
     full["items"][0]["start"] = "2099-02-03"
-    out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
+    out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250, status="Approved"), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, status="Done", sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
     assert out["items"] == [{"id": "1", "code": "ev-a", "name": "Test Event", "date": "2099-02-03", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
                             {"id": "2#1", "code": "web-1", "name": "Test Webinar Series", "date": "2099-01-03", "cost": 90}, {"id": "2#2", "code": "WEB-2", "name": "Test Webinar Series", "date": "2099-01-03"}, {"id": "2#3", "code": "web-3", "name": "Test Webinar Series", "date": "2099-01-03"},     # several slugs are split before the Cost lookup; the Cost is counted once, on the first
                             {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
@@ -336,3 +336,16 @@ def test_cohort_notes_count_unattributed_won_deals_two_primary_leads_and_cost_da
     assert n[1] == "deals: 1 deals have two primary leads (credited to the earliest-created): 5"
     assert n[2] == "cost: £50 of monday Cost on 1 codes is dated by monday's own date (no HubSpot event, no HubSpot lead): from-monday"
     assert n[3] == "cost: £70 of monday Cost on 1 codes has no date at all (no HubSpot event, no HubSpot lead, no monday date): no-date"
+
+
+def test_a_cost_counts_only_on_an_approved_or_done_item_and_the_rest_are_listed():
+    from src import activity as ACT
+    base = {"id": "1", "name": "N", "group": "Events", "start": "2099-01-01"}
+    items = [dict(base, id="1", slug="a", cost=100, status="Approved"), dict(base, id="2", slug="b", cost=200, status="Done"), dict(base, id="3", slug="c", cost=300, status="Declined"),
+             dict(base, id="4", slug="d", cost=400, status="Under Review"), dict(base, id="5", slug="e", cost=500), dict(base, id="6", slug="f", status="Declined"), dict(base, id="7", slug="g, h", cost=50, status="Pipeline")]
+    out = MA.reduce({"items": items, "asof": "x", "board": 1})
+    cost = {e["code"]: e.get("cost") for e in out["items"]}
+    assert cost["a"] == 100 and cost["b"] == 200 and all(cost[c] is None for c in "cdefgh")                     # only Approved or Done is spend; the others are quotes
+    assert out["excluded"] == [{"code": "c", "cost": 300, "status": "Declined"}, {"code": "d", "cost": 400, "status": "Under Review"}, {"code": "e", "cost": 500, "status": "(blank)"}, {"code": "g", "cost": 50, "status": "Pipeline"}]   # an item with no Cost is not listed
+    n = ACT.cohort_notes({"deals": {}}, {"leads": {}}, {"events": []}, out, __import__("datetime").date(2099, 12, 15))
+    assert any(x == "cost: £1,250 of monday Cost on 4 items is not counted because the Status is not Approved or Done: c (Declined), d (Under Review), e ((blank)), g (Pipeline)" for x in n)
