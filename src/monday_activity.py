@@ -107,14 +107,16 @@ def _codes(rec):
 
 
 def reduce(full):
-    """The published `mkt_activity`: [{id, code, cost?, ref}] from the board's full read (see build). An item with one slug carries its Cost; an item listing several slugs (a webinar series) leaves them
-    to its sessions, whose own slugs are entries of their own with the board's counts for comparison. Names, groups, series and dates of the board are dropped."""
+    """The published `mkt_activity`: [{id, code, cost?, ref?}] from the board's full read (see build). A slug cell can hold several comma-separated slugs (a webinar series): each is split out and carries the
+    item's Cost. An item with one slug also carries the board's counts (ref), and every session's own slug is an entry with the board's counts for the comparison in the run notes. Names, groups,
+    series and dates of the board are dropped."""
     out = []
     for it in full.get("items", []):
         codes = _codes(it)
-        ref = {k: it[k] for k in FIGS if k in it}
-        if len(codes) == 1:
-            e = {"id": it["id"], "code": codes[0], "ref": ref}
+        for n, c in enumerate(codes):
+            e = {"id": it["id"] if len(codes) == 1 else "%s#%d" % (it["id"], n + 1), "code": c}
+            if len(codes) == 1:
+                e["ref"] = {k: it[k] for k in FIGS if k in it}
             if it.get("cost"):
                 e["cost"] = it["cost"]
             out.append(e)

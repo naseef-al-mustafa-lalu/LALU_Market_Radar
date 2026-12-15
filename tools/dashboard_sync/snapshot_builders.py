@@ -355,6 +355,7 @@ def _attr_labels(labels, extra):
     opts = labels.get("options") or {}
     out = {k: dict(opts.get(p) or {}) for k, p in list(ATTR_PROPS.items()) + [(k, p) for k, p in extra if k != "op"]}
     out["op"] = dict(labels.get("pipelines") or {})
+    out["rc"] = dict(opts.get("recent_um_campaign") or {})   # the Recent Campaign options: email leads carry that value as their code, as it is
     out["group"] = dict(SOURCE_GROUP)
     return out
 

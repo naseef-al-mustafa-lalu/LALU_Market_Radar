@@ -158,16 +158,17 @@ def _run_activity(data):
 
 def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
     data = {
-        "lead_attr": {"labels": {"pc": {"leaflet_x": "Leaflet X 2026"}}, "leads": {
+        "lead_attr": {"labels": {"pc": {"leaflet_x": "Leaflet X 2026"}, "rc": {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}, "c": {"Import": "Import"}}, "leads": {
             "1": {"c": "Event", "d2": "ev-1", "cr": "2026-10-10", "mq": 1, "pl": 1000}, "2": {"c": "Event", "d2": "ev-1", "cr": "2026-10-11", "mq": 1, "pl": 500},
             "3": {"c": "Event", "d2": "ev-1", "cr": "2026-10-12"}, "4": {"c": "Event", "d2": "ev-1", "cr": "2025-10-12", "mq": 1, "pl": 99},   # last year: outside the Period
-            "5": {"c": "Webinar", "d2": "web-1", "cr": "2026-11-02"}, "6": {"c": "Import", "d2": "leaflet_x", "cr": "2026-11-03"}, "7": {"c": "Import", "d2": "old-camp", "cr": "2025-01-01"}, "8": {"c": "Import"}}},
+            "5": {"c": "Webinar", "d2": "web-1", "cr": "2026-11-02"}, "6": {"c": "Import", "d2": "leaflet_x", "cr": "2026-11-03"}, "7": {"c": "Import", "d2": "old-camp", "cr": "2025-01-01"}, "8": {"c": "Import", "cr": "2026-11-05"}, "9": {"c": "Import", "cr": "2026-11-06", "mq": 1, "pl": 10},
+            "10": {"c": "Email Marketing", "d2": "ICP | Nov26-Jan27 | C04 | Compliance", "cr": "2026-11-07"}, "11": {"c": "Email Marketing", "d2": "icp | nov26-jan27 | c04 | compliance", "cr": "2026-11-08"}}},
         "deal_attr": {"labels": {}, "deals": {"20": {"d2": "ev-1", "cr": "2026-10-20", "st": "won", "am": 1000.4, "cp": 8000}, "21": {"d2": "ev-1", "cr": "2026-10-21", "st": "open", "am": 2000}, "22": {"d2": "ev-1", "cr": "2026-10-22", "st": "lost", "am": 7},
                                                 "23": {"d2": "ev-1", "cr": "2025-10-22", "st": "won", "am": 9, "cp": 9}}},
         "act_events": {"events": [{"slug": "ev-1", "name": "The Event", "series": "S", "start": "2026-10-07", "end": "2026-10-07", "regs": 60},
                                   {"slug": "ev-2", "name": "Not yet", "series": "S", "start": "2027-04-01", "end": "2027-04-01", "regs": 0},
                                   {"slug": "ev-3", "name": "Overlap only", "series": "S", "start": "2026-10-30", "end": "2026-11-02"}]},
-        "mkt_activity": {"asof": "2026-12-15", "items": [{"code": "ev-1", "cost": 3000, "ref": {"leads": 999}}, {"code": "leaflet_x"}]},
+        "mkt_activity": {"asof": "2026-12-15", "items": [{"code": " EV-1 ", "cost": 3000, "ref": {"leads": 999}}, {"code": "leaflet_x"}, {"code": "ICP | Nov26-Jan27 | C04 | Compliance", "cost": 400}]},
     }
     out = _run_activity(data)
     rows = {r["code"]: r for r in out["rows"]}
@@ -177,4 +178,9 @@ def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
     assert rows["web-1"]["group"] == "Webinars" and "regs" not in rows["web-1"] and rows["web-1"]["name"] == "web-1"
     assert rows["leaflet_x"]["group"] == "Campaigns" and rows["leaflet_x"]["name"] == "Leaflet X 2026" and "cost" not in rows["leaflet_x"]
     assert "ev-3" in rows and rows["ev-3"]["leads"] == 0 and "ev-2" not in rows and "old-camp" not in rows   # an event overlapping the Period shows with no leads; outside it, and codes with nothing in the Period, do not
-    assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp"} and out["nameOf"] == "nope"
+    nc = rows["~Import"]   # no code: one row for the lead source category, no Cost; its leads are counted with the rest
+    assert (nc["name"], nc["group"], nc["leads"], nc["mqls"], nc["mql_pum"]) == ("No campaign recorded · Import", "Campaigns", 2, 1, 10) and "cost" not in nc
+    em, em2 = rows["ICP | Nov26-Jan27 | C04 | Compliance"], rows["icp | nov26-jan27 | c04 | compliance"]   # exact keys: two codes differing only by case are two rows, both matched to the board's slug
+    assert em["leads"] == 1 and em2["leads"] == 1 and em["name"] == "ICP Nov26 C04 Compliance" and em2["name"] == "icp | nov26-jan27 | c04 | compliance" and em["cost"] == 400 and em2["cost"] == 400
+    assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp", "~Import", "ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance"} and out["nameOf"] == "nope"
+    assert sum(r["leads"] for r in out["rows"]) == 3 + 1 + 1 + 2 + 2   # every lead created in the Period is on a row

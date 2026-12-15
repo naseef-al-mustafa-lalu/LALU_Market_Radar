@@ -10,6 +10,7 @@ Atlas calculates every Activity performance figure from HubSpot; monday gives Co
 - `lead_attr` rows carry the created date, an MQL flag and the Patient List Size; `deal_attr` rows the created date, won, lost or open, amount and contracted patient list size.
 - `mkt_activity` is reduced to the code, its Cost and the board's own counts (kept only for comparison); the page reads Cost only (the field test now checks this).
 - Pre-publish: Atlas's figures against the board's counts are listed in the run notes (known causes marked), with the codes that have no monday item; they never block publishing.
+- A campaign code is an exact key (an email lead's Recent Campaign value, a prospecting lead's Prospecting Campaign value, an event's event_slug): never lowercased or slugified for grouping, matched to monday's slugs after trimming, ignoring case; several comma-separated slugs on a board item are split before the Cost lookup. Leads and deals with no code are on one "No campaign recorded" row per lead source category (no Cost), so the table's total equals every lead; the run notes warn if it does not equal HubSpot's lead count (all time and this month). Names: marketing event, then Prospecting Campaign option, then Recent Campaign option, then the code.
 - Webinar sessions have no slug or series in HubSpot yet: they are listed under their code with Registrations and Attended as a dash, until the marketing events carry them.
 - The two event reconciliation checks read HubSpot's own counts every run and block like the others (PR 129).
 

@@ -470,7 +470,8 @@ def apply_v6(page):
 MARK_V7 = "/*ATTR-V7*/"
 NOTE_V7_PERF = [["Shows", "every campaign code (Lead Source Detail 2) found on a lead or a deal, and every HubSpot marketing event that has an event_slug, as Events, Webinars or Campaigns. Calculated by Atlas from HubSpot."],
                 ["Definitions", "Leads and Deals are those with the code, created in the Period. MQLs are those leads that started in the MQL pipeline or are in it now; MQL PuM is their Patient List Size. Won, Won PuM (contracted patient list size) and Won value are the closed-won deals; Open pipeline is the amount of open deals. Registrations are the HubSpot marketing event's registrations less cancellations, and Attended its attendance. Cost comes from the monday ROI board, matched to the code: it is the only thing read from monday. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost; a dash when Cost is blank or zero."],
-                ["Sections", "Events: the code is a HubSpot marketing event's event_slug. Webinars: the leads' Lead Source Category is Webinar (each session under its own code until HubSpot's webinar events carry a slug and series; their Registrations and Attended show a dash). Campaigns: everything else, named by the Prospecting Campaign it matches, else by its code."],
+                ["Codes", "a code is an exact key, never changed before it is grouped: an email lead's code is its contact's Recent Campaign value, a prospecting lead's its Prospecting Campaign value, an event's its event_slug. It is matched to the monday board's slugs after trimming, ignoring case. Leads and deals with no code are on one No campaign recorded row for each lead source category, with no Cost, so the table adds up to every lead."],
+                ["Sections", "Events: the code is a HubSpot marketing event's event_slug. Webinars: the leads' Lead Source Category is Webinar (each session under its own code until HubSpot's webinar events carry a slug and series; their Registrations and Attended show a dash). Campaigns: everything else, named by the marketing event, else the Prospecting Campaign option, else the Recent Campaign option, else its code."],
                 ["Applies to", "the Period: a code shows when it has leads or deals created in it, or its event dates overlap it."]]
 NOTE_V7_TABLE = [["Click", "a row to list the leads whose Lead Source Detail 2 is its code; a heading to sort."],
                  ["Note", "Registrations and Attended show a dash where HubSpot has no marketing event for the code, or none recorded."]]
@@ -482,20 +483,23 @@ const gbp0 = (v) => '£' + L.n(Math.round(v));
 const gbp2 = (v) => '£' + L.n(Math.round(v * 100) / 100);
 const actNum = (v) => (v === undefined || v === null ? '–' : L.n(v));
 const actEv = () => ((L.rows('act_events') || {}).events || []);
-const actCost = () => new Map(((L.rows('mkt_activity') || {}).items || []).filter((x) => x.cost).map((x) => [x.code, x.cost]));
-const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || atLbl('pc', code) || code; };
+const actKey = (c) => String(c || '').trim().toLowerCase();   /* only to match the board's slugs: a code is otherwise an exact key */
+const actCost = () => new Map(((L.rows('mkt_activity') || {}).items || []).filter((x) => x.cost).map((x) => [actKey(x.code), x.cost]));
+const optLbl = (f, v) => (((ATA().labels || {})[f] || {})[v] || '');
+const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || optLbl('pc', code) || optLbl('rc', code) || code; };   /* marketing event, Prospecting Campaign, Recent Campaign, else the code */
 const actRows = (w) => {
 const LD = ATA().leads || {}, DL = (L.rows('deal_attr') || {}).deals || {}, cost = actCost(), by = new Map();
-const get = (c) => { if (!by.has(c)) by.set(c, { code: c, leads: 0, mqls: 0, mql_pum: 0, deals: 0, won: 0, won_pum: 0, won_val: 0, open: 0, web: false, nl: 0 }); return by.get(c); };
+const get = (c) => { if (!by.has(c)) by.set(c, { code: c, nc: false, cat: '', leads: 0, mqls: 0, mql_pum: 0, deals: 0, won: 0, won_pum: 0, won_val: 0, open: 0, web: false, nl: 0 }); return by.get(c); };
 const inWin = (d) => w.all || (!!d && d >= w.lo && d <= w.hi);
-Object.keys(LD).forEach((id) => { const a = LD[id]; if (!a.d2) return; const r = get(a.d2); if (a.c === 'Webinar') r.web = true; r.nl += 1; if (!inWin(a.cr)) return; r.leads += 1; if (a.mq) { r.mqls += 1; r.mql_pum += a.pl || 0; } });
-Object.keys(DL).forEach((id) => { const a = DL[id]; if (!a.d2) return; const r = get(a.d2); if (!inWin(a.cr)) return; r.deals += 1; if (a.st === 'won') { r.won += 1; r.won_pum += a.cp || 0; r.won_val += a.am || 0; } else if (a.st === 'open') r.open += a.am || 0; });
+const key = (a) => (a.d2 ? a.d2 : '~' + (a.c || ''));   /* a lead or deal with no code: one row for its lead source category */
+Object.keys(LD).forEach((id) => { const a = LD[id], r = get(key(a)); if (!a.d2) { r.nc = true; r.cat = a.c || ''; } if (a.c === 'Webinar') r.web = true; r.nl += 1; if (!inWin(a.cr)) return; r.leads += 1; if (a.mq) { r.mqls += 1; r.mql_pum += a.pl || 0; } });
+Object.keys(DL).forEach((id) => { const a = DL[id], r = get(key(a)); if (!a.d2) { r.nc = true; r.cat = a.c || ''; } if (!inWin(a.cr)) return; r.deals += 1; if (a.st === 'won') { r.won += 1; r.won_pum += a.cp || 0; r.won_val += a.am || 0; } else if (a.st === 'open') r.open += a.am || 0; });
 actEv().forEach((e) => { get(e.slug).ev = e; });
 const out = [];
 by.forEach((r) => {
 const e = r.ev, overlap = !!e && !!e.start && e.start <= w.hi && (e.end || e.start) >= w.lo;
 if (!(w.all || r.leads || r.deals || overlap)) return;
-out.push(Object.assign(r, { name: codeName(r.code), group: e ? 'Events' : (r.web ? 'Webinars' : 'Campaigns'), start: e ? e.start : '', end: e ? e.end : '', regs: e ? e.regs : undefined, att: e ? e.att : undefined, cost: cost.get(r.code), id: r.code }));
+out.push(Object.assign(r, { name: r.nc ? 'No campaign recorded' + (r.cat ? ' · ' + atLbl('c', r.cat) : '') : codeName(r.code), group: e ? 'Events' : (r.web || r.cat === 'Webinar' ? 'Webinars' : 'Campaigns'), start: e ? e.start : '', end: e ? e.end : '', regs: e ? e.regs : undefined, att: e ? e.att : undefined, cost: r.nc ? undefined : cost.get(actKey(r.code)), id: r.code }));
 });
 return out.sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.leads - a.leads || a.name.localeCompare(b.name));
 };
@@ -519,6 +523,9 @@ nn.textContent = 'Calculated by Atlas from HubSpot leads, deals and marketing ev
 el.appendChild(nn);
 const items = actRows(w);
 if (!items.length) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing in this Period'; el.appendChild(p); return; }
+const gt = (k) => d3.sum(items, (it) => it[k] || 0);
+const tn = document.createElement('div'); tn.className = 'note'; tn.id = 'tbl-activity-total'; tn.textContent = 'All sections: ' + L.n(gt('leads')) + ' leads, ' + L.n(gt('mqls')) + ' MQLs, ' + L.n(gt('deals')) + ' deals, ' + L.n(gt('won')) + ' won (the same leads as the Origination total for this Period).';
+el.appendChild(tn);
 ['Events', 'Webinars', 'Campaigns'].forEach((g) => {
 const rows = items.filter((it) => it.group === g);
 if (!rows.length) return;
@@ -529,10 +536,10 @@ const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerC
 L.table(box, actCols(), rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel, onRow: (r) => { if (r.foot) return; actSel = r.id !== actSel ? r.id : null; draw(); } });
 });
 if (actSel) {
-const LD = ATA().leads || {}, ids = Object.keys(LD).filter((i) => LD[i].d2 === actSel);
+const LD = ATA().leads || {}, nc = actSel.charAt(0) === '~', ids = Object.keys(LD).filter((i) => (nc ? !LD[i].d2 && (LD[i].c || '') === actSel.slice(1) : LD[i].d2 === actSel));
 const nm = new Map([].concat(L.rows('mql_leads_a'), L.rows('mql_leads_b'), L.rows('prosp_leads')).map((r) => [String(r.id), r]));
 const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, LD[i])).sort((a, b) => ((a.created || a.cr || '') < (b.created || b.cr || '') ? 1 : -1));
-const h = document.createElement('h4'); h.textContent = 'Leads from ' + codeName(actSel) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+const h = document.createElement('h4'); h.textContent = 'Leads from ' + (nc ? 'No campaign recorded' + (actSel.length > 1 ? ' · ' + atLbl('c', actSel.slice(1)) : '') : codeName(actSel)) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
 const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
 L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || r.cr || '–', s: (r) => r.created || r.cr || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
 { h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});

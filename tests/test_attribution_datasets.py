@@ -78,9 +78,10 @@ ITEMS = [
 
 def test_mkt_activity_is_cost_and_the_boards_counts_for_comparison_only():
     full = MA.build(ITEMS, asof="2099-01-20T00:00:00Z")
-    out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, web-2", sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
+    out = MA.reduce(dict(full, items=[dict(full["items"][0], slug="ev-a", cost=250), dict(full["items"][1], slug="web-1, WEB-2 ,web-3", cost=90, sessions=[dict(full["items"][1]["sessions"][0], slug="web-1")])]))
     assert out["items"] == [{"id": "1", "code": "ev-a", "ref": {"leads": 10, "mqls": 9, "mql_pum": 45000, "deals": 3, "won": 1, "won_pum": 5000, "won_val": 4000, "open": 8000, "regs": 12}, "cost": 250},
-                            {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a series listing several slugs leaves them to its sessions; no board name, group, series or date is kept
+                            {"id": "2#1", "code": "web-1", "cost": 90}, {"id": "2#2", "code": "WEB-2", "cost": 90}, {"id": "2#3", "code": "web-3", "cost": 90},     # several slugs are split before the Cost lookup
+                            {"id": "2:s1", "code": "web-1", "ref": {"regs": 4}}]      # a session's own slug carries the board's counts; no board name, group, series or date is kept
     assert "name" not in out["items"][0] and out["asof"] == "2099-01-20T00:00:00Z"
 
 
@@ -146,10 +147,11 @@ def test_pre_publish_checks_count_only_and_monday_is_a_warning():
     checks, warns = attribution_checks(hub, snap, out)
     assert [c["agree"] for c in checks] == [True, True]
     assert len(hub.bodies[0]["filterGroups"]) == 2           # in the Prospecting pipeline now, or created in it
-    assert warns == []                                       # Atlas's figures agree with the board's (ev-b has no leads in Atlas: it is not a code Atlas knows)
+    assert [w for w in warns if not w.startswith("activity: the Activity performance total")] == []   # Atlas's figures agree with the board's (ev-b has no leads in Atlas: it is not a code Atlas knows)
+    assert not any("(all time)" in w for w in warns) and any("total Leads (this month) is 0, the leads created in HubSpot are 1" in w for w in warns)   # all 3 leads are on rows (the one with no code on its category's row); the made-up dates are not this month
     out["mkt_activity"]["items"][0]["ref"]["leads"] = 9      # the board differs: a note, never a block
     checks, warns = attribution_checks(_Hub(1), snap, out)
-    assert [c["agree"] for c in checks] == [True, True] and len(warns) == 2 and "leads 2 (monday 9)" in warns[0] and "known causes" in warns[1]
+    assert [c["agree"] for c in checks] == [True, True] and "leads 2 (monday 9)" in warns[0] and "known causes" in warns[1]
     snap["lead"]["4"] = {}                                   # a lead with no attribution at all: the check fails
     checks, _ = attribution_checks(_Hub(2), snap, out)
     assert [c["agree"] for c in checks] == [False, False]
@@ -237,3 +239,22 @@ def test_activity_figures_and_the_run_note_comparison_with_the_board():
     board = {"items": [{"id": "1", "code": "x", "ref": {"leads": 1, "mqls": 1, "deals": 1}}]}
     w = ACT.warnings(la, da, None, board)
     assert w[0] == "activity x: Atlas leads 2 (monday 1)" and "known causes" in w[1] and "1 codes on leads or deals have no monday item (no cost): no-item" in w[2]
+
+
+def test_codes_are_exact_keys_matched_to_the_board_after_trimming_ignoring_case_and_no_code_rows_count():
+    from src import activity as ACT
+    la = {"leads": {"1": {"c": "Email Marketing", "d2": "ICP | Nov26-Jan27 | C04 | Compliance", "cr": "2099-01-01"}, "2": {"c": "Email Marketing", "d2": "icp | nov26-jan27 | c04 | compliance", "cr": "2099-01-02"},
+                    "3": {"c": "Email Marketing", "cr": "2099-01-03"}, "4": {"c": "Import", "cr": "2099-01-04", "mq": 1, "pl": 10}}}
+    da = {"deals": {"9": {"c": "Import", "cr": "2099-01-05", "st": "won", "am": 5, "cp": 50}}}
+    fig = ACT.figures(la, da, None)
+    assert set(fig) == {"ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance", "~Email Marketing", "~Import"}   # never lowercased or slugified: two codes, one row each
+    assert fig["~Import"]["leads"] == 1 and fig["~Import"]["deals"] == 1 and fig["~Import"]["won_pum"] == 50 and fig["~Email Marketing"]["leads"] == 1
+    board = {"items": [{"id": "1", "code": "  icp | NOV26-jan27 | c04 | compliance ", "ref": {"leads": 2}}]}
+    assert ACT.warnings(la, da, None, board) == []                  # both exact codes match the board's slug (trimmed, any case) and add up to its 2 leads; the no-code rows are not codes
+    assert ACT.total_warnings(la, da, None, 4, 4, "2099-01") == []
+    assert ACT.total_warnings(la, da, None, 5, 3, "2099-01") == ["activity: the Activity performance total Leads (all time) is 4, the leads created in HubSpot are 5", "activity: the Activity performance total Leads (this month) is 4, the leads created in HubSpot are 3"]
+
+
+def test_lead_attr_labels_carry_the_recent_campaign_options():
+    labels = dict(LABELS, options=dict(LABELS["options"], recent_um_campaign={"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}))
+    assert SB.lead_attr(snap(), labels)["labels"]["rc"] == {"ICP | Nov26-Jan27 | C04 | Compliance": "ICP Nov26 C04 Compliance"}

@@ -11,7 +11,7 @@ import tempfile
 from datetime import date, datetime, timezone
 
 from .common import Rest
-from .dashboard_controls import deliverable_counts, f as hs_filter, fetch_labels, live_controls, search_total, stage_counts, write_controls
+from .dashboard_controls import deliverable_counts, f as hs_filter, fetch_labels, live_controls, month_range, search_total, stage_counts, write_controls
 from .dashboard_pull import KINDS, snapshot
 from . import activity, marketing_events, monday_activity
 from .hubspot_sync import Hub
@@ -174,6 +174,9 @@ def attribution_checks(hub, snap, out):
     n_dash = len(out.get("prosp_leads") or [])
     checks.append({"name": "Prospecting pipeline leads in prosp_leads", "hubspot": n_hub, "dashboard": n_dash, "agree": n_hub == n_dash})
     warns += activity.warnings(out.get("lead_attr"), out.get("deal_attr"), out.get("act_events"), out.get("mkt_activity"))   # Atlas's figures against the monday board: notes only, never a block
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    lo, hi = month_range(month)
+    warns += activity.total_warnings(out.get("lead_attr"), out.get("deal_attr"), out.get("act_events"), len(snap["lead"]), search_total(hub, "leads", [[hs_filter("hs_createdate", "GTE", lo), hs_filter("hs_createdate", "LT", hi)]]), month)
     return checks, warns
 
 
