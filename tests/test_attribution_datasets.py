@@ -349,3 +349,11 @@ def test_a_cost_counts_only_on_an_approved_or_done_item_and_the_rest_are_listed(
     assert out["excluded"] == [{"code": "c", "cost": 300, "status": "Declined"}, {"code": "d", "cost": 400, "status": "Under Review"}, {"code": "e", "cost": 500, "status": "(blank)"}, {"code": "g", "cost": 50, "status": "Pipeline"}]   # an item with no Cost is not listed
     n = ACT.cohort_notes({"deals": {}}, {"leads": {}}, {"events": []}, out, __import__("datetime").date(2099, 12, 15))
     assert any(x == "cost: £1,250 of monday Cost on 4 items is not counted because the Status is not Approved or Done: c (Declined), d (Under Review), e ((blank)), g (Pipeline)" for x in n)
+
+
+def test_deal_lead_marks_new_business_deals_only_by_type_or_its_label():
+    from tools.dashboard_sync import snapshot_builders as SB
+    deal = lambda t=None, **k: dict({"createdate": "2026-10-01T00:00:00Z", "pipeline": "default", **({"dealtype": t} if t else {})}, **k)  # noqa: E731
+    snap = {"lead": {}, "deal": {"1": deal("newbusiness"), "2": deal("New Business GP eMR"), "3": deal("Existing Business - Freemium"), "4": deal("Renewal"), "5": deal(), "6": deal("nb_internal")}}
+    rows = SB.deal_lead(snap, {"options": {"dealtype": {"nb_internal": "New Business"}}})["deals"]
+    assert {i: r.get("nb") for i, r in rows.items()} == {"1": 1, "2": 1, "3": None, "4": None, "5": None, "6": 1}

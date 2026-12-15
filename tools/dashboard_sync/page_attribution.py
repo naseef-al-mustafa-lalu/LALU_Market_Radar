@@ -12,6 +12,7 @@ Sales:        the won, open and all-deals tables show Lead source and Origin fro
 Marketing:    'Marketing sourced or influenced' becomes 'Lead source group' and 'MQLs by converting activity' reads the lead's converting touch, both from lead_attr.
 Idempotent: each part is skipped when its marker is already in the page. Every old text it replaces must be found exactly once, or nothing is written."""
 import json
+import os
 import re
 import sys
 
@@ -653,6 +654,67 @@ def apply_v8(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- ninth pass (Marketing page brief, Summary): eight tiles, MQLs against target, the channel table (L.table), Lead progression (the page's funnel component) and Contacts needed, each under a question; the
+# contact-level cards that were on the Summary move to Operational; the code is mkt_summary.js
+MARK_MKS = "/*ATTR-MKS1*/"
+MKT_SUMMARY_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkt_summary.js"), encoding="utf-8").read()
+NOTE_CHAN = [["Shows", "every lead created in the selected period in the MQL or Prospecting pipeline, by lead source channel, with the New Business deals and cost that follow them. Calculated by Atlas from HubSpot; monday gives Cost only."],
+             ["Definitions", "MQLs are cohort leads that started in the MQL pipeline or are in it now. MQL → SQL is the MQLs that reached SQL (call scheduled or later) divided by the MQLs. Deals (won) are New Business deals whose primary lead (deal to lead association 583) is in the cohort, each counted once; Won to date is their won value today, so it will not match Sales, which shows deals closed in the period. PuM counts each organisation once. Cost is monday Cost on items with Status Approved or Done, in the period of the item’s Start Date. £/MQL and ROI use channels with a cost only."],
+             ["Outside the totals", "Won New Business deals closed in the period with no primary lead sit under the table; so does cost with no Start Date."],
+             ["Click", "a row to filter the tiles to that channel; click it again to clear. Headings sort."]]
+NOTE_PROGRESSION = [["Shows", "the MQL leads created in the selected period as they move MQL → SQL → Opportunity → Won."],
+                    ["Definitions", "SQL means a call has been scheduled (Discovery Call Scheduled, Completed or Qualified); a lead with a deal counts as having reached SQL. Opportunity is a lead with a New Business deal whose primary lead it is; Won a lead with a won deal. The tiles and table count deals, and also include deals from non-MQL leads; the line under the funnel gives the difference."]]
+MKS_TILES = ('<p class="note" id="mks-asof" data-draw="mks_asof" data-source="lead_attr"></p>\n<h2>Are we on target?</h2>\n'
+             '<section class="lx-tiles six r4w mid" aria-label="Contacts and MQLs" data-draw="mks_row1" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n'
+             '<section class="lx-tiles six r4w mid" aria-label="Pipeline and return" data-draw="mks_row2" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity"></section>\n')
+MKS_CSS = "[data-v-live]>.lx-grid:last-child{margin-bottom:0}.lx table tr.sel td{background:rgba(55,138,221,.12)}"
+
+
+def _card(body, cid):
+    m = re.search(r'<div class="lx-card[^"]*"><h3>(?:(?!</h3>).)*</h3><div class="lx-ch" id="%s"[^>]*></div></div>' % re.escape(cid), body, flags=re.S)
+    if not m:
+        raise SystemExit("page_attribution: the card %s was not found" % cid)
+    return m.group(0)
+
+
+def apply_v9(page):
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2, s1 = scripts[n2], scripts[n1]
+    if MARK_MKS in s2:   # an earlier version of the Summary logic: replaced as a whole
+        a, b = s2.index(MARK_MKS), s2.index("D('ch_mkstage', [")
+        s2 = s2[:a] + MKT_SUMMARY_JS + s2[b:]
+    else:
+        s2 = _once(s2, "D('ch_mkstage', [", MKT_SUMMARY_JS + "D('ch_mkstage', [", "the Marketing Summary logic")
+        s2 = _once(s2, "['cumqt', MO ? 'Cumulative target' :", "['cumqt', MO ? 'Expected pace' :", "the target line name")
+    for key, note in (("channel-performance-leads", NOTE_CHAN), ("lead-progression", NOTE_PROGRESSION)):
+        if '"%s"' % key not in s1:
+            s1 = _once(s1, '"actual-performance-and-pum-forecast":', '"%s": %s,"actual-performance-and-pum-forecast":' % (key, json.dumps(note, ensure_ascii=False)), "the " + key + " note")
+    if 'data-draw="mks_row1"' not in html:
+        a = html.index("<h2>Marketing Performance</h2>")
+        b = html.index("</div>\n<div data-v-ops>", a)
+        body = html[a:b]
+        cards = {k: _card(body, v) for k, v in {"mqlt": "ch-mkmqlt", "chan_c": "ch-mkchan", "life": "ch-mklife", "cap": "ch-mkcap", "lab": "ch-mklab"}.items()}
+        grid = lambda c, cls="lx-grid": '<div class="%s">\n%s\n</div>\n' % (cls, c)   # noqa: E731
+        wide = lambda c: re.sub(r'class="lx-card[^"]*"', 'class="lx-card wide"', c, count=1)   # noqa: E731
+        chan = ('<div class="lx-card wide"><h3>Channel performance <span class="lx-i" data-note="channel-performance-leads"></span></h3>'
+                '<div class="lx-ch" id="ch-mkchanl" data-draw="mks_chan" data-source="lead_attr deal_lead act_events mkt_activity"></div></div>')
+        prog = ('<div class="lx-card wide"><h3>Lead progression <span class="lx-i" data-note="lead-progression"></span></h3>'
+                '<div class="lx-ch" id="ch-mkprog" data-draw="mks_prog" data-source="lead_attr deal_lead"></div></div>')
+        cap = wide(cards["cap"]).replace("</div></div>", '</div><div class="lx-ch" id="ch-mkcapx" data-draw="mks_cap" data-source="mkt_daily mkt_cohort lead_attr deal_lead act_events mkt_activity"></div></div>', 1)
+        new_body = (MKS_TILES + '<h2>How did we get here?</h2>\n' + grid(wide(cards["mqlt"])) + '<h2>Which channels delivered?</h2>\n' + grid(chan) +
+                    '<h2>How did leads progress?</h2>\n' + grid(prog) + '<h2>What do we need next?</h2>\n' + grid(cap))
+        html = html[:a] + new_body + html[b:]
+        html = html.replace("</style>", MKS_CSS + "</style>", 1)
+        # moved to Operational (rebuilt in the next release): the contact-level channel card, New / Engaged by month and the lead label donut sit just before Contact Detail
+        lab = cards["lab"].replace("Lead label of MQLs", "Lead label: MQL leads created in period")
+        chc = wide(cards["chan_c"]).replace("<h3>Channel performance <span", "<h3>Channel performance (contacts) <span", 1)
+        html = _once(html, "<h2>Contact Detail</h2>", grid(chc) + grid(cards["life"]) + grid(lab, "lx-grid two") + "<h2>Contact Detail</h2>", "the end of the Operational activity section")
+    scripts[n1], scripts[n2] = s1, s2
+    return dict(page, html=html, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -751,7 +813,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))
+    return apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))
 
 
 def live(apply_it, dashboard="sales"):

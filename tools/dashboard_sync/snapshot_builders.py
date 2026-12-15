@@ -419,14 +419,22 @@ def deal_attr(snap, labels=None):
     return {"note": ATTR_NOTE + " cr created, st won, lost or open, am amount, cp contracted patient list size.", "labels": _attr_labels(labels, DEAL_EXTRA), "deals": rows}
 
 
+def is_new_business(d, types=None):
+    """True for a New Business deal: its Deal Type (or the label of that option) reads New Business ("newbusiness", "New Business GP eMR" ...). A deal with no type is not New Business."""
+    raw = str(d.get("dealtype") or "")
+    text = raw + " " + str((types or {}).get(raw) or "")
+    return bool(re.search(r"new\s*business", text, re.I))
+
+
 def deal_lead(snap, labels=None):
     """{note, deals: {deal id: {cr, st, am, cp, cd, pp, co, pl?, mp?}}}: every deal with its primary lead (the lead linked with the primary association, deal to lead type 583). A deal with two primary leads is credited to the
     earliest-created one and flagged (mp 1); a deal with no primary lead in the snapshot has no pl (an unattributed deal). cr created, st won, lost or open, am amount, cp contracted patient list size (else the
     patient list size), cd close date, pp pipeline, co organisation (its first company, else itself, so PuM is counted once per organisation)."""
     leads, rows = snap["lead"], {}
+    types = ((labels or {}).get("options") or {}).get("dealtype") or {}
     for i, d in sorted(snap["deal"].items(), key=lambda x: int(x[0])):
         a = d.get("_assoc") or {}
-        row = {"cr": _date_utc(d.get("createdate")), "st": _deal_figs(d).get("st"), "am": _num(d.get("amount")), "pp": d.get("pipeline") or "", "co": _org(d, "d" + str(i))}
+        row = {"cr": _date_utc(d.get("createdate")), "st": _deal_figs(d).get("st"), "am": _num(d.get("amount")), "pp": d.get("pipeline") or "", "co": _org(d, "d" + str(i)), "nb": 1 if is_new_business(d, types) else None}
         cp = d.get("contracted_patient_list_size") or d.get("patient_list_size")
         if cp:
             row["cp"] = _num(cp)
@@ -439,7 +447,7 @@ def deal_lead(snap, labels=None):
                 row["mp"] = 1
         rows[i] = {k: v for k, v in row.items() if v not in ("", None)}
     return {"note": "Each deal once, by id, with its primary lead (pl): the lead linked as the primary lead (association 583). mp 1 = more than one primary lead (the earliest-created is credited). "
-                    "No pl = an unattributed deal. cr created, st won/lost/open, am amount, cp contracted patient list size, cd close date, pp pipeline, co organisation.", "deals": rows}
+                    "No pl = an unattributed deal. nb 1 = a New Business deal (the Marketing figures count these only). cr created, st won/lost/open, am amount, cp contracted patient list size, cd close date, pp pipeline, co organisation.", "deals": rows}
 
 
 def prosp_leads(snap, labels=None):
