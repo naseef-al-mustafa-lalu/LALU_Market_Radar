@@ -28,7 +28,7 @@ RELEASE_KEY = "attribution_release_expected"
 OLD_FIELDS = re.compile(r"(?<![A-Za-z0-9_])(?<!lead_)(?<!deal_)(um_lt_source_\w+|source_category|um_source_detail_1|recent_um_campaign|ft_source_\w+|lt_source_\w+|marketing_lead_source\w*)(?![A-Za-z0-9_])")
 # what the page reads from the old source datasets and their keys (the Sales chart read r.src / r.fsrc / r.fsd of the deal rows through a first / last touch switch)
 OLD_PAGE = re.compile(r"\bfsrc\b|\bfsd\b|dtouch|mktouch|\bmkLT\b|mkt_mql_lt|okSrc\(r\.|\.(?:fd|ld)\b|data-seg=\"?tsrc|First touch|Latest touch|Last touch")
-MONDAY_FIELD = re.compile(r"\.(?:ref|leads|mqls|mql_pum|deals|won|won_pum|won_val|open|regs|att|name|series|type|start|end|group|sessions|slug|id)\b")   # what the board holds besides Cost
+MONDAY_FIELD = re.compile(r"\.(?:ref|leads|mqls|mql_pum|deals|won|won_pum|won_val|open|regs|att|series|type|start|end|group|sessions|slug|id)\b")   # what the board holds besides Cost and the item's name (a label)
 OLD_EXEMPT = re.compile(r"event_contacts|tbl_evrev|tbl_hsrecon|'event_deals', 'deals_won'|event_deals: \(\)")   # the old event checks, until the old fields are retired
 BUILDER_NAMES = ("ATTR_PROPS", "SOURCE_GROUP", "_attr", "_attr_labels", "lead_attr", "deal_attr", "prosp_leads")
 
@@ -52,7 +52,7 @@ def field_test(page, builders_text, monday_text=""):
     for where, t in texts:
         for m in OLD_PAGE.finditer(t):
             bad.append((where, m.group(0)))
-        for m in re.finditer(r"rows\('mkt_activity'\)", t):   # the one place the page reads the board: its Cost (the rest of that line must not touch another field)
+        for m in re.finditer(r"rows\('mkt_activity'\)", t):   # the page reads the board for its Cost and its item name (a label); the rest of that line must not touch another field
             if MONDAY_FIELD.search(t[m.start():].split("\n")[0]):
                 bad.append((where, "a monday field other than cost"))
         for m in re.finditer(r"event_deals", t):

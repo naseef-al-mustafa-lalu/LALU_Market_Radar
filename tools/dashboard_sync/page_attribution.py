@@ -615,6 +615,44 @@ def apply_v7(page):
     return dict(page, html=html, scripts=scripts)
 
 
+# ---- eighth pass: the row's list uses the row's Period; a code is named by the monday item whose slug matches when HubSpot has no name for it (label only); the other tables get the board's dataset for that
+MARK_V8 = "/*ATTR-V8*/"
+CODENAME_V7 = "const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || optLbl('pc', code) || optLbl('rc', code) || code; };   /* marketing event, Prospecting Campaign, Recent Campaign, else the code */"
+CODENAME_V8 = (MARK_V8 + "\nconst actNames = () => new Map(((L.rows('mkt_activity') || {}).items || []).filter((x) => x.name).map((x) => [actKey(x.code), x.name]));   /* a label only: the item's name, never a figure */\n"
+               "const codeName = (code) => { if (!code) return '–'; const e = actEv().find((x) => x.slug === code); return (e && e.name) || optLbl('pc', code) || optLbl('rc', code) || actNames().get(actKey(code)) || code; };   /* marketing event, Prospecting Campaign, Recent Campaign, monday item name, else the code */")
+LEADIDS_JS = r"""const actLeadIds = (sel, items, w) => {
+const LD = ATA().leads || {}, nc = sel.charAt(0) === '~', sr = items.find((x) => x.id === sel && x.series), set = sr ? new Set(sr.codes) : null;
+const inW = (d) => w.all || (!!d && d >= w.lo && d <= w.hi);   /* the same Period as the row's counts */
+return Object.keys(LD).filter((i) => inW(LD[i].cr) && (nc ? !LD[i].d2 && (LD[i].c || '') === sel.slice(1) : (set ? set.has(LD[i].d2) : LD[i].d2 === sel)));
+};
+"""
+IDS_V7 = "const ids = Object.keys(LD).filter((i) => (nc ? !LD[i].d2 && (LD[i].c || '') === actSel.slice(1) : (set ? set.has(LD[i].d2) : LD[i].d2 === actSel)));"
+NAMES_OLD = "named by the marketing event, else the Prospecting Campaign option, else the Recent Campaign option, else its code."
+NAMES_NEW = "named by the marketing event, else the Prospecting Campaign option, else the Recent Campaign option, else the name of the monday item whose slug matches (a label only), else its code."
+COST_OLD = "it is the only thing read from monday."
+COST_NEW = "it is the only figure read from monday (an item's name is used only as a label when HubSpot has no name for the code)."
+LIST_OLD = "a row to list the leads whose Lead Source Detail 2 is its code;"
+LIST_NEW = "a row to list the leads whose Lead Source Detail 2 is its code, created in the Period;"
+
+
+def apply_v8(page):
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2, s1 = scripts[n2], scripts[n1]
+    if MARK_V8 in s2:
+        return page
+    s2 = _once(s2, CODENAME_V7, CODENAME_V8, "the code name helper")
+    s2 = _once(s2, IDS_V7, "const ids = actLeadIds(actSel, items, w);", "the row's lead list")
+    s2 = _once(s2, "D('tbl_activity', [", LEADIDS_JS + "D('tbl_activity', [", "the activity table")
+    s2 = re.sub(r"'act_events'(?!, 'mkt_activity')", "'act_events', 'mkt_activity'", s2)   # every table that names a code needs the board's dataset for the label
+    html = re.sub(r'(data-source="[^"]*?\bact_events\b)(?![^"]*\bmkt_activity\b)', r"\1 mkt_activity", html)
+    for old, new in ((NAMES_OLD, NAMES_NEW), (COST_OLD, COST_NEW), (LIST_OLD, LIST_NEW)):
+        s1 = _once(s1, old, new, "the activity note")
+    scripts[n1], scripts[n2] = s1, s2
+    return dict(page, html=html, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -713,7 +751,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))
+    return apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))
 
 
 def live(apply_it, dashboard="sales"):

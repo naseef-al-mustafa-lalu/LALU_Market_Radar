@@ -96,7 +96,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert 'data-seg="tsrc"' not in h and 'data-seg="mktouch"' not in h and 'data-seg="dtouch"' not in h and 'data-draw="tbl_origgroup"' in h and 'data-draw="tbl_wongroup"' in h
     assert "mk-srcgroup" not in h and "What Turned Them into MQLs" not in h and "tbl_leadsrc" not in h
     assert "(contact-level)" in h and h.count("(contact-level)") == 3 and "marketing source filter" not in h and "Lead and deal source" in h
-    assert "Latest touch source" not in s2 and "'lead_attr', 'act_events'];" in s2 and "SBS = ['strat_leads', 'lead_attr', 'act_events']" in s2
+    assert "Latest touch source" not in s2 and "'lead_attr', 'act_events', 'mkt_activity'];" in s2 and "SBS = ['strat_leads', 'lead_attr', 'act_events', 'mkt_activity']" in s2
     assert "window.__dealKeys" in s0 and "fsrc" not in s0 and "fsrc" not in s2 and "dtouch" not in s2 and "mkLT" not in s2 and "mkt_mql_lt" not in s2 and "okSrc(r.fc)" not in s2
     assert s2.count("srcPass(r, ") == 5 and "leadGroupTable" in s2 and "data-seg=tsrc" not in s2
     assert "lead_attr" in h.split('data-draw="tbl_sb_det"')[1].split(">")[0] and "deal_attr" in h.split('data-draw="tbl_adeals"')[1].split(">")[0] and "deal_attr" in h.split('data-draw="ch_dsrc"')[1].split(">")[0]
@@ -105,8 +105,8 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     # Activity performance is calculated from HubSpot; monday gives Cost only, and no monday item name is used anywhere
     assert "/*ATTR-V7*/" in s2 and "const actRows" in s2 and "act_events" in h.split('data-draw="tbl_activity"')[1].split(">")[0] and "mkt_activity" in h.split('data-draw="tbl_activity"')[1].split(">")[0]
     assert not re.search(r"\bactSlugs\b|\bactItem\b|\bactAllSlugs\b", s2) and "const campName = (slug) => (slug ? codeName(slug)" in s2 and "const prCamp = (c) => (c ? codeName(c)" in s2
-    assert s2.count("rows('mkt_activity')") == 2 and "x.cost" in s2 and "monday ROI board as of" not in s2   # the cost lookup, and the as-of date shown above the table
-    assert "mkt_activity" not in re.sub(r'data-draw="tbl_activity"[^>]*>', "", h) and '"Webinars: the leads' not in s1 and "Calculated by Atlas from HubSpot" in s1
+    assert s2.count("rows('mkt_activity')") == 3 and "x.cost" in s2 and "x.name" in s2 and "monday ROI board as of" not in s2   # the cost lookup, and the as-of date shown above the table
+    assert all("mkt_activity" in m for m in re.findall(r'data-source="([^"]*\bact_events\b[^"]*)"', h)) and "'act_events', 'mkt_activity', 'mkt_activity'" not in s2 and '"Webinars: the leads' not in s1 and "Calculated by Atlas from HubSpot" in s1
     from src.attribution_check import field_test
     assert field_test(out, "") == []
     assert ("page script 2", "a monday field other than cost") in field_test(dict(out, scripts=out["scripts"][:2] + [s2 + "\nconst bad = L.rows('mkt_activity').items.map((x) => x.leads);\n"]), "")
@@ -140,7 +140,8 @@ const atLbl = (f, v) => (v ? (((data.lead_attr.labels || {})[f] || {})[v] || v) 
 %JS%
 const w = actWin();
 const rowsOut = actRows(w);
-console.log(JSON.stringify({ w, rows: rowsOut, kids: [...rowsOut.kids].map(([k, v]) => [k, v.map((r) => r.code)]), all: actRows(Object.assign({}, w, { all: true })).map((r) => r.code), nameOf: codeName('nope') }));
+const listOf = (sel) => actLeadIds(sel, rowsOut, w).sort();
+console.log(JSON.stringify({ lists: { ev: listOf('ev-1'), series: listOf('series:Series A'), nocode: listOf('~Import'), all: actLeadIds('ev-1', rowsOut, Object.assign({}, w, { all: true })).sort() }, w, rows: rowsOut, kids: [...rowsOut.kids].map(([k, v]) => [k, v.map((r) => r.code)]), all: actRows(Object.assign({}, w, { all: true })).map((r) => r.code), nameOf: codeName('nope'), oldName: codeName('old-camp') }));
 """
 
 
@@ -150,7 +151,8 @@ def _run_activity(data):
     import subprocess
     if not shutil.which("node"):
         pytest.skip("node is not installed")
-    js = PA.ACTIVITY_V7_JS
+    s2 = PA.apply(PAGE)["scripts"][2]   # the table as the live page gets it: the seventh pass and the eighth on top
+    js = s2[s2.index("/*ATTR-V7*/"):s2.index("/*ATTR-PROSP*/")]
     src = NODE_HARNESS.replace("%DATA%", json.dumps(data)).replace("%JS%", js)
     r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr[-400:]
@@ -169,7 +171,7 @@ def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
         "act_events": {"events": [{"slug": "ev-1", "name": "The Event", "series": "S", "start": "2026-10-07", "end": "2026-10-07", "regs": 60},
                                   {"slug": "ev-2", "name": "Not yet", "series": "S", "start": "2027-04-01", "end": "2027-04-01", "regs": 0},
                                   {"slug": "ev-3", "name": "Overlap only", "series": "S", "start": "2026-10-30", "end": "2026-11-02"}]},
-        "mkt_activity": {"asof": "2026-12-15", "items": [{"code": " EV-1 ", "cost": 3000, "ref": {"leads": 999}}, {"code": "leaflet_x"}, {"code": "ICP | Nov26-Jan27 | C04 | Compliance", "cost": 400}]},
+        "mkt_activity": {"asof": "2026-12-15", "items": [{"code": " EV-1 ", "cost": 3000, "ref": {"leads": 999}}, {"code": "leaflet_x", "name": "Never used: HubSpot names it"}, {"code": "ICP | Nov26-Jan27 | C04 | Compliance", "cost": 400, "name": "ICP board name"}, {"code": " Old-Camp ", "name": "Old Camp (board name)"}]},
     }
     out = _run_activity(data)
     rows = {r["code"]: r for r in out["rows"]}
@@ -182,9 +184,10 @@ def test_activity_table_is_worked_out_from_hubspot_with_cost_only_from_monday():
     nc = rows["~Import"]   # no code: one row for the lead source category, no Cost; its leads are counted with the rest
     assert (nc["name"], nc["group"], nc["leads"], nc["mqls"], nc["mql_pum"]) == ("No campaign recorded · Import", "Campaigns", 2, 1, 10) and "cost" not in nc
     em, em2 = rows["ICP | Nov26-Jan27 | C04 | Compliance"], rows["icp | nov26-jan27 | c04 | compliance"]   # exact keys: two codes differing only by case are two rows, both matched to the board's slug
-    assert em["leads"] == 1 and em2["leads"] == 1 and em["name"] == "ICP Nov26 C04 Compliance" and em2["name"] == "icp | nov26-jan27 | c04 | compliance" and em["cost"] == 400 and em2["cost"] == 400
-    assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp", "~Import", "ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance"} and out["nameOf"] == "nope"
+    assert em["leads"] == 1 and em2["leads"] == 1 and em["name"] == "ICP Nov26 C04 Compliance" and em2["name"] == "ICP board name" and em["cost"] == 400 and em2["cost"] == 400
+    assert set(out["all"]) == {"ev-1", "ev-2", "ev-3", "web-1", "leaflet_x", "old-camp", "~Import", "ICP | Nov26-Jan27 | C04 | Compliance", "icp | nov26-jan27 | c04 | compliance"} and out["nameOf"] == "nope" and out["oldName"] == "Old Camp (board name)"   # the board's item name, matched trimmed and ignoring case, only when HubSpot has no name
     assert sum(r["leads"] for r in out["rows"]) == 3 + 1 + 1 + 2 + 2   # every lead created in the Period is on a row
+    assert out["lists"]["ev"] == ["1", "2", "3"] and out["lists"]["all"] == ["1", "2", "3", "4"] and out["lists"]["nocode"] == ["8", "9"]   # a row's list is its Period's leads (lead 4 is from last year): as many as the row's Leads
 
 
 def test_webinar_series_group_their_sessions_and_the_older_codes_without_a_suffix():
