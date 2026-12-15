@@ -194,24 +194,32 @@ def test_marketing_events_registrations_less_cancellations_one_per_slug():
     assert ev["ev-b"]["regs"] == 60 and "att" not in ev["ev-b"] and ev["ev-c"]["regs"] == 0 and len(ev) == 3
 
 
-class _SearchHub:
+class _ApiHub:
+    """HubSpot's Marketing Events API as it answers: pages of events, the next page named by paging.next.after."""
     def __init__(self, fail=False):
-        self.fail, self.bodies = fail, []
+        self.fail, self.calls = fail, []
 
-    def call(self, method, path, json=None):
+    def call(self, method, path, params=None, json=None):
         if self.fail:
             raise RuntimeError("down")
-        self.bodies.append((path, json))
-        return {"results": [{"properties": {"event_slug": "ev-a", "hs_event_name": "A", "hs_registrations": "3"}}]}
+        self.calls.append((method, path, params))
+        ev = {"eventName": "A", "registrants": 3, "cancellations": 1, "attendees": 2, "startDateTime": "2099-01-07T07:00:00Z", "endDateTime": "2099-01-07T09:00:00Z", "appInfo": {"name": "Other app"},
+              "customProperties": [{"name": "event_slug", "value": "ev-a"}, {"name": "event_series", "value": "S"}]}
+        web = {"eventName": "Copy of Web", "registrants": 5, "cancellations": 0, "eventUrl": "https://watch.getcontrast.io/register/web-1-abcdef12", "appInfo": {"name": "Contrast webinars"}, "customProperties": []}
+        if not (params or {}).get("after"):
+            return {"results": [ev], "paging": {"next": {"after": "2"}}}
+        return {"results": [web]}
 
 
-def test_marketing_events_pull_asks_for_events_with_a_slug_and_a_failure_is_only_a_note():
+def test_marketing_events_are_read_from_the_marketing_events_api_in_pages_and_a_failure_is_only_a_note():
     from src import marketing_events as ME
-    hub = _SearchHub()
+    hub = _ApiHub()
     ds, why = ME.dataset(hub)
-    assert why is None and ds["events"][0]["slug"] == "ev-a" and hub.bodies[0][0] == "/crm/v3/objects/0-54/search"
-    assert hub.bodies[0][1]["filterGroups"] == [{"filters": [{"propertyName": "event_slug", "operator": "HAS_PROPERTY"}]}, {"filters": [{"propertyName": "hs_object_source_detail_1", "operator": "EQ", "value": "Contrast webinars"}]}]   # events with a slug, or webinars
-    ds, why = ME.dataset(_SearchHub(fail=True))
+    assert why is None and [c[1] for c in hub.calls] == ["/marketing/v3/marketing-events/"] * 2 and hub.calls[1][2]["after"] == "2" and hub.calls[0][2]["limit"] == 100
+    ev = {e["slug"]: e for e in ds["events"]}
+    assert ev["ev-a"] == {"slug": "ev-a", "name": "A", "series": "S", "start": "2099-01-07", "end": "2099-01-07", "regs": 2, "att": 2}   # registrants less cancellations
+    assert ev["web-1-abcdef12"]["series"] == "Web" and ev["web-1-abcdef12"]["regs"] == 5 and ev["web-1-abcdef12"]["web"] == 1   # the app is the source: Contrast webinars
+    ds, why = ME.dataset(_ApiHub(fail=True))
     assert ds is None and "act_events not refreshed" in why
 
 
