@@ -317,7 +317,7 @@ def contacts_step(rest, contacts, existing, records, stats, rejects):
     if noemail:
         try:
             now_iso = datetime.now(timezone.utc).isoformat()
-            rest.upsert_changed("contact_noemail", [{"source": "oscar", "ref": str(c["contact_urn"]), "ods_code": c["ods_code"], "last_seen": now_iso} for c in noemail], "source,ref", volatile="last_seen")
+            stats["noemail_written"] = rest.upsert_changed("contact_noemail", [{"source": "oscar", "ref": str(c["contact_urn"]), "ods_code": c["ods_code"], "last_seen": now_iso} for c in noemail], "source,ref", volatile="last_seen")
         except Exception as e:  # noqa: BLE001  the ledger arrives with migration 79; counting is an extra
             stats["noemail_error"] = str(e)[:150]
     stats["contacts_noemail"] = len(noemail)
