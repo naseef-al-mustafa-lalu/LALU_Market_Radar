@@ -1,0 +1,33 @@
+name: Publish CS bundle
+# Manual. Publishes the committed Customer Success bundle (scripts/release/cs_bundle/_dc.json) to the live `_dc` row of dashboard 'cs'. It first backs up the live row to a protected
+# kv_state row, then reads the result back and checks it equals the committed file. Run it once with publish empty (a dry run that writes nothing), then with publish = publish.
+# Uses the existing repository secrets SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY only.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'empty = dry run (writes nothing); the word publish = back up the live bundle and publish the committed one'
+        required: false
+        default: ''
+
+concurrency: dashboard-sync   # never beside a dashboard sync
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Check the committed bundle and compare it with the live one (and publish it when asked)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = "publish" ]; then python scripts/release/publish_cs_bundle.py --publish; else python scripts/release/publish_cs_bundle.py; fi

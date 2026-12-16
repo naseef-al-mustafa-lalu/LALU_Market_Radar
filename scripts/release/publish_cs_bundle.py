@@ -1,81 +1,82 @@
 #!/usr/bin/env python3
-"""Publish the Customer Success dashboard bundle (the `_dc` row of dashboard 'cs') in one guarded run.
+"""Publish the committed Customer Success dashboard bundle (scripts/release/cs_bundle/_dc.json) to the live `_dc` row of dashboard 'cs'.
 
-    python scripts/release/publish_cs_bundle.py <folder with the private design pages>
+Run by the manual workflow "Publish CS bundle" (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY come from the repository secrets, read from the environment only and never printed):
 
-Reads SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from the ENVIRONMENT ONLY (never a file or an argument) and never prints them. It:
-  1. refuses unless it runs in a git checkout whose dashboards/cs/index.html is unchanged;
-  2. builds the bundle into build/cs (tools/build_cs_dashboard.py) and refuses if the build changed dashboards/cs/index.html (it restores the file first);
-  3. dry-runs tools/publish_dashboard.py and refuses unless the only dataset it would write is `_dc`;
-  4. asks you to type `publish`;
-  5. backs up the live `_dc` row to a protected kv_state row `cs_backup_<UTC time>_dc`, publishes, and checks the new version holds exactly what was built.
-Nothing is written before the prompt. The design folder and the bundle are private: never commit them."""
+    python scripts/release/publish_cs_bundle.py            # dry run: checks the bundle and compares it with the live row; writes nothing
+    python scripts/release/publish_cs_bundle.py --publish  # backs up the live `_dc` row to a protected kv_state row, publishes, then reads it back and verifies it
+
+The bundle is the pages without data (built by tools/build_cs_dashboard.py from the design; its no-figures check ran when it was built). Before anything is written this script
+refuses a bundle that is not a dict of pages, that holds data or contact details. Only counts and names of keys are printed."""
 import datetime
 import json
 import os
 import pathlib
-import subprocess
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
-SHELL = "dashboards/cs/index.html"
+BUNDLE = ROOT / "scripts" / "release" / "cs_bundle" / "_dc.json"
 
 
-def run(cmd, **kw):
-    return subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True, **kw)
+def check_bundle(b):
+    """Why this bundle must not be published, or None."""
+    if not isinstance(b, dict) or not isinstance(b.get("pages"), dict) or not b["pages"]:
+        return "the bundle is not a dict with pages"
+    if b.get("data") != "datasets":
+        return "the bundle does not say its data comes from the synced datasets"
+    text = json.dumps(b)
+    if re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text):
+        return "the bundle holds an email address"
+    if re.search(r"\b0\d{3,4}[ -]?\d{6,7}\b", text):
+        return "the bundle holds a phone number"
+    for name, page in b["pages"].items():
+        if not isinstance(page, dict) or not ("tpl" in page or "script" in page):
+            return f"page {name} has neither a template nor a script"
+    return None
 
 
-def stop(msg):
-    sys.exit("STOPPED, nothing was written: " + msg)
+def run(rest, bundle, publish, now=None):
+    """-> (ok, lines). Writes only when publish is true."""
+    out = []
+    why = check_bundle(bundle)
+    if why:
+        return False, ["STOPPED, nothing was written: " + why]
+    live = rest.select_all("dashboard_datasets", "name,version,payload", order="name", params={"dashboard": "eq.cs", "name": "eq._dc"})
+    if not live:
+        return False, ["STOPPED, nothing was written: there is no live _dc row to back up"]
+    old = live[0]
+    out.append(f"live _dc: version {old['version']}, {len(json.dumps(old['payload'])):,} bytes, {len(old['payload'].get('pages', {}))} pages")
+    out.append(f"committed bundle: {len(json.dumps(bundle)):,} bytes, {len(bundle['pages'])} pages")
+    out.append("the committed bundle is " + ("identical to the live one" if old["payload"] == bundle else "different from the live one"))
+    if not publish:
+        out.append("DRY RUN: nothing was written. Run the workflow again with publish = publish to publish.")
+        return True, out
+    stamp = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    key = f"cs_backup_{stamp}_dc"
+    rest.upsert("kv_state", [{"key": key, "value": {"version": old["version"], "payload": old["payload"]}}], "key")
+    rest.rpc("protect_kv", {"p_key": key, "p_reason": "live Customer Success bundle before a release", "p_by": "Publish CS bundle workflow"})
+    back = rest.select_all("kv_state", "key,value", order="key", params={"key": f"eq.{key}"})
+    if not back or back[0]["value"].get("payload") != old["payload"]:
+        out.append(f"STOPPED: the backup {key} could not be read back, so nothing was published")
+        return False, out
+    out.append(f"backup written and protected: {key}")
+    rest.upsert("dashboard_datasets", [{"dashboard": "cs", "name": "_dc", "version": old["version"] + 1, "payload": bundle, "updated_at": (now or datetime.datetime.now(datetime.timezone.utc)).isoformat()}], "dashboard,name")
+    after = rest.select_all("dashboard_datasets", "name,version,payload", order="name", params={"dashboard": "eq.cs", "name": "eq._dc"})[0]
+    ok = after["version"] == old["version"] + 1 and after["payload"] == bundle
+    out.append(f"live _dc is now version {after['version']}: " + ("matches the committed bundle." if ok else "DOES NOT MATCH THE COMMITTED BUNDLE: restore it from the backup row."))
+    return ok, out
 
 
 def main():
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    design = pathlib.Path(sys.argv[1])
-    if not (design / "cs_design_bind.py").exists():
-        stop(f"{design} is not the design folder (no cs_design_bind.py in it)")
     for name in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
         if not os.environ.get(name):
-            stop(f"{name} is not set in the environment (set it in this terminal only; it is never read from a file or an argument)")
-    if run(["git", "rev-parse", "--is-inside-work-tree"]).returncode != 0:
-        stop("not run from the repository checkout")
-    if run(["git", "diff", "--quiet", "--", SHELL]).returncode != 0:
-        stop(f"{SHELL} already has changes; restore it with: git checkout -- {SHELL}")
-    out = ROOT / "build" / "cs"
-    b = run([sys.executable, "tools/build_cs_dashboard.py", str(design), str(out)])
-    if b.returncode != 0:
-        stop("the build failed:\n" + (b.stderr or b.stdout)[-1500:])
-    if run(["git", "diff", "--quiet", "--", SHELL]).returncode != 0:
-        run(["git", "checkout", "--", SHELL])
-        stop(f"the build changed {SHELL} (restored). The shell must be committed in a pull request first")
-    files = sorted(p.name for p in out.glob("*.json"))
-    if files != ["_dc.json"]:
-        stop(f"the build folder holds {files}, expected only ['_dc.json']")
-    d = run([sys.executable, "tools/publish_dashboard.py", "cs", str(out), "--dry-run"])
-    lines = [line.strip() for line in d.stdout.splitlines() if line.strip().startswith("- ")]
-    if d.returncode != 0 or [line.split()[1] for line in lines] != ["_dc"]:
-        stop("the dry run would write something other than _dc:\n" + d.stdout[-800:])
+            sys.exit(f"{name} is not set")
     from src.common import Rest
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    live = rest.select_all("dashboard_datasets", "name,version,payload", order="name", params={"dashboard": "eq.cs", "name": "eq._dc"})
-    if not live:
-        stop("there is no live _dc row to back up")
-    new = json.loads((out / "_dc.json").read_text())
-    print(f"Live _dc is version {live[0]['version']} ({len(json.dumps(live[0]['payload'])):,} bytes). The new bundle is {len(json.dumps(new)):,} bytes. The dry run would write only _dc.")
-    if input("Type publish to back up the live _dc row and publish the new one: ").strip() != "publish":
-        stop("not confirmed")
-    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    key = f"cs_backup_{stamp}_dc"
-    rest.upsert("kv_state", [{"key": key, "value": {"version": live[0]["version"], "payload": live[0]["payload"]}}], "key")
-    rest.rpc("protect_kv", {"p_key": key, "p_reason": "live Customer Success bundle before a release", "p_by": "publish_cs_bundle.py"})
-    p = run([sys.executable, "tools/publish_dashboard.py", "cs", str(out)])
-    if p.returncode != 0 or "published" not in p.stdout:
-        sys.exit(f"PUBLISH FAILED (the backup {key} exists):\n" + (p.stderr or p.stdout)[-800:])
-    after = rest.select_all("dashboard_datasets", "name,version,payload", order="name", params={"dashboard": "eq.cs", "name": "eq._dc"})[0]
-    ok = after["version"] == live[0]["version"] + 1 and after["payload"] == new
-    print(f"Backup: {key} (protected). Live _dc is now version {after['version']}: " + ("matches the build." if ok else "DOES NOT MATCH THE BUILD, restore from the backup."))
+    ok, lines = run(rest, json.loads(BUNDLE.read_text()), "--publish" in sys.argv)
+    print("\n".join(lines))
     sys.exit(0 if ok else 1)
 
 
