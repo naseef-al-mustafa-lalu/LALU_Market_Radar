@@ -8,6 +8,10 @@ var REASON_TONE = { 'Notice date soon': ['#FBE7D5', '#8A3B00'], 'Notice date pas
 var MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];   // by month number: en-GB short names are not stable ('Sept'), which printed "undefined"
 var FILTER_OF = { notice: ['Notice date soon', 'Notice date passed'], drop: ['Volume drop'], backlog: ['Backlog'], breach: ['Breaching freemium'], pilot: ['Pilot ending', 'Pilot overdue'], sentiment: ['CSM sentiment At-Risk'] };
 var MONTH_FULL = { Jan: 'January', Feb: 'February', Mar: 'March', Apr: 'April', May: 'May', Jun: 'June', Jul: 'July', Aug: 'August', Sep: 'September', Oct: 'October', Nov: 'November', Dec: 'December' };
+/* A practice link opens that practice's profile (the same way All practices and Expansion do); a row with no code is plain text, never a name search. */
+function openOf(code) { return function () { try { window.localStorage.setItem('csmPractice', code); window.localStorage.removeItem('csmProfileNote'); } catch (e) {} if (window.__csPractice) window.__csPractice(code); }; }
+function linkOf(code) { var has = !!code && code !== 'No code' && code !== '–'; return { open: has ? openOf(code) : function () {}, linkDisplay: has ? 'inline' : 'none', textDisplay: has ? 'none' : 'inline', hasCode: has }; }
+function withLink(r) { return Object.assign({}, r, linkOf(r && r.code)); }
 function fmt(n) { return Number(n || 0).toLocaleString('en-GB'); }
 function gbp(v) { return (v < 0 ? '−' : '') + '£' + Math.round(Math.abs(v)).toLocaleString('en-GB'); }
 function maxOf(a) { return Math.max.apply(null, a.concat([1])); }
@@ -133,7 +137,7 @@ renderVals() {
     renewMonths: (O.renewMonths || []).map(function (r) { return { label: r[0], n: r[1] + r[2], inH: Math.round(r[1] / renMax * 140), laterH: Math.round(r[2] / renMax * 140) }; }),
     renewSent: (O.renewSent || []).map(function (s) { const col = { 'Evangelist': '#1F4FB8', 'Healthy': '#4A6FC4', 'Neutral': '#8A949E', 'At-Risk': '#C2410C', 'Not set': '#E3E8EF' }[s[0]]; return { label: s[0], n: s[1], w: (s[1] / sentMax * 100).toFixed(1) + '%', color: col, go: drill('Overview · Renewals', 'Renewal due · CSM sentiment = ' + s[0], { fl: 'Renewal due', se: s[0] === 'Not set' ? '__none' : s[0] }) }; }),
     fuRows: [['Adhering to contract', 0, '#2A9D8F', 'Adering to contact'], ['Slightly breaching', 1, '#E9C46A', 'Slightly breaching contract'], ['Significantly breaching', 2, '#C2410C', 'Significantly breaching contract'], ['No longer sending', 3, '#8A949E', 'No longer sending']].map(function (f) { const v = (O.fu || [])[f[1]] || 0; return { label: f[0], n: v, w: (v / fuMax * 100).toFixed(1) + '%', color: f[2], go: drill('Overview · Freemium usage', 'Freemium usage = ' + f[0], { fu: f[3] }) }; }),
-    renewals: O.renewals || [],
+    renewals: (O.renewals || []).map(withLink),
     hsRisk: drill(HE, 'Health score status = At-Risk', { hs: 'At-Risk' }),
     hsNone: drill(HE, 'Health score status = Not scored', { hs: '__none' }),
     tSummary: this.state.tab === 'summary', tReports: this.state.tab === 'reports', tCustomers: this.state.tab === 'customers', tRetention: this.state.tab === 'retention', tData: this.state.tab === 'data',
@@ -160,9 +164,9 @@ renderVals() {
     hideAll: function () { const n = {}; typeSeries.forEach(function (t) { n[t[0]] = true; }); self.setState({ hidden: n }); },
     chartLabel: 'Reports submitted by month, ' + MONTH_FULL[lab[0]] + ' to ' + MONTH_FULL[lastM] + ' ' + (M.year || '') + ', stacked by report type: ' + typeSeries.filter(function (t) { return !hidden[t[0]]; }).map(function (t) { return t[0]; }).join(', '),
     counts: (O.counts || []).map(function (c) { return { go: drill('Overview · Needs attention', 'Needs attention = ' + c.fl, { fl: c.fl }), label: c.label, sub: c.sub, n: c.n }; }),
-    attention: attnRows.slice(0, 10).map(function (r) { const t = REASON_TONE[r.why] || ['#EEF2F6', '#3D4752']; return Object.assign({ bg: t[0], fg: t[1], go: drill('Overview · Practices needing attention', 'Needs attention = ' + r.why, { fl: r.why }) }, r); }),
+    attention: attnRows.slice(0, 10).map(function (r) { const t = REASON_TONE[r.why] || ['#EEF2F6', '#3D4752']; return Object.assign({ bg: t[0], fg: t[1], go: drill('Overview · Practices needing attention', 'Needs attention = ' + r.why, { fl: r.why }) }, r, linkOf(r.code)); }),
     attnFilters: [['all', 'All'], ['notice', 'Notice date soon'], ['drop', 'Volume drop'], ['backlog', 'Backlog'], ['breach', 'Breaching freemium'], ['pilot', 'Pilot'], ['sentiment', 'CSM sentiment']].map(function (f) { const on = self.state.attn === f[0]; return { label: f[1], on: on, pressed: on ? 'true' : 'false', border: on ? '#30B0C0' : '#E3E8EF', bg: on ? '#E3F4F7' : '#FFFFFF', fg: on ? '#116B78' : '#3D4752', weight: on ? '600' : '400', pick: function () { self.setState({ attn: f[0] }); } }; }),
-    top: O.top || [], topOther: O.topOther || [], hasTopOther: (O.topOther || []).length > 0, periodOpts: periodOpts.length ? periodOpts : [{ v: selM || '', l: M.monthLabel || '', sel: true }], onPeriod: onPeriod, selectedPeriod: selM || '',
+    top: (O.top || []).map(withLink), topOther: O.topOther || [], hasTopOther: (O.topOther || []).length > 0, periodOpts: periodOpts.length ? periodOpts : [{ v: selM || '', l: M.monthLabel || '', sel: true }], onPeriod: onPeriod, selectedPeriod: selM || '',
     types: (O.types || []).map(function (t) {
       const n = t[1] + t[2] + t[3]; const c = t[4] ? Math.round((n - t[4]) / t[4] * 100) : 0; const w = function (v) { return (v / typeMax * 100).toFixed(1) + '%'; };
       return { label: t[0], n: fmt(n), feeW: w(t[1]), nonW: w(t[2]), nrW: w(t[3]), chg: (c > 0 ? '+' : '') + c + '%', chgColor: c <= -15 ? '#8A3B00' : '#3D4752', go: drill('Overview · Report type mix', 'Report type sent in ' + (M.monthName || '') + ' = ' + t[0], { ty: t[0] === 'DWP – Health Assessment' ? 'Health Assessment' : t[0] }), rev: gbp(t[5] || 0) };
@@ -172,11 +176,11 @@ renderVals() {
     scores: (O.scores || []).map(function (s) { return { label: s[0], n: s[1], h: s[1] ? Math.max(3, Math.round(s[1] / scoreMax * 64)) : 0, go: drill(HE, 'Health score = ' + s[0], { sc: s[0] }) }; }),
     sentiment: (O.sentiment || []).map(function (s) { const col = { 'Evangelist': '#1F4FB8', 'Healthy': '#4A6FC4', 'Neutral': '#8A949E', 'At-Risk': '#C2410C', 'Unknown': '#B8C0C9', 'Not recorded': '#E3E8EF' }[s[0]]; return { label: s[0], n: s[1], w: (s[1] / senMax * 100).toFixed(1) + '%', color: col, go: drill(HE, 'CSM sentiment = ' + s[0], { se: s[0] === 'Not recorded' ? '__none' : s[0] }) }; }),
     engagement: (O.engagement || []).map(function (s) { const col = { 'Super Engaged': '#1F4FB8', 'Engaged': '#4A6FC4', 'Minimal': '#8A949E', 'No Engagement': '#C2410C', 'Not recorded': '#E3E8EF' }[s[0]]; return { label: s[0], n: s[1], w: (s[1] / engMax * 100).toFixed(1) + '%', color: col, go: drill(HE, 'Customer engagement = ' + s[0], { en: s[0] === 'Not recorded' ? '__none' : (s[0] === 'Minimal' ? 'Minimal Engagement' : s[0]) }) }; }),
-    pilots: O.pilots || [],
+    pilots: (O.pilots || []).map(withLink),
     outcomes: (O.outcomes || []).map(function (o) { const col = { 'In Contract': '#1F4FB8', 'Within 4 wks of notice date': '#F0A04B', 'Renewed': '#4A6FC4', 'Churned': '#6B7480', 'Still in pilot': '#B8C0C9' }[o[0]]; return { label: o[0], n: o[1], w: (o[1] / outMax * 100).toFixed(1) + '%', color: col, go: drill('Overview · Pilots', 'Pilot outcome = ' + o[0], o[0] === 'Still in pilot' ? { pi: 'In 90-day pilot' } : { pi: 'Pilot completed', st: { 'Within 4 wks of notice date': 'Within 4 weeks of Cancellation Notice Date' }[o[0]] || o[0] }) }; }),
     churnMonths: cm.map(function (m, i) { return { label: m[0], n: m[1], h: m[1] ? Math.max(3, Math.round(m[1] / chMax * 130)) : 0, color: (i === cm.length - 1 && m[0] !== lastM) ? '#8FA7DC' : '#4A6FC4' }; }),
     churnModels: (O.churnModels || []).map(function (c) { return { label: c[0], n: c[1], w: (c[1] / cmMax * 100).toFixed(1) + '%' }; }),
-    churnRecent: O.churnRecent || [],
+    churnRecent: (O.churnRecent || []).map(withLink),
     models: (O.models || []).map(function (m) { return { label: m[0], n: m[1], w: (m[1] / modMax * 100).toFixed(1) + '%', color: MODEL_COL[m[0]] || '#4A6FC4', go: drill('Overview · Services by commercial model', 'Commercial model = ' + m[0], { m: m[0] === 'Not recorded' ? '__none' : m[0] }) }; }),
     churn: (O.churn || []).map(function (c) { const label = c[0] === 'Dissatisfied with service - Report Quality' ? 'Dissatisfied – report quality' : c[0]; return { label: label, n: c[1], w: (c[1] / crMax * 100).toFixed(1) + '%', go: drill('Overview · Churn', 'Churn reason = ' + label, { ch: c[0] }) }; }),
     gaps: (O.gaps || []).map(function (g) { return Object.assign({}, g, { hasPick: !!g.issue, pick: function () { self.setState({ tab: 'data', dqIssue: g.issue, dqLimit: 25 }); } }); })

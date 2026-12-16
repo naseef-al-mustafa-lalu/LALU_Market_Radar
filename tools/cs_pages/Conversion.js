@@ -5,6 +5,9 @@ var SHORT_COL = { P1: '#C2410C', P2: '#F0A04B', P3: '#E9C46A', P4: '#7F9BD8', P5
 function __sv(v) { if (v === null || v === undefined) return null; if (typeof v === 'number') return v; var s = String(v).trim(); if (s === '' || s === '–' || s === '-') return null; var c = s.replace(/[£,%+]/g, '').replace(/−/g, '-').replace(/\s*(days|d|\/ yr|×)$/, ''); if (c !== '' && !isNaN(c)) return parseFloat(c); if (/\d{4}/.test(s)) { var t = Date.parse(s); if (!isNaN(t)) return t; } return s.toLowerCase(); }
 function __sortRows(rows, k, dir, pin) { var keep = rows.filter(function (r) { return pin && pin(r); }); var rest = rows.filter(function (r) { return !(pin && pin(r)); }); rest = rest.slice().sort(function (a, b) { var x = __sv(a[k]), y = __sv(b[k]); if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1; if (typeof x !== typeof y) { x = String(x); y = String(y); } if (typeof x === 'string') return x.localeCompare(y) * dir; return (x - y) * dir; }); return rest.concat(keep); }
 function __sortTables(self, v, specs) { var so = self.state.sorts || {}; Object.keys(specs).forEach(function (list) { var sp = specs[list]; var cur = so[list]; if (cur && !sp.inline && v[list]) v[list] = __sortRows(v[list], cur.k, cur.dir, sp.pin); v['h_' + list] = sp.cols.map(function (c) { var on = !!cur && cur.k === c[0] && c[0] !== null; return { label: c[1], align: c[2] || 'left', can: c[0] !== null, arrow: on ? (cur.dir === 1 ? '▲' : '▼') : '', aria: on ? (cur.dir === 1 ? 'ascending' : 'descending') : 'none', color: on ? '#232A42' : '#5B6678', sort: function () { if (c[0] === null) return; var n = Object.assign({}, so); n[list] = { k: c[0], dir: on ? -cur.dir : (c[2] === 'right' ? -1 : 1) }; self.setState({ sorts: n }); } }; }); }); return v; }
+/* A practice link opens that practice's profile (the same way All practices and Expansion do); a row with no code is plain text, never a name search. */
+function openOf(code) { return function () { try { window.localStorage.setItem('csmPractice', code); window.localStorage.removeItem('csmProfileNote'); } catch (e) {} if (window.__csPractice) window.__csPractice(code); }; }
+function linkOf(code) { var has = !!code && code !== 'No code' && code !== '–'; return { open: has ? openOf(code) : function () {}, linkDisplay: has ? 'inline' : 'none', textDisplay: has ? 'none' : 'inline', hasCode: has }; }
 function fmt(n) { return Number(n || 0).toLocaleString('en-GB'); }
 function gbp(v) { return v === null || v === undefined ? '–' : '£' + Math.round(v).toLocaleString('en-GB'); }
 function pc(a, b) { return b ? (a / b * 100).toFixed(1) + '%' : '0.0%'; }
@@ -52,10 +55,10 @@ renderVals() {
         go: go('Freemium priority tier = ' + c[0], tot ? {} : { ti: c[0] === 'No list size' ? 'No list size' : c[0].replace('–', '-').replace('over 100%', '>100%') }) };
     }),
     convRows: rows.map(function (p) {
-      return { name: p[0], code: p[1], tier: p[2], color: SHORT_COL[p[2]] || '#B8C0C9', list: p[3] ? fmt(p[3]) : '–', rev: gbp(p[4]), sub: gbp(p[5]), gap: gbp(p[6]), year: gbp(p[7]), contract: p[8], cColor: p[8] === 'Breach' ? '#8A3B00' : '#0F5B45',
-        reps: Number(p[9]).toFixed(1), total: fmt(p[10]), fee: p[11] === null ? '–' : p[11] + '%', feeColor: p[11] !== null && p[11] < (V.minShare || 60) ? '#8A3B00' : '#0F5B45' };
+      return Object.assign(linkOf(p[1]), { name: p[0], code: p[1], tier: p[2], color: SHORT_COL[p[2]] || '#B8C0C9', list: p[3] ? fmt(p[3]) : '–', rev: gbp(p[4]), sub: gbp(p[5]), gap: gbp(p[6]), year: gbp(p[7]), contract: p[8], cColor: p[8] === 'Breach' ? '#8A3B00' : '#0F5B45',
+        reps: Number(p[9]).toFixed(1), total: fmt(p[10]), fee: p[11] === null ? '–' : p[11] + '%', feeColor: p[11] !== null && p[11] < (V.minShare || 60) ? '#8A3B00' : '#0F5B45' });
     }),
-    discussions: disc.map(function (q) { return { name: q[0], year: q[1] ? '£' + fmt(q[1]) + ' / yr' : 'Earns more already' }; }),
+    discussions: disc.map(function (q) { return Object.assign(linkOf(q[2]), { name: q[0], year: q[1] ? '£' + fmt(q[1]) + ' / yr' : 'Earns more already' }); }),
     convDefs: [
       { name: 'Practices in scope', rule: 'Services in the eMR+ Service (Freemium & PAYG) pipeline at Freemium utilising, Freemium, Freemium Inactive, In discussions to convert or Converted to Subscription, linked to their reports by the company’s GP ODS code, with reports in at least ' + (V.minMonths || 3) + ' of the months in range.' },
       { name: 'Conversion status', rule: 'Converted = stage Converted to Subscription; In discussions = In discussions to convert; everything else Active.' },

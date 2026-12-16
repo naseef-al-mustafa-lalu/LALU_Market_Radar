@@ -517,7 +517,7 @@ def conversion_page(d, s, conv, fu, P, settings):
              gbp0(max(r["sub"] - r["monthly_revenue"], 0)) if pd.notna(r["sub"]) else None, gbp0(r["gap_year"]), r["contract"], round(r["reports"] / r["months"], 1), r["reports"],
              half_up(r["fee_pct"]) if pd.notna(r["fee_pct"]) else None] for _, r in nc.iterrows()]
     disc = o[o["stage"] == "In discussions to convert"].sort_values("gap_year", ascending=False)
-    discussions = [[practice.clean_name(r["name"]), half_up(r["gap_year"])] for _, r in disc.iterrows()]
+    discussions = [[practice.clean_name(r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
     return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
             "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
             "discussionsTotal": half_up(sum(x[1] for x in discussions)), "noListSize": int(o["sub"].isna().sum()),

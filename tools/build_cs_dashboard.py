@@ -242,5 +242,9 @@ shell = '''<!DOCTYPE html>
 </body>
 </html>
 '''
-(root / 'dashboards' / 'cs' / 'index.html').write_text(shell)
+shell_file = root / 'dashboards' / 'cs' / 'index.html'
+if shell_file.exists():   # the cache tags (?v=...) on the shell's files are edited by hand when a file changes: a rebuild keeps them
+    for url, tag in re.findall(r'(?:href|src)="([^"?]+)\?(v=[^"]+)"', shell_file.read_text()):
+        shell = shell.replace(f'"{url}"', f'"{url}?{tag}"')
+shell_file.write_text(shell)
 print(f'bundle -> {out / "_dc.json"} ({(out / "_dc.json").stat().st_size:,} bytes, {len(pages)} pages, no data: the pages read the synced datasets); shell -> dashboards/cs/index.html')
