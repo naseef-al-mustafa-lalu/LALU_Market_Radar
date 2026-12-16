@@ -3,7 +3,6 @@
    To add a dashboard: build its page into dashboards/<id>/, publish its datasets with dashboard = '<id>', then add it to DASHBOARDS. */
 const DASHBOARDS = [
   { id: "sales", biz: "care", team: "commercial", title: "Sales performance", blurb: "Origination, marketing, pipeline, targets and forecast from HubSpot", src: "dashboards/sales/index.html" },
-  { id: "sales_shadow", biz: "care", team: "commercial", title: "Sales performance (preview)", blurb: "The next version of the Sales dashboard, on a copy of the data: nothing here is live", src: "dashboards/sales_shadow/index.html", preview: true },
   { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and every practice's profile, synced from HubSpot after the Sales dashboard", src: "dashboards/cs/index.html" },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
@@ -88,7 +87,7 @@ function dbStrip() {
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "section-click", i }, location.origin); };
     strip.appendChild(b);
   });
-  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(dbCurrent === "cs" && CS_TAB_OF[t.v]) && !((dbCurrent === "sales" || dbCurrent === "sales_shadow") && (t.v === "targets" || t.v === "recon")))) {   // promoted CS pages are in the top menu instead; Targets and Reconciliation are in Admin > Dashboards and syncs
+  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(dbCurrent === "cs" && CS_TAB_OF[t.v]) && !(dbCurrent === "sales" && (t.v === "targets" || t.v === "recon")))) {   // promoted CS pages are in the top menu instead; Targets and Reconciliation are in Admin > Dashboards and syncs
     const b = document.createElement("button"); b.type = "button"; b.dataset.dbpage = t.v; b.textContent = t.label; b.className = "px-3 py-1 rounded-md " + (t.v === vw.tab ? "bg-white shadow-sm" : "text-slate-500");
     if (t.v === vw.tab) b.setAttribute("aria-current", "page");
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: t.v } }, location.origin); };
