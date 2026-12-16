@@ -219,6 +219,7 @@ pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.yearly_practic
 pages['Main']['tpl'] = cs_bind.wire_attention_filters(cs_bind.label_report_type_columns(pages['Main']['tpl']))   # the attention pills filter the list; the type-mix header names the period
 pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Overview's monthly chart takes any number of months (Nov wrapped under Jan, Dec would too)
 cs_bind.gross_labels(pages)   # every figure still gross says Gross; the Freemium fees tile is net
+cs_bind.no_reports_wording(pages)   # no reports: say so, no breach or review warning
 cs_bind.historic_label(pages)   # Merged/Closed (historic) beside the practice
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v

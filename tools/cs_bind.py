@@ -425,8 +425,8 @@ Component.prototype.renderVals = function () {
   v.taskTabs = [[false, 'Open (' + open.length + ')'], [true, 'All (' + tk.length + ')']].map(function (x) { var on = all === x[0]; return { label: x[1], pressed: on ? 'true' : 'false', bg: on ? '#1F4FB8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#3D4752', bd: on ? '#1F4FB8' : '#CBD3DE', on: function () { self_.setState({ taskAll: x[0] }); } }; });
   v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
   v.hasTasks = shown.length > 0; v.noTasks = !v.hasTasks;
-  v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks name this practice.';
-  v.taskNote = 'Customer Success tasks from HubSpot, matched to the practice by name.';
+  v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks are linked to this practice.';
+  v.taskNote = 'Customer Success tasks linked in HubSpot to this practice\u2019s company, service, deal or contact.';
   return v;
 };
 """
@@ -566,7 +566,11 @@ def segs_columns(tpl):
     """A tile's breakdown row had three columns (Healthy, Neutral, At-Risk). The pilot tile shows four health statuses, so the column count comes from the tile."""
     if tpl.count(_SEGS_GRID) < 1:
         raise AssertionError("the tile breakdown row was not found")
-    return tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3,", "repeat({{k.segCols}},"))
+    tpl = tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3, minmax(0, 1fr))", "repeat(auto-fit, minmax(84px, 1fr))"))   # five CSM sentiment boxes wrap onto a second row instead of clipping
+    old = 'display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: {{g.fg}}"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{g.dot}}"></span>{{g.l}}'
+    if tpl.count(old) != 1:
+        raise AssertionError("the tile breakdown label was not found once")
+    return tpl.replace(old, 'display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; color: {{g.fg}}"><span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{g.dot}}"></span>{{g.l}}')
 
 
 _SHADOW = "box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04)"
@@ -730,3 +734,47 @@ def historic_label(pages):
         raise AssertionError("the profile heading was not found as expected")
     pages["Portfolio"]["tpl"] = t.replace(a, '{{code}}</span> <span style="display: {{histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; vertical-align: middle; white-space: nowrap">' + _HIST + '</span></h1>')
     pages["Portfolio"]["script"] = s.replace(b, b + "\n  v.histDisplay = P.hist ? 'inline-block' : 'none';")
+
+
+NO_REPORTS = [   # (page, part, old, new): a practice with no reports says so; months with no reports are not "below the minimum"; no breach or review warning without a breach
+    ("Portfolio", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("ReportMix", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("Account", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("Portfolio", "script", "v.belowN = below;",
+     "v.belowN = below; v.noReports = !oct; v.freeReports = k === 'free' && !!oct; v.paygReports = k === 'payg' && !!oct; v.allReports = k === 'all' && !!oct; v.sarReports = k === 'sar' && !!oct;"
+     " v.upDown = oct === sep ? 'the same as' : (oct > sep ? 'up from' : 'down from'); v.noRepPrev = sep ? ', down from ' + sep + ' in ' + (CSM.prevName || CSM.prevShort || 'the month before') : ' and none in ' + (CSM.prevName || CSM.prevShort || 'the month before');"
+     " v.feeVs = feeO < (CSS_.minShare || 60) ? 'below' : 'at or above'; v.belowTail = below ? ', and the share has been under the minimum in ' + below + ' of ' + withRep + ' months with reports' : ', and it has not been under the minimum in any of the ' + withRep + ' months with reports';"),
+    ("Portfolio", "script", "v.belowText = 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + P.fee.length + ' months. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.';",
+     "v.belowText = !withRep ? 'No reports in the year to date, so the minimum does not apply.' : (!below ? 'Not below the ' + (CSS_.minShare || 60) + '% minimum in any of the ' + withRep + ' months with reports.' : 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + withRep + ' months with reports. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.');"),
+    ("ReportMix", "script", "v.feeNote = k === 'free' ? 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + P.fee.length + ' months. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.'",
+     "v.feeNote = k === 'free' ? (!withRep ? 'No reports in the year to date, so the minimum does not apply.' : (!below ? 'Not below the ' + (CSS_.minShare || 60) + '% minimum in any of the ' + withRep + ' months with reports.' : 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + withRep + ' months with reports. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.'))"),
+    ("Account", "script", "'Fee-paying ' + P.fee[o] + '% against the ' + (CSS_.minShare || 60) + '% minimum', 'Today', '#8A3B00'), tile('Months below the minimum', below + ' of ' + P.fee.length, CSRANGE, 'Year to date', '#8A3B00')",
+     "(P.tot[o] ? 'Fee-paying ' + P.fee[o] + '% against the ' + (CSS_.minShare || 60) + '% minimum' : 'No reports in ' + (CSM.monthName || 'the month')), 'Today', below ? '#8A3B00' : '#232A42'), tile('Months below the minimum', below + ' of ' + withRep, CSRANGE + ' (months with reports)', 'Year to date', below ? '#8A3B00' : '#232A42')"),
+    ("Account", "script", "{ label: 'Fee-paying share, ' + (CSM.monthName || '') + '', v: P.fee[o] + '%', c: '#8A3B00' }", "{ label: 'Fee-paying share, ' + (CSM.monthName || '') + '', v: P.tot[o] ? P.fee[o] + '%' : 'No reports', c: P.tot[o] && P.fee[o] < (CSS_.minShare || 60) ? '#8A3B00' : '#232A42' }"),
+    ("Account", "script", "{ label: 'Months below the minimum', v: below + ' of ' + P.fee.length, c: '#8A3B00' }", "{ label: 'Months below the minimum', v: below + ' of ' + withRep + ' months with reports', c: below ? '#8A3B00' : '#232A42' }"),
+    ("Account", "tpl", "A formal service review follows if a breach is not resolved within {{tx.review}} weeks (Settings).", "{{reviewNote}}"),
+    ("Account", "script", "v.hasExpansion = false;", "v.hasExpansion = false; v.reviewNote = below ? 'A formal service review follows if a breach is not resolved within ' + (CSS_.review || 8) + ' weeks (Settings).' : (withRep ? 'No breach: not below the minimum in any month with reports.' : 'No reports yet, so no breach and no review.');"),
+    # the at-a-glance paragraph
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isFree}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> through ReportSure in {{tx.month}}, up from {{sep}} in {{tx.prev}}.',
+     '<template data-sc="if" value="{{noReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>no reports</strong> through ReportSure in {{tx.month}}{{noRepPrev}}.</p></template>\n'
+     '<template data-sc="if" value="{{freeReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> through ReportSure in {{tx.month}}, {{upDown}} {{sep}} in {{tx.prev}}.'),
+    ("Portfolio", "tpl", "Only <strong>{{feeOct}}%</strong> of its reports were fee paying, below the {{tx.minShare}}% minimum, and the share has been under the minimum in <strong>{{belowN}} of {{tx.nMonths}} months</strong>.",
+     "<strong>{{feeOct}}%</strong> of its reports were fee paying, {{feeVs}} the {{tx.minShare}}% minimum{{belowTail}}."),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isPayg}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}',
+     '<template data-sc="if" value="{{paygReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}'),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isAll}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}}, {{diffText}}',
+     '<template data-sc="if" value="{{allReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}}, {{diffText}}'),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isSar}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}',
+     '<template data-sc="if" value="{{sarReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}'),
+]
+
+
+def no_reports_wording(pages):
+    for page, part, old, new in NO_REPORTS:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:80])
+        pages[page][part] = s.replace(old, new)
