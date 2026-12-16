@@ -692,12 +692,13 @@ def yearly_practices(tpl, script):
     return tpl, script
 
 
+# the figure above each revenue bar is net; the bar's full height is gross with the credit notes marked in orange, so those chart titles say Net
 GROSS_LABELS = [   # (page, part, old, new): every revenue figure that is still gross says so (owner rule); each text must be found exactly once
     ("Main", "tpl", '<span style="text-align: right">Amount</span></div>', '<span style="text-align: right">Gross amount</span></div>'),
     ("Main", "tpl", 'border-bottom: 1px solid #E3E8EF; text-align: right">Amount</th></tr>', 'border-bottom: 1px solid #E3E8EF; text-align: right">Gross amount</th></tr>'),
     ("Main", "script", '["rev", "Amount (" + selShort + ")", "right"]', '["rev", "Gross amount (" + selShort + ")", "right"]'),
     ("Finance", "script", "v.typeTitle = '' + (CSM.monthName || '') + ' revenue by report type';", "v.typeTitle = '' + (CSM.monthName || '') + ' gross revenue by report type';"),
-    ("Finance", "script", "k === 'free' ? 'Fee revenue to Lalu by month' : k === 'payg' ? 'Report fees by month' : 'Revenue by month'", "k === 'free' ? 'Gross fee revenue to Lalu by month' : k === 'payg' ? 'Gross report fees by month' : 'Gross revenue by month'"),
+    ("Finance", "script", "k === 'free' ? 'Fee revenue to Lalu by month' : k === 'payg' ? 'Report fees by month' : 'Revenue by month'", "k === 'free' ? 'Net fee revenue to Lalu by month' : k === 'payg' ? 'Net report fees by month' : 'Net revenue by month'"),
     # the Freemium 'Fees to Lalu' tile is net of credit notes (owner rule)
     ("Finance", "script", "tile('Fees to Lalu', gbp(P.gross[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1], 2) + ' (' + sgn(chg(P.gross[o], P.gross[o - 1])) + '%)')",
      "tile('Net fees to Lalu', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2) + ' (' + sgn(chg(P.gross[o] + P.credit[o], P.gross[o - 1] + P.credit[o - 1])) + '%)')"),
