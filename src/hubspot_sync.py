@@ -951,7 +951,8 @@ def sync_networks(rest, hub, now):
                          "open_deals_amount": _num(hit.get("total_amount_in_open_deals")), "won_deals_amount": _num(hit.get("total_amount_in_won_deals")),
                          "active_emr_practices": int(_num(hit.get("count_of_active_emr_practices")) or 0), "associated_practices": int(_num(hit.get("count_of_associated_practices")) or 0),
                          "synced_at": now})
-    rest.upsert("hubspot_network_links", rows, "org_id")
+    written = rest.upsert_changed("hubspot_network_links", rows, "org_id", volatile="synced_at")
+    print(f"hubspot_network_links: {written} of {len(rows)} rows written (the rest unchanged)")
     return {"networks_linked": len(rows), "pcns_linked": sum(r["object_type"] == PCN_OBJECT for r in rows), "icbs_linked": sum(r["object_type"] == ICB_OBJECT for r in rows),
             "networks_unmatched": len(orgs) - len(rows)}
 
@@ -1480,7 +1481,8 @@ def sync(rest, hub, now=None, actor="daily sync"):
             rows.append({"ods_code": ods, "practice_name": p["practice_name"], "hubspot_company_id": None, "hubspot_company_imported_at": None, "hubspot_stage": None,
                          "hubspot_engaged": False, "hubspot_customer": False, "hubspot_commercial_model": None, "hubspot_contracted_arr": None, "hubspot_contracted_src": None,
                          "hubspot_contract_terms": None, "hubspot_list_size": None, "hubspot_org_type": None, "hubspot_operating_status": None, "hubspot_website": None, "hubspot_parent_company_id": None, "hubspot_successor_company_id": None, "hubspot_branch_parent_company_id": None, "hubspot_contract_start": None, "hubspot_contract_end": None, "hubspot_pipeline": None, "hubspot_conversion_pipeline": None, "hubspot_renewal_pipeline": None, "hubspot_company_status": None, "hubspot_service_name": None, "hubspot_product": None, "hubspot_product_service": None, "hubspot_first_start": None, "hubspot_churned_date": None, "hubspot_signed_size": None, "hubspot_size_history": None, "hubspot_synced_at": now})
-    rest.upsert("gp_practices", rows, "ods_code")
+    written = rest.upsert_changed("gp_practices", rows, "ods_code", volatile="hubspot_synced_at")   # only the practices whose HubSpot figures changed (the sync time is refreshed daily)
+    print(f"gp_practices: {written} of {len(rows)} rows written (the rest unchanged)")
     flag, month = list_size_flag(rest), max((p.get("data_month") or "" for p in practices.values()), default="")
     auto, held = plan_list_sizes(practices, rows, flag.get("include_customers") is True)
     sizes = {"list_sizes_pending": len(auto), "list_sizes_held": len(held)}
