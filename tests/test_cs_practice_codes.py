@@ -114,10 +114,10 @@ def test_a_live_service_on_a_merged_closed_company_is_a_data_quality_row_but_a_c
     d["bucket"] = "completed"
     cols = {"Company": ["Alpha", "Beta"], "Name": ["a", "b"], "Pipeline": ["Subscription", "Subscription"], "Commercial Model": ["eMR+ Subscription"] * 2, "GP ODS Code": ["A10001", "B20002"], "acv": [5.0, 5.0], "Actual MRR Agreed": ["10", "10"], "cpls": [None, None],
             "Contract Start Date _d": pd.to_datetime([None, None]), "Cancellation Notice Date _d": pd.to_datetime([None, None]), "Contract Renewal Date _d": pd.to_datetime([None, None]), "Pilot End Date _d": pd.to_datetime([None, None])}
-    s = pd.DataFrame({"Service ID": ["1", "2"], "Company ID": ["c1", "c2"], "Company IDs": [["c1", "cM"], ["c2", "cM"]], "stage": ["In Contract", "Ceased Contract"], "live": [True, False], **cols})
+    s = pd.DataFrame({"Service ID": ["1", "2"], "Company ID": ["cM", "cM"], "stage": ["In Contract", "Ceased Contract"], "live": [True, False], **cols})
     co = pd.DataFrame({"Company ID": ["c1"], "Commercial Model": ["eMR+ Subscription"], "Name": ["Alpha"], "GP ODS Code": ["A10001"]})
     rows = attention.data_quality(d, s, co, "2026-12-10", 2026, {"cM"})["Live service on a Merged/Closed company"]
-    assert [r[0] for r in rows] == ["1"] and rows[0][4] == "Service"      # the live one only; Ceased Contract on a Merged/Closed company is expected
+    assert [r[0] for r in rows] == ["1"] and rows[0][4] == "Service"      # the live one only (filed under the Merged/Closed company); Ceased Contract on a Merged/Closed company is expected
 
 
 def test_merged_closed_companies_are_added_to_the_companies_table_and_label_their_practice():

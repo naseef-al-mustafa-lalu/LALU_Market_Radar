@@ -52,7 +52,8 @@ def company_report(ops, props_map, cid, now):
     by_stage = {}
     for r in cs:
         by_stage[stage(r)] = by_stage.get(stage(r), 0) + 1
-    return {"company": cid, "found": True, "name": p.get(props_map["company"]["name"]), "gp_practice_code": p.get(props_map["company"]["practice_code"]), "ods_code": p.get(props_map["company"]["ods_code"]),
+    cs_dates = sorted(str((r.get("properties") or {}).get(props_map["deal"]["create_date"]))[:10] for r in cs)
+    return {"company": cid, "found": True, "created": str(c.get("createdAt") or "")[:10], "cs_deals_first_last": [cs_dates[0], cs_dates[-1]] if cs_dates else None, "name": p.get(props_map["company"]["name"]), "gp_practice_code": p.get(props_map["company"]["practice_code"]), "ods_code": p.get(props_map["company"]["ods_code"]),
             "associated_deals": len(deals), "cs_pipeline_deals": len(cs), "cs_in_window": sum(1 for r in cs if created(r) >= start), "cs_open": sum(1 for r in cs if str((r.get("properties") or {}).get(props_map["deal"]["stage"])) in opn),
             "window_start": start.date().isoformat(), "by_stage": by_stage}
 
@@ -80,6 +81,14 @@ def merged_closed(sales, rest):
     return {"merged_closed_companies": len(rows), "merged_closed_with_a_code": sum(1 for r in rows if r["code"])}
 
 
+def find_companies(ops, props_map, token, code):
+    """Ops-portal companies whose name has the word `token` or whose GP Practice Code / ODS code is `code` (read-only search): [company IDs]."""
+    cp = props_map["company"]
+    groups = [{"filters": [{"propertyName": cp["name"], "operator": "CONTAINS_TOKEN", "value": token}]}] + [{"filters": [{"propertyName": cp[k], "operator": "EQ", "value": code}]} for k in ("practice_code", "ods_code")]
+    d = ops.call("POST", "/crm/v3/objects/companies/search", json={"filterGroups": groups, "properties": [cp["name"]], "limit": 100})
+    return [str(r["id"]) for r in d.get("results", [])]
+
+
 def main():
     need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "HUBSPOT_TOKEN", "OPS_HUBSPOT_TOKEN")
     from .cs.props import GuardedHub, ReadOnlyHub
@@ -101,9 +110,10 @@ def main():
     out["rechecked_tasks_with_any_association"] = sum(1 for v in chk.values() if any(v["single_read"].values()) or any(v["batch_read"].values()))
     props_map = ops_props(GuardedHub(ops_raw, "ops"))
     ops = GuardedHub(ops_raw, "ops", props_map)
-    rep = company_report(ops, props_map, os.environ.get("CS_PROBE_COMPANY") or KILMENY, datetime.now(timezone.utc))
-    rest.upsert("kv_state", [{"key": "cs_probe_company", "value": rep}], "key")
-    out.update({"company_found": rep.get("found"), "company_deals": rep.get("associated_deals"), "company_cs_deals": rep.get("cs_pipeline_deals")})
+    ids = find_companies(ops, props_map, os.environ.get("CS_PROBE_TOKEN") or "buttercross", os.environ.get("CS_PROBE_CODE") or "L85066")
+    reps = [company_report(ops, props_map, i, datetime.now(timezone.utc)) for i in ids]
+    rest.upsert("kv_state", [{"key": "cs_probe_company", "value": reps}], "key")
+    out.update({"companies_found": len(reps), "company_deals": sum(r.get("associated_deals") or 0 for r in reps), "company_cs_deals": sum(r.get("cs_pipeline_deals") or 0 for r in reps)})
     print(json.dumps(out))
     sys.exit(0)
 

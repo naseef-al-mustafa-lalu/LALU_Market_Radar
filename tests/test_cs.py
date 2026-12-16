@@ -651,7 +651,7 @@ def test_practice_tasks_follow_company_then_service_then_deal_then_contact_never
 def test_unlinked_tasks_become_one_data_quality_issue_that_opens_the_task():
     from src.cs import datasets
     out = {"overview": {"dq": [{"a": "x", "i": "Other", "d": "", "n": 1, "u": "", "o": "Service", "s": 1}]}}
-    datasets.add_unlinked_tasks(out, [{"id": "77", "title": "Call to follow up"}], {"sales": "111"})
+    datasets.add_unlinked_tasks(out, [{"id": "77", "title": "Call to follow up", "open": True}, {"id": "78", "title": "ALERT merged", "open": False}], {"sales": "111"})      # completed tasks are not listed
     r = [x for x in out["overview"]["dq"] if x["i"] == "CS task not linked to a practice"]
     assert len(r) == 1 and r[0]["u"] == "https://app.hubspot.com/contacts/111/record/0-27/77" and r[0]["o"] == "Task"
 

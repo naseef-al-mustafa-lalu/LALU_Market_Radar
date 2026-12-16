@@ -119,9 +119,9 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset()):
     nc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] != "") & ~nonhub["practice"].isin(comm)].groupby(["Company ID", "Company name", "practice"]).size()
     out["Reporting practice not in Commercial"] = [(k[0], k[1], "%d report deals in %d under practice code %s, which has no company in the Commercial (sales) portal, so its name comes from the NHS list" % (n, year, k[2]), int(n), "Company", 2)
                                                    for k, n in nc.items()]
-    if merged_ids and "Company IDs" in live:
-        on = live[live["Company IDs"].map(lambda ids: bool(set(ids or []) & set(merged_ids)))]
-        out["Live service on a Merged/Closed company"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "A live service (%s) is linked to a company whose lifecycle stage is Merged/Closed" % r["stage"], 1, "Service", 2)
+    if merged_ids:
+        on = live[live["Company ID"].isin(set(merged_ids))]   # the company Atlas files the service under (its practice), not every company it is linked to
+        out["Live service on a Merged/Closed company"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "A live service (%s) is filed under a company whose lifecycle stage is Merged/Closed" % r["stage"], 1, "Service", 2)
                                                           for _, r in on.iterrows()]   # a Ceased Contract service on such a company is expected: not live, so no row
     cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]

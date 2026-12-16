@@ -128,13 +128,10 @@ def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
     from .cs import work
-    from .cs.codes import resolve
     co = with_merged_closed(co, merged_closed)   # shadow only: the Merged/Closed companies from the one-off read, until the sync itself stores them
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out_tasks = work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])
-    merged_codes = {resolve(c) for c in co.loc[co["Lifecycle"] == MERGED_CLOSED, "GP ODS Code"]} - {""}
-    task_codes = {resolve(c) for t in out_tasks for c in (t.get("routes") or {}).get("company", [])}   # a task on a Merged/Closed company reaches a profile even when the practice has no reports or service
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, extra_codes=merged_codes & task_codes)
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)   # practices come from reports or services only
     out["tasks"] = {"exported": today, "synced": synced, "tasks": out_tasks}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
     tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])

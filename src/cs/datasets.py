@@ -430,6 +430,7 @@ SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal'
 
 def add_unlinked_tasks(out, tasks, portals):
     """The CS tasks that reach no practice (no company, service, deal or contact route) become one Data quality issue, each row opening the task in the sales portal."""
+    tasks = [t for t in tasks if t.get("open")]   # completed tasks (for example the merger alerts) are not listed
     if not tasks:
         return
     dq = out["overview"]["dq"]
@@ -469,12 +470,12 @@ def practice_label(code, ops_names, sv):
     return names.name_of(code, fb)
 
 
-def practice_rows(d, s, P, settings, attn, cur, conv_rows, extra_codes=frozenset(), merged_codes=frozenset()):
+def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozenset()):
     """All practices: every practice with reports in the period or the month before, plus every practice with a service."""
     rep = figures.reports(d)
     month, prev = P["month"], P["prev"]
     rows = rep[rep["month"].isin([month, prev])]
-    codes = (set(rows["practice"]) | set(s["GP ODS Code"]) | set(extra_codes)) - {"", NV}
+    codes = (set(rows["practice"]) | set(s["GP ODS Code"])) - {"", NV}
     tiers = {r["code"]: r["tier"].replace("–", "-").replace("over 100%", ">100%") for _, r in conv_rows.iterrows()}
     fr = s[(s["Pipeline"] == "eMR+ Service (Freemium & PAYG)") & ~s["stage"].isin(["PAYG", "Modality"])]
     act = fr[fr["stage"] != "Ceased Contract"]
@@ -558,12 +559,12 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, extra_codes=frozenset()):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
     rep0 = figures.reports(d)
-    codes0 = (set(rep0["practice"]) | set(s["GP ODS Code"]) | set(extra_codes)) - {"", NV}
+    codes0 = (set(rep0["practice"]) | set(s["GP ODS Code"])) - {"", NV}
     merged = companies[companies["Lifecycle"] == MERGED_CLOSED] if "Lifecycle" in companies else companies.iloc[0:0]
     merged_ids, merged_codes = set(merged["Company ID"]), {resolve(c) for c in merged["GP ODS Code"]} - {""}
     nm_map, nm_stats = names.build_names(companies, atlas, codes0)
@@ -573,7 +574,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
-    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], extra_codes, merged_codes)
+    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
     out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids)
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
