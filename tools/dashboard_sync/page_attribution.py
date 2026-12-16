@@ -771,7 +771,7 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
-              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4rem,16%) minmax(1.5rem,1fr) auto repeat(5,auto)!important;column-gap:8px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:anywhere}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:wrap;justify-content:center;gap:2px 6px}'
+              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4.5rem,1fr) minmax(1.5rem,0.5fr) auto repeat(5,max-content)!important;column-gap:12px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:nowrap}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:center;gap:2px 6px}'
               '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:22.5rem!important;max-height:22.5rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] #tbl-act-events td:nth-child(2),[data-page="mkt"] #tbl-act-events td:nth-child(3),[data-page="mkt"] #tbl-act-events th:nth-child(2),[data-page="mkt"] #tbl-act-events th:nth-child(3){white-space:nowrap!important;overflow-wrap:normal!important}'
               '[data-page="mkt"] .mk-cap thead th,[data-page="mkt"] .mk-fix thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td,[data-page="mkt"] .mk-fix tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
               '[data-page="mkt"] td .lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}[data-page="mkt"] td .lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}[data-page="mkt"] td .lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}[data-page="mkt"] td .lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
@@ -919,10 +919,10 @@ def apply_v12(page):
     scripts = list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
     s2 = scripts[n2]
-    if "mkNEpts(key)" in s2:
+    if "mkNEpts(key, from)" in s2:
         return page
     s2 = _once(s2, "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (D0[key] || []);",
-               "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key)) || (D0[key] || []);", "the entering-each-stage series")
+               "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from)) || (D0[key] || []);", "the entering-each-stage series")
     s2 = _once(s2, "hd.textContent = name + (key === 'mql' && F ? ' (filtered)' : '') + ' · '",
                "hd.textContent = name + (key === 'mql' ? (F ? ' (filtered)' : '') : mkNEpts(key) ? ' (filtered)' : (F ? ' (not filtered)' : '')) + ' · '", "the entering-each-stage heading")
     if s2.count("srcSel ? 'first touch ' + srcSel : null, ") != 2:

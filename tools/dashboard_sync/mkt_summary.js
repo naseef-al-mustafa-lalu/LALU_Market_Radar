@@ -217,19 +217,14 @@ const MK_CHANNELS = ['Event', 'Email', 'Webinar', 'Website', 'Sales/Customer Suc
 const mkChanCls = (nm) => { const k = String(nm || '').trim().toLowerCase(); let i = 9; if (/^events?$/.test(k)) i = 0; else if (/^email/.test(k)) i = 1; else if (/^webinars?$/.test(k)) i = 2; else if (/^website/.test(k)) i = 3; else if (/^sales/.test(k)) i = 4; else if (/^direct meeting/.test(k)) i = 5; else if (/^referral/.test(k)) i = 6; else if (/^paid media/.test(k)) i = 7; else if (/^import/.test(k)) i = 8; return 'mkch' + i; };
 /* New / Engaged contacts narrowed by the source or job role filter: [[date, n]] from the same per-source / per-role series the Contacts by stage card uses (daily where stored, monthly before that);
    null when no such filter is set (the page's own series is used); empty when a source and a role are both set (not stored together) */
-const mkNEpts = (key) => {
+const mkNEpts = (key, from = '') => {
   const p = dash.params(), srcSel = p.mksrc || null, roleSel = p.mkrole || null, exIm = p.mkximp === 'on' && !srcSel;
   if (!(srcSel || roleSel || exIm)) return null;
   if (srcSel && roleSel) return [];
-  const id = srcSel || exIm ? 'mkt_chan' : 'mkt_role', C = L.rows(id) || {}, Dd = L.rows(id + '_d') || {}, df = Dd.from || '9999-99-99', ok = (k) => (srcSel ? k === srcSel : roleSel ? k === roleSel : k !== 'Import'), out = [];
-  const dm = df.slice(0, 7), inDm = new Map();
-  (Dd[key] || []).forEach(([d, k, n]) => { if (!ok(k)) return; out.push([d, n]); if (d.slice(0, 7) === dm) inDm.set(k, (inDm.get(k) || 0) + n); });   /* the daily rows, from the day the daily series starts */
-  (C[key] || []).forEach(([m, k, n]) => {   /* the monthly rows before it; in the month it starts, only what the daily rows do not already hold, so the total is the monthly one Contacts by stage uses */
-    if (!ok(k) || m > dm) return;
-    const left = m === dm ? n - (inDm.get(k) || 0) : n;
-    if (left > 0) out.push([m + '-01', left]);
-  });
-  return out;
+  const id = srcSel || exIm ? 'mkt_chan' : 'mkt_role', C = L.rows(id) || {}, Dd = L.rows(id + '_d') || {}, ok = (k) => (srcSel ? k === srcSel : roleSel ? k === roleSel : k !== 'Import');
+  /* the same rule as the Contacts by stage card (mkMonthly): the daily rows when the period starts on or after the day the daily series starts, otherwise the monthly rows (placed on the 1st of the month) */
+  if (Dd.from && from >= Dd.from) return (Dd[key] || []).filter(([, k]) => ok(k)).map(([d, , n]) => [d, n]);
+  return (C[key] || []).filter(([, k]) => ok(k)).map(([m, , n]) => [m + '-01', n]);
 };
 const mkActCols = (first, o = {}) => {
   const num = (h, f, f2, s, w) => ({ h, num: 1, f, f2, s, w, min: 44 });
