@@ -3,6 +3,7 @@ import html
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -111,6 +112,32 @@ class Rest:
                 self._ok(self.s.post(
                     f"{self.base}/{table}", params={"on_conflict": on_conflict}, json=same[i:i + batch], timeout=120,
                     headers={"Prefer": "resolution=merge-duplicates,missing=default,return=minimal"}))
+
+    def upsert_changed(self, table, rows, on_conflict, volatile=None, max_age_hours=24, batch=500):
+        """upsert(), but only the rows that differ from what is stored are written (a row written again unchanged still costs a rewrite of the row, its indexes and the log).
+        `volatile` is a timestamp column the writer sets to "now" on every run: it is left out of the comparison, and written only when the stored value is older than max_age_hours,
+        so "last synced" stays at most that old. Returns the number of rows written."""
+        if not rows:
+            return 0
+        keys = [k.strip() for k in on_conflict.split(",")]
+        cols = sorted({c for r in rows for c in r} | set(keys))
+        stored = {tuple(str(r.get(k)) for k in keys): r for r in self.select_all(table, ",".join(cols), order=",".join(keys))}
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+
+        def stale(v):   # the stored timestamp is missing, unreadable or older than the cutoff
+            try:
+                t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+                return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) < cutoff
+            except ValueError:
+                return True
+        todo = []
+        for r in rows:
+            old = stored.get(tuple(str(r.get(k)) for k in keys))
+            if old is None or any(old.get(c) != v for c, v in r.items() if c != volatile) or (volatile and stale(old.get(volatile))):
+                todo.append(r)
+        if todo:
+            self.upsert(table, todo, on_conflict, batch=batch)
+        return len(todo)
 
     def insert(self, table, rows, batch=500, returning=False):
         out = []

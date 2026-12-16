@@ -3,6 +3,7 @@
    To add a dashboard: build its page into dashboards/<id>/, publish its datasets with dashboard = '<id>', then add it to DASHBOARDS. */
 const DASHBOARDS = [
   { id: "sales", biz: "care", team: "commercial", title: "Sales performance", blurb: "Origination, marketing, pipeline, targets and forecast from HubSpot", src: "dashboards/sales/index.html" },
+  { id: "sales_shadow", biz: "care", team: "commercial", title: "Sales performance (preview)", blurb: "The next version of the Sales dashboard, on a copy of the data: nothing here is live", src: "dashboards/sales_shadow/index.html", preview: true },
   { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and every practice's profile, synced from HubSpot after the Sales dashboard", src: "dashboards/cs/index.html" },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
@@ -56,7 +57,8 @@ function csStrip() {   // a practice profile on All practices: Atlas's second ro
     s.onchange = () => post({ type: "sample-set", value: s.value }); w.appendChild(s); strip.appendChild(w);
   }
 }
-const dbMine = () => DASHBOARDS.filter(d => typeof WS === "undefined" || (d.biz === WS.biz && d.team === WS.team));
+const dbPreviewOn = () => { try { if (new URLSearchParams(location.search).has("preview")) localStorage.setItem("atlas.preview", "1"); return localStorage.getItem("atlas.preview") === "1"; } catch (e) { return false; } };   // the preview dashboard shows only when asked for: open Atlas with ?preview=1 (remembered in this browser)
+const dbMine = () => DASHBOARDS.filter(d => (!d.preview || dbPreviewOn()) && (typeof WS === "undefined" || (d.biz === WS.biz && d.team === WS.team)));
 let dbCurrent = "sales", dbParams = {}, dbUpdated = {}, dbViews = {};
 const dbParamsBy = {};   // each dashboard keeps its own page and filters: CS's page name must never reach the Sales frame
 const dbFrames = {};
