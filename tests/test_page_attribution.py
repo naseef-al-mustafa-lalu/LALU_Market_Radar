@@ -140,7 +140,7 @@ HTML += """
 S2 += r'''
 const mkCapCalc = (B0) => null;
 const mkCapChart = (el, k, none) => { const row = (k2, v, nd) => ({ key: k2, label: k2, v, pct: '', x: [nd === null ? '\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\u2013'] }); L.hbars(el, [row('Engaged contacts', 1, 2)], { xcols: [{ h: 'Needed' }, { h: 'Cover' }] }); };
-const mkChanChart = (el, B, o) => { const rows = [...n.keys()].map((k) => { return { key: k, label: k, v: n.get(k) || 0, x: [L.n(e.get(k) || 0), L.n(q.get(k) || 0), n.get(k) ? L.pct((q.get(k) || 0) / n.get(k)) : '\u2013', { t: a.join(' \u00B7 '), hwc: [['Hot', a[0]], ['Warm', a[1]], ['Cold', a[2]]] }] }; }).filter((r) => r.v || r.x[1] !== '0'); L.hbars(el, rows, { xcols: [{ h: 'Engaged' }, { h: 'MQL' }, { h: 'MQL \u00F7 New' }, { h: 'Hot \u00B7 warm \u00B7 cold' }] }); };
+const mkChanChart = (el, B, o) => { const rows = [...n.keys()].map((k) => { return { key: k, label: k, v: n.get(k) || 0, x: [L.n(e.get(k) || 0), L.n(q.get(k) || 0), n.get(k) ? L.pct((q.get(k) || 0) / n.get(k)) : '\u2013', { t: a.join(' \u00B7 '), hwc: [['Hot', a[0]], ['Warm', a[1]], ['Cold', a[2]]] }] }; }).filter((r) => r.v || r.x[1] !== '0'); L.hbars(el, rows, { nameHead: 'Source', valHead: 'New and share', xcols: [{ h: 'Engaged' }, { h: 'MQL' }, { h: 'MQL \u00F7 New' }, { h: 'Hot \u00B7 warm \u00B7 cold' }] }); };
 '''
 S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\nconst SERX = [['cumqt', MO ? 'Cumulative target' : 'Cumulative ' + QL + ' target', C[0], 'dash', 'k.mql.cumqt']];\n"
 S2 += """
@@ -154,7 +154,7 @@ D('tbl_mkstage', ['mkt_stage'], (el) => {
 if (filtered) { const scope = [exIm ? 'excluding imports' : null, srcSel ? 'first touch ' + srcSel : null, roleSel ? 'job role ' + roleSel : null].filter(Boolean).join(', '), note = document.createElement('div'); note.className = 'note'; note.textContent = scope.charAt(0).toUpperCase() + scope.slice(1) + '.' + (roleSel && exIm ? ' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); el.insertBefore(note, el.firstChild); }
 }, true);
 """
-PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
+PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"channel-performance":[["Shows","first-touch"],["Key","old"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
 
 
 def test_the_whole_switch_over_applies_and_is_idempotent():
@@ -197,7 +197,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert ov.count('id="ch-mklab"') == 1 and 'data-draw="mko_lab"' in ov and "Lead label of current MQLs" not in h and "ch-mkllab" not in h and "<details" not in ov and "mko-three" not in h and "mkr-pair" not in h and "Who are we reaching?" not in h
     assert "<h3>Contacts by stage (contact-level)" in ov and "<h3>Conversion funnel" in ov and "<h3>Contacts entering each stage" in ov and "<h3>Contacts by source" in ov and "<h3>Who is being reached, by job role (contact-level)" in ov and "<h3>MQL contacts (contact-level)" in ov
     assert ov.count("mk-fit") >= 7 and "mk-fit" in sv
-    assert "{ h: 'Per month' }" in s2 and "Needed per month (rest of FY)" not in s2 and "Engaged % of New" in s2 and "mkMonthsLeft" in s2 and "'Hot | Warm | Cold'" in s2
+    assert "{ h: 'Per month' }" in s2 and "Needed per month (rest of FY)" not in s2 and "{ h: 'Eng %' }" in s2 and "mkMonthsLeft" in s2
     assert sv.count('data-draw="mks_progtbl"') == 1 and 'Lead progression by stage <span class="lx-i" data-note="lead-progression-by-stage"' in sv and sv.index('ch-mkprog') < sv.index('tbl-mkprog') < sv.index('ch-mkcap') and '"lead-progression-by-stage"' in s1
     assert 'class="note">MQL leads created in the period: how many reached each stage' in sv
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
@@ -208,6 +208,8 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     top = h[:h.index('class="lx-reset"')]
     assert all('data-clear="%s" hidden>' % k in top for k in ("ldact", "ldst", "lddrop", "ldlst", "mkct", "mkch")) and 'data-draw="chip_ldact_k">Activity</span>' in top and "Reached stage" in top and "Channel" in top and "Converting activity" in top
     assert "(r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))" in s2 and "mkPass(r, 'mksrc')" in s2.split("D('ch_mklife'")[1]
+    assert "valHead: 'New', xcols: [{ h: 'Engaged' }, { h: 'Eng %' }, { h: 'MQL' }, { h: 'MQL %' }, { h: 'Label' }]" in s2 and "Engaged % of New" not in s2.split("const mkChanChart")[1][:900] and "Eng %: Engaged ÷ New" in s1 and "first-touch" not in s1
+    assert "#ch-mkchan .lx-hb-head span{white-space:nowrap" in mk and "minmax(9.5rem,max-content)" in mk and "min-width:37.5rem" in mk and "#ch-mkchan .lx-hb-x{min-width:0;white-space:nowrap;text-align:right}" in mk
     assert PA.apply(out) == out
 
 

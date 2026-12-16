@@ -771,7 +771,7 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
-              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4.5rem,1fr) minmax(1.5rem,0.5fr) auto repeat(5,max-content)!important;column-gap:12px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:nowrap}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:center;gap:2px 6px}'
+              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(5rem,1fr) minmax(1rem,0.4fr) max-content minmax(3.6rem,max-content) minmax(3rem,max-content) minmax(3rem,max-content) minmax(3rem,max-content) minmax(9.5rem,max-content)!important;column-gap:6px;min-width:37.5rem}[data-page="mkt"] #ch-mkchan .lx-hb-head span{white-space:nowrap;min-width:0;contain:none;text-align:right}[data-page="mkt"] #ch-mkchan .lx-hb-head span:nth-child(-n+2){text-align:left}[data-page="mkt"] #ch-mkchan .lx-hb-x{min-width:0;white-space:nowrap;text-align:right}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:flex-end;gap:2px 6px}'
               '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:22.5rem!important;max-height:22.5rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] #tbl-act-events td:nth-child(2),[data-page="mkt"] #tbl-act-events td:nth-child(3),[data-page="mkt"] #tbl-act-events th:nth-child(2),[data-page="mkt"] #tbl-act-events th:nth-child(3){white-space:nowrap!important;overflow-wrap:normal!important}'
               '[data-page="mkt"] .mk-cap thead th,[data-page="mkt"] .mk-fix thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td,[data-page="mkt"] .mk-fix tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
               '[data-page="mkt"] td .lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}[data-page="mkt"] td .lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}[data-page="mkt"] td .lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}[data-page="mkt"] td .lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
@@ -818,7 +818,7 @@ def apply_v10(page):
     if "{ h: 'Per month' }" not in s2:
         s2 = _once(s2, CAP_OLD_X, CAP_NEW_X, "the contacts-needed columns")
         s2 = _once(s2, CAP_OLD_ROW, CAP_NEW_ROW, "the contacts-needed rows")
-    if "Engaged % of New" not in s2:
+    if "Engaged % of New" not in s2 and "{ h: 'Eng %' }" not in s2:
         s2 = _once(s2, CHAN_OLD_X, CHAN_NEW_X, "the contacts-by-source columns")
         s2 = _once(s2, CHAN_OLD_ROW, CHAN_NEW_ROW, "the contacts-by-source rows")
     for key, note in (("lead-progression", NOTE_PROGRESSION3), ("activity-summary", NOTE_ACTS3), ("summary-leads", NOTE_LEADS), ("activity-performance", NOTE_OPS_PERF3), ("ops-leads", NOTE_OPS_LEADS), ("activity-table", NOTE_OPS_TABLE)):
@@ -966,6 +966,28 @@ def apply_v14(page):
     return dict(page, html=html, scripts=scripts)
 
 
+def apply_v15(page):
+    """Contacts by source (Operational): short column labels (the full meaning is in the info note); the header and the rows share one grid (the CSS gives every column a width that fits its header)."""
+    scripts = list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2, s1 = scripts[n2], scripts[n1]
+    old = "valHead: 'New and share', xcols: [{ h: 'Engaged' }, { h: 'Engaged % of New' }, { h: 'MQL' }, { h: 'MQL % of Engaged' }, { h: 'Hot | Warm | Cold' }]"
+    if old in s2:
+        s2 = s2.replace(old, "valHead: 'New', xcols: [{ h: 'Engaged' }, { h: 'Eng %' }, { h: 'MQL' }, { h: 'MQL %' }, { h: 'Label' }]", 1)
+        pat = re.compile(r'"channel-performance":\s*\[\[.*?\]\](?=,)', re.S)
+        m = pat.search(s1)
+        if not m:
+            raise SystemExit("page_attribution: the Contacts by source note was not found")
+        note = [["Shows", "contacts and MQLs by source."],
+                ["Columns", "New: contacts that entered New. Engaged: contacts that entered Engaged. Eng %: Engaged ÷ New. MQL: MQL contacts. MQL %: MQL ÷ Engaged. Label: Hot | Warm | Cold, the lead label of each source’s MQLs today, not at the moment of MQL."],
+                ["Applies to", "the Period, in whole months (exact days for This week). New and Engaged follow a source or job role filter, not the other filters."],
+                ["Click", "a source to filter the page."]]
+        s1 = s1[:m.start()] + '"channel-performance": ' + json.dumps(note, ensure_ascii=False) + s1[m.end():]
+    scripts[n2], scripts[n1] = s2, s1
+    return dict(page, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -1064,7 +1086,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v14(apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))))))
+    return apply_v15(apply_v14(apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):
