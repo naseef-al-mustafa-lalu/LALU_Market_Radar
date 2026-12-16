@@ -2960,3 +2960,39 @@ def test_an_mql_lead_is_one_that_started_in_the_mql_pipeline_or_is_in_it_now():
     base2 = dict(res)
     res2, rep2 = AL.apply_changed([row("1", "3996662008", "lead-pipeline-id"), row("3", "lead-pipeline-id", "1654501563")], base2, None, {}, months_opp=["2026-12"])
     assert "1" in [r["id"] for r in res2["mql_leads_a"] + res2["mql_leads_b"]] and "1" not in [r["id"] for r in res2["lead_rows_a"] + res2["lead_rows_b"]]   # moved to Strategic: still an MQL lead, no longer live
+
+
+def test_hubspot_calls_retry_a_dropped_connection_for_reads_only():
+    import requests
+    from src.hubspot_sync import Hub
+
+    class Resp:
+        ok, status_code, text, headers = True, 200, '{"ok": 1}', {}
+
+        def json(self):
+            return {"ok": 1}
+
+    def hub(fails):
+        h = Hub("t", sleep=lambda s: None)
+        calls = {"n": 0}
+
+        def request(method, url, **kw):
+            calls["n"] += 1
+            if calls["n"] <= fails:
+                raise requests.exceptions.ChunkedEncodingError("Response ended prematurely")
+            return Resp()
+        h.s.request = request
+        return h, calls
+
+    h, calls = hub(2)
+    assert h.call("POST", "/crm/v3/objects/deals/search", json={}) == {"ok": 1} and calls["n"] == 3     # a search is repeated after a drop
+    h, calls = hub(1)
+    assert h.call("GET", "/crm/v3/owners") == {"ok": 1} and calls["n"] == 2
+    h, calls = hub(1)
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        h.call("POST", "/crm/v3/objects/companies", json={})                                             # a create is never repeated: it may have gone through
+    assert calls["n"] == 1
+    h, calls = hub(99)
+    with pytest.raises(requests.exceptions.ChunkedEncodingError):
+        h.call("GET", "/crm/v3/owners")                                                                  # gives up after five drops
+    assert calls["n"] == 6
