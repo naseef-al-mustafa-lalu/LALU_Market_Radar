@@ -34,9 +34,18 @@ class Hub:
         self.calls = 0   # HubSpot requests made (retries included): the dashboard sync reports it
 
     def call(self, method, path, **kw):
+        safe = method.upper() in ("GET", "HEAD") or path.endswith(("/search", "/batch/read"))   # a read: repeating it cannot do harm (a write that may have gone through is never repeated)
+        drops = 0
         for attempt in range(10):
             self.calls += 1
-            r = self.s.request(method, BASE + path, timeout=60, **kw)
+            try:
+                r = self.s.request(method, BASE + path, timeout=60, **kw)
+            except (requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError, requests.exceptions.Timeout):   # the connection dropped or timed out mid-response
+                drops += 1
+                if not safe or drops > 5:
+                    raise
+                self.sleep(min(30, 2 * 2 ** drops))
+                continue
             if r.status_code == 429 and attempt < 9:   # rate limit (another job is using the same portal): wait as long as HubSpot asks, else back off up to a minute, about five minutes in all
                 self.sleep(float(r.headers.get("Retry-After") or min(60, 5 * 2 ** attempt)))
                 continue

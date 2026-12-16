@@ -149,9 +149,9 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
         keep = (not ok) and (not on) and env.get("DASHBOARD_SYNC_KEEP_FAILED") == "1" and target != "sales"   # investigation only: a failed build is still written to the SHADOW dashboard so it can be inspected
         if ok or keep:
             t3 = time.monotonic()
-            publish(built["datasets"], target)
+            n_written = publish(built["datasets"], target)
             timings["publish"] = time.monotonic() - t3
-            written = len(built["datasets"])
+            written = n_written if isinstance(n_written, int) else len(built["datasets"])   # the datasets that changed and were written, not every dataset built
             if ok and mode == "full":
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
             if ok:   # a failed build kept for inspection never moves the cut
