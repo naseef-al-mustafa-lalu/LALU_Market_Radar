@@ -146,7 +146,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert sv.index("ch-mkmqlt") < sv.index("ch-mkchanl") < sv.index("ch-mkprog") < sv.index("ch-mkcap") and sv.count("lx-tiles six r4w mid") == 2 and 'data-draw="mks_asof"' in h
     assert all(x not in sv for x in ("tbl-mkleads-l", "ch-mkrolecl", 'id="ch-mkchan"', "ch-mklife", "ch-mklab", "Stage Movement")) and 'id="ch-mkcapx"' in sv and 'data-draw="mks_cap"' in sv
     assert all(x in h for x in ('id="ch-mkchan"', 'id="ch-mklife"', 'id="ch-mklab"', "Channel performance (contacts)", "Lead label: MQL leads created in period")) and h.index('id="ch-mkchan"') < h.index("<h2>Contact Detail</h2>")
-    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS1*/" in s2 and '"channel-performance-leads"' in s1 and '"lead-progression"' in s1
+    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS1*/" in s2 and "#ch-mkchanl .lx-scroll{max-height:none}" in h and "#ch-mkcapx{min-height:0}" in h and '"channel-performance-leads"' in s1 and '"lead-progression"' in s1
     assert PA.apply(out) == out
 
 
@@ -272,7 +272,7 @@ const params = { chan: null };
 const dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
 const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), utcFormat: () => (d) => d.toISOString().slice(0, 10) };
 const L = { dual: (el, ...items) => { el.replaceChildren(); const w = new El('span'); w.className = 'lx-dual'; items.forEach(([cap, v, cls]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; n.className = 'n' + (cls ? ' ' + cls : ''); c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); }, rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: 12 }), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); } };
-const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15', codeName = (c) => c;
+const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15', codeName = (c) => 'Event | Industry Event | ' + c;
 const mkWin = () => ({ from0: '2026-10-01', upto: '2026-12-15', got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
 const mkSum = (k, ms) => (ms === 'g0' ? ({ new: 4012, engaged: 752 })[k] : ({ new: 3000, engaged: 30 })[k]);
 const mkRates = () => ({ rEM: 0.2, rNE: 0.5 }), mkCapChart = () => {}, mkCapCalc = () => null;
@@ -285,6 +285,7 @@ const mkCoh = () => ({});
 %JS%
 const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].children.length ? t.children[1].children[0].children.map((k) => k.children[0].textContent + ' ' + k.children[1].textContent).join(' | ') : t.children[1].textContent, t.children[2].textContent, t.title]); };
 const out = { vol: tiles('mks_row1'), money: tiles('mks_row2') };
+params.chan = 'Events'; out.pills = tiles('mks_row1').concat(tiles('mks_row2')).filter((t) => /filter/.test(t[0])).map((t) => t[0]); params.chan = null;
 const box = new El('div'); draws['mks_chan'](box);
 out.top = box.children[0].textContent; out.outside = box.children[box.children.length - 1].textContent;
 const sum = (r) => ({ name: r.name, leads: lt.cols[1].f(r), mqls: lt.cols[2].f(r), pum: lt.cols[2].f2(r), l2m: lt.cols[3].f(r), m2s: lt.cols[4].f(r), deals: lt.cols[5].f(r), won: lt.cols[6].f(r), wonPum: lt.cols[6].f2(r), pipe: lt.cols[7].f(r), cost: lt.cols[8].f(r), per: lt.cols[9].f(r), roi: lt.cols[10].f(r) });
@@ -325,7 +326,8 @@ def test_marketing_summary_tiles_channel_table_progression_and_cost_from_synthet
     assert out["foot"]["name"] == "Total" and out["foot"]["leads"] == "6" and out["foot"]["mqls"] == "3" and out["foot"]["deals"] == "5 (3)" and out["foot"]["cost"] == "£390"   # code6 (no Start Date) and code7 (last year) are outside
     assert out["heads"] == ["Channel", "Leads", "MQLs", "Lead → MQL", "MQL → SQL", "Deals (won)", "Won to date", "Pipeline", "Cost", "£/MQL", "ROI"]
     assert out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700")
-    assert out["top"].startswith("Top activity: code1 · 2 MQLs · £1,700 won")
+    assert out["top"].startswith("Top activity: code1 · 2 MQLs · £1,700 won")   # the event name only, without its HubSpot category prefix
+    assert not any("filter" in t[0] for t in out["vol"] + out["money"]) and all("Ignores a channel filter" in t[3] for t in out["vol"] if t[0] in ("New contacts", "Engaged contacts", "MQLs vs target")) and out["pills"] == ["New contacts⊘ filter", "Engaged contacts⊘ filter", "MQLs vs target⊘ filter", "Best channel⊘ filter"]
     assert out["fun"][0][:2] == ["MQL", 3] and out["fun"][1][:2] == ["SQL", 2] and out["fun"][2][:2] == ["Opportunity", 2] and out["fun"][3][:2] == ["Won", 2] and out["nonmql"] == "Tiles and table also include 1 deal (1 won) from non-MQL leads."
     vol = {t[0].replace("⊘ filter", ""): t for t in out["vol"]}
     assert [t[0].replace("⊘ filter", "") for t in out["vol"]] == ["New contacts", "Engaged contacts", "MQLs vs target", "MQL → SQL"] and vol["MQLs vs target"][2].startswith("– · Behind by 313 (316 due by today)") and "PuM" in vol["MQLs vs target"][3]

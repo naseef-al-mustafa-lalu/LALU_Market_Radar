@@ -70,8 +70,9 @@ const mkTileEl = (parent, label, v, small, tip, o = {}) => {
   if (Array.isArray(v)) L.dual(t.children[1], ...v); else t.children[1].textContent = v;
   t.children[2].textContent = small;
   if (o.delta) mkDeltaEl(t.children[2], o.delta[0], o.delta[1]);
-  if (o.badge) { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.textContent = o.badge; b.title = 'Ignores the channel filter'; t.children[0].appendChild(b); }
-  if (tip) t.title = tip;
+  const filtered = !!dash.params().chan;   /* the pill shows only while a channel filter is set; without one the note is in the tooltip */
+  if (o.badge && filtered) { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.textContent = o.badge; b.title = 'Ignores the channel filter'; t.children[0].appendChild(b); }
+  if (tip) t.title = tip + (o.badge && !filtered ? ' Ignores a channel filter when one is set.' : '');
   parent.appendChild(t); if (window.LXN) LXN.tile(t);
 };
 /* the best channel (and the top activity): the most won to date, ties and an empty year by MQLs */
@@ -107,7 +108,7 @@ D('mks_chan', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
     const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), sel = dash.params().chan, rows = cur.rows.slice();
     const top = mkBest(cur.act, (a) => a.wonAmt, (a) => a.mqls).r, cheap = cur.rows.filter((r) => r.cost && r.mqls).sort((a, b) => a.cost / a.mqls - b.cost / b.mqls)[0];
     const line = document.createElement('p'); line.className = 'note'; line.id = 'mks-top';
-    line.textContent = [top ? 'Top activity: ' + codeName(top.code) + ' · ' + L.n(top.mqls) + ' MQLs · ' + mkGbp(top.wonAmt) + ' won' : '', cheap ? 'Cheapest MQLs: ' + cheap.name + ' ' + mkGbp2(cheap.cost / cheap.mqls) : ''].filter(Boolean).join(' | ') || 'No MQLs in this period';
+    line.textContent = [top ? 'Top activity: ' + String(codeName(top.code)).split('|').pop().trim() + ' · ' + L.n(top.mqls) + ' MQLs · ' + mkGbp(top.wonAmt) + ' won' : '', cheap ? 'Cheapest MQLs: ' + cheap.name + ' ' + mkGbp2(cheap.cost / cheap.mqls) : ''].filter(Boolean).join(' | ') || 'No MQLs in this period';
     el.appendChild(line);
     const box = document.createElement('div'); el.appendChild(box);
     const num = (h, g, f2, s) => ({ h, num: 1, f: g, f2, s });

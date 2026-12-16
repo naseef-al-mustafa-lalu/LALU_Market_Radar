@@ -668,6 +668,7 @@ MKS_TILES = ('<p class="note" id="mks-asof" data-draw="mks_asof" data-source="le
              '<section class="lx-tiles six r4w mid" aria-label="Contacts and MQLs" data-draw="mks_row1" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n'
              '<section class="lx-tiles six r4w mid" aria-label="Pipeline and return" data-draw="mks_row2" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity"></section>\n')
 MKS_CSS = "[data-v-live]>.lx-grid:last-child{margin-bottom:0}.lx table tr.sel td{background:rgba(55,138,221,.12)}"
+MKS_CSS2 = "#ch-mkchanl .lx-scroll{max-height:none}#ch-mkcap,#ch-mkcapx{min-height:0}"   # the channel table shows every row and its Total; Contacts needed ends after its figures
 
 
 def _card(body, cid):
@@ -711,6 +712,8 @@ def apply_v9(page):
         lab = cards["lab"].replace("Lead label of MQLs", "Lead label: MQL leads created in period")
         chc = wide(cards["chan_c"]).replace("<h3>Channel performance <span", "<h3>Channel performance (contacts) <span", 1)
         html = _once(html, "<h2>Contact Detail</h2>", grid(chc) + grid(cards["life"]) + grid(lab, "lx-grid two") + "<h2>Contact Detail</h2>", "the end of the Operational activity section")
+    if MKS_CSS2 not in html:
+        html = html.replace("</style>", MKS_CSS2 + "</style>", 1)
     scripts[n1], scripts[n2] = s1, s2
     return dict(page, html=html, scripts=scripts)
 
