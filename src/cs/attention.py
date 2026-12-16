@@ -114,6 +114,8 @@ def data_quality(d, s, companies, today, year):
     nonhub = d[~d["bucket"].isin(["hub", "credit"])].drop_duplicates(["Deal ID", "Company ID"])
     pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"]) & practice_like(nonhub, s)].groupby(["Company ID", "Company name"]).size()
     out["Practice code missing on company"] = [(k[0], k[1], "%d report deals in %d can’t be filtered to a practice" % (n, year), int(n), "Company", 1) for k, n in pc.items()]
+    cf = nonhub[nonhub["practice_conflict"]].groupby(["Company ID", "Company name"]).size() if "practice_conflict" in nonhub else []
+    out["Practice code conflict"] = [(k[0], k[1], "GP Practice Code and ODS code point to different practices; its %d report deals follow the GP Practice Code" % n, int(n), "Company", 1) for k, n in (cf.items() if len(cf) else [])]
     cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]
     free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()

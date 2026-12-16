@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Customer Success feedback, stage 1 (practice codes; not yet released): a report deal's practice is its ops company's GP Practice Code, else its ODS code; a branch-site code (six characters then three digits) rolls up to its practice; a closed or merged practice's code goes to its successor (`gp_practices.merged_into`, followed to the end of the chain); a service's GP ODS Code gets the same roll-up and successor mapping. When both codes exist and point to different practices, the practice follows the GP Practice Code and Data quality lists the company as "Practice code conflict". New `src/cs/codes.py`; `tests/test_cs_practice_codes.py`.
+
 ## 3.2.0 (December 2026)
 - Marketing page refinements and Operational rebuild: Summary loses the As-of line; SQLs, Spend vs return (Spent | Won | ROI %) and Best channel tiles are multi-value; Contacts needed drops the two large figures and gains "Needed per month (rest of FY)"; Lead progression names each stage with its count and splits the drop-off into still in stage / lost; a new lead list (Which leads are behind these numbers?) is filtered by an Activity summary row, a funnel stage or a drop-off. Operational: eight multi-value tiles, four activity cards (Date / Attended / Type / Lead source), the same lead list, three equal charts with one Lead label chart, and a collapsed Who are we reaching? section in pairs; Contacts by source gains Engaged % of New and MQL % of Engaged. `lead_attr` gains `nm`, `st` and `cn` (lead name, stage now, company name).
 - The Sales preview (`sales_shadow`) hides the Targets and Reconciliation tabs like the live Sales dashboard does (they are in Atlas's own menu). The live dashboard's behaviour is unchanged.

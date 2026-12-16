@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from .codes import deal_practice, resolve
 from .rules import NV, NOT_LIVE, TYPE_OF, bucket, money, pipeline
 
 UK = ZoneInfo("Europe/London")
@@ -33,8 +34,8 @@ def _days(t):
         return None
 
 
-def finish_deals(d):
-    """Derived columns from the raw columns (Create Date in UK time, Deal Stage as 'Stage (Pipeline)')."""
+def finish_deals(d, successors=None):
+    """Derived columns from the raw columns (Create Date in UK time, Deal Stage as 'Stage (Pipeline)'). `successors` is {closed or merged practice code: successor code} (see codes.py)."""
     d = d.copy()
     d["pipe"] = d["Deal Stage"].map(pipeline)
     d["bucket"] = [bucket(s, p) for s, p in zip(d["Deal Stage"], d["pipe"])]
@@ -42,23 +43,27 @@ def finish_deals(d):
     d["month"] = d["created"].dt.strftime("%Y-%m")
     d["amount"] = d["Amount"].map(money)
     d["fee"] = d["Fee Paying Deal? "].astype(str).str.strip()
-    d["practice"] = d["GP Practice Code"].where(~d["GP Practice Code"].isin([NV, ""]), "")
+    pr = [deal_practice(g, o, successors) for g, o in zip(d["GP Practice Code"], d["ODS code"] if "ODS code" in d else [""] * len(d))]   # GP Practice Code, else ODS code; branch codes roll up; closed codes go to their successor
+    d["practice"] = [p for p, _ in pr]
+    d["practice_conflict"] = [c for _, c in pr]
     d["type_group"] = d["Report Type"].map(lambda t: "Not recorded" if t in ("", NV, None) else TYPE_OF.get(t, "Other"))
     d["tat_days"] = d["Turnaround time"].map(_days)
     return d
 
 
-def load_deals_export(path, only_cs=False):
+def load_deals_export(path, only_cs=False, successors=None):
     """Report 1 (CS MI dashboard data, ops portal). only_cs: just the fixed Customer Success pipelines (what the sync reads)."""
-    d = finish_deals(pd.read_csv(path, dtype=str, keep_default_na=False))
+    d = finish_deals(pd.read_csv(path, dtype=str, keep_default_na=False), successors)
     if only_cs:
         from .props import CS_PIPELINES
         d = d[d["pipe"].isin(CS_PIPELINES.values())]
     return d
 
 
-def finish_services(s):
+def finish_services(s, successors=None):
     s = s.copy()
+    s["GP ODS Code (as recorded)"] = s["GP ODS Code"]
+    s["GP ODS Code"] = [resolve(c, successors) or NV for c in s["GP ODS Code"]]   # a branch-site code rolls up to its practice, a closed or merged code goes to its successor
     num = lambda v: money(v) if isinstance(v, (str, int, float)) else None   # noqa: E731
     s["acv"] = s["Actual Annual Contract Value (ACV)"].map(num)
     s["mrr"] = s["Actual MRR Agreed"].map(num)
@@ -73,14 +78,14 @@ def finish_services(s):
     return s
 
 
-def load_services_export(svc_path, fin_path):
+def load_services_export(svc_path, fin_path, successors=None):
     """Report 2 (services) joined to report 3 (finance) on Service ID = Record ID."""
     s = pd.read_csv(svc_path, dtype=str, keep_default_na=False)
     s = s.loc[:, ~s.columns.duplicated()].drop_duplicates("Service ID")
     f = pd.read_excel(fin_path, dtype=str).fillna(NV).drop_duplicates("Record ID")
     s = s.merge(f[["Record ID", "Actual Annual Contract Value (ACV)", "Actual MRR Agreed", "Patient List Size", "Contracted Patient List Size", "DD Status"]],
                 left_on="Service ID", right_on="Record ID", how="left")
-    return finish_services(s)
+    return finish_services(s, successors)
 
 
 def load_companies_export(path):
@@ -114,7 +119,7 @@ def day(v):
     return uk_minute(s)[:10]
 
 
-def deals_from_snapshot(deals, companies, labels, props):
+def deals_from_snapshot(deals, companies, labels, props, successors=None):
     """Snapshot report deals and ops-portal companies -> the deals table. `props` is cs.props.OPS (internal names by role); `labels` holds
     {'stages': {stage id: 'Stage (Pipeline)'}, 'options': {property: {value: label}}}."""
     P, C = props["deal"], props["company"]
@@ -133,10 +138,10 @@ def deals_from_snapshot(deals, companies, labels, props):
     d = pd.DataFrame(rows, columns=["Create Date", "ODS code", "GP Practice Code", "Company name", "Report Type", "Turnaround time", "Deal Stage", "Rejection reason",
                                     "Fee Paying Deal? ", "Amount", "Deal ID", "Company ID"])
     d = d[d["Create Date"].notna()]
-    return finish_deals(d)
+    return finish_deals(d, successors)
 
 
-def services_from_snapshot(services, companies, labels, props):
+def services_from_snapshot(services, companies, labels, props, successors=None):
     """Snapshot services and sales-portal companies -> the services table (the columns of reports 2 and 3)."""
     S, C = props["service"], props["company"]
     opt = lambda prop, v: (labels.get("options", {}).get(prop) or {}).get(v, v)   # noqa: E731
@@ -157,7 +162,7 @@ def services_from_snapshot(services, companies, labels, props):
             "Cancellation Notice Date": day(g("notice_date")), "Date Churned": day(g("date_churned")), "Churn Reason": opt(S["churn_reason"], g("churn_reason")),
             "Churn Reason Other Detail": g("churn_detail"), "Contract Renewal": opt(S["contract_renewal"], g("contract_renewal")), "GP ODS Code": c.get(C["practice_code"]) or NV, "Company ID": cid or NV,
             "Actual Annual Contract Value (ACV)": g("acv"), "Actual MRR Agreed": g("mrr"), "Patient List Size": g("list_size"), "Contracted Patient List Size": g("contracted_size")})
-    return finish_services(pd.DataFrame(rows))
+    return finish_services(pd.DataFrame(rows), successors)
 
 
 def companies_from_snapshot(companies, labels, props):

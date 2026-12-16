@@ -35,6 +35,12 @@ def settings(rest):
     return check_settings(rows[0]["payload"] if rows else {})
 
 
+def successor_map(rest):
+    """{closed or merged practice code: its successor's code} from the NHS closures and mergers Atlas holds (gp_practices.merged_into)."""
+    rows = rest.select_all("gp_practices", "ods_code,merged_into", order="ods_code", params={"merged_into": "not.is.null"})
+    return {r["ods_code"]: r["merged_into"] for r in rows if r.get("merged_into")}
+
+
 def tables(rest, dashboard):
     """The snapshot as the engine's deals, services and companies tables (src/cs/load.py)."""
     from .cs import load
@@ -43,15 +49,16 @@ def tables(rest, dashboard):
     P = lab["props"]
     from .cs.props import SALES
     ops_map = {"deal": P["deal"], "company": P["company"]}
+    succ = successor_map(rest)
     d = load.deals_from_snapshot(snapshot(rest, dashboard, "report_deal"), snapshot(rest, dashboard, "ops_company"),
-                                 {"stages": lab["deal_stages"], "options": lab["options"]}, ops_map)
+                                 {"stages": lab["deal_stages"], "options": lab["options"]}, ops_map, succ)
     start = controls.get("window_start")
     if start:
         # inside the window, or still in progress whatever its age (the open figures and the Backlog flag count every open report)
         d = d[(d["created"] >= datetime.fromisoformat(start).replace(tzinfo=None)) | (d["bucket"] == "in_progress")]
     companies = snapshot(rest, dashboard, "company")
     s = load.services_from_snapshot(snapshot(rest, dashboard, "service"), companies,
-                                    {"stages": lab["stages"], "pipelines": lab["pipelines"], "options": lab["options"], "owners": lab["owners"]}, SALES)
+                                    {"stages": lab["stages"], "pipelines": lab["pipelines"], "options": lab["options"], "owners": lab["owners"]}, SALES, succ)
     co = load.companies_from_snapshot(companies, {"options": lab["company_options"]}, SALES)
     return d, s, co, lab, controls
 
