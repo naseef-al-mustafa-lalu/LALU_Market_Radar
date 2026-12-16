@@ -15,6 +15,20 @@ from . import cs_sync
 from .common import Rest, need_env
 
 KILMENY = "2383695745"
+# the 14 tasks the shadow build left unlinked on 16 Dec (their IDs only; re-read straight from HubSpot to see whether the association read missed anything)
+UNLINKED = "555953810643,338547701979,506668616932,512880890056,516398379197,537871114469,541443627226,549949100257,553248760007,556408733894,557550059736,557654947031,449655511237,462461786338"
+
+
+def recheck_tasks(sales, ids):
+    """Each task read on its own (GET with its associations) and through the batch association read: {task: {route: [IDs] by both methods}}."""
+    from .cs.pull import assoc
+    out = {}
+    batch = {r: assoc(sales, "tasks", r, set(ids)) for r in ("companies", "0-162", "deals", "contacts")}
+    for i in ids:
+        d = sales.call("GET", f"/crm/v3/objects/tasks/{i}", params={"properties": "hs_task_subject", "associations": "companies,0-162,deals,contacts"})
+        one = {k: [str(x["id"]) for x in (v.get("results") or [])] for k, v in (d.get("associations") or {}).items()}
+        out[i] = {"single_read": one, "batch_read": {r: batch[r].get(i, []) for r in batch}}
+    return out
 
 
 def company_report(ops, props_map, cid, now):
@@ -81,6 +95,10 @@ def main():
     rest.upsert("kv_state", [{"key": "cs_task_routes", "value": routes}], "key")
     out = {"tasks": len(ids), **{f"via_{r}": sum(1 for v in routes.values() if v.get(r)) for r in ("company", "service", "deal", "contact")}, "with_no_route": sum(1 for v in routes.values() if not any(v.values())), "hubspot_calls_for_task_routes": calls_routes}
     out.update(merged_closed(sales, rest))
+    chk = recheck_tasks(sales, [i for i in (os.environ.get("CS_PROBE_TASKS") or UNLINKED).split(",") if i])
+    rest.upsert("kv_state", [{"key": "cs_probe_tasks", "value": chk}], "key")
+    out["rechecked_tasks"] = len(chk)
+    out["rechecked_tasks_with_any_association"] = sum(1 for v in chk.values() if any(v["single_read"].values()) or any(v["batch_read"].values()))
     props_map = ops_props(GuardedHub(ops_raw, "ops"))
     ops = GuardedHub(ops_raw, "ops", props_map)
     rep = company_report(ops, props_map, os.environ.get("CS_PROBE_COMPANY") or KILMENY, datetime.now(timezone.utc))

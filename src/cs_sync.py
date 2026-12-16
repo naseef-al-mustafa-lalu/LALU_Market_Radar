@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from . import dashboard_sync
 from .common import Rest, need_env
+from .cs.props import MERGED_CLOSED
 from .cs.rules import NOTICE_STAGE, NV, PILOT
 
 LIVE, SHADOW = "cs", "cs_shadow"
@@ -96,6 +97,18 @@ def checks(d, s, co, out, lab, controls):
     return c
 
 
+def with_merged_closed(co, rows):
+    """Companies at Merged/Closed given as [{id, name, code}] (the one-off read): set on the companies table, adding any the snapshot does not hold. No rows: the table as it is."""
+    if not rows:
+        return co
+    import pandas as pd
+    co = co.copy()
+    have = set(co["Company ID"])
+    co.loc[co["Company ID"].isin({r["id"] for r in rows}), "Lifecycle"] = MERGED_CLOSED
+    add = [{"Company ID": r["id"], "Commercial Model": NV, "Name": r.get("name") or NV, "GP ODS Code": (r.get("code") or "").strip().upper() or NV, "Patient List Size": NV, "Lifecycle": MERGED_CLOSED} for r in rows if r["id"] not in have]
+    return pd.concat([co, pd.DataFrame(add, columns=co.columns)], ignore_index=True) if add else co
+
+
 def with_routes(tasks, routes):
     """Tasks with the routes the one-off read (src/cs_probe.py) found, for the shadow build; the sync itself stores them on every task."""
     if not routes:
@@ -103,7 +116,7 @@ def with_routes(tasks, routes):
     return {i: dict(p, _routes=routes.get(str(i)) or {}) for i, p in tasks.items()}
 
 
-def build(rest, mode, dashboard, now=None, source=None, task_routes=None):
+def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged_closed=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
@@ -114,10 +127,15 @@ def build(rest, mode, dashboard, now=None, source=None, task_routes=None):
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)
     from .cs import work
+    from .cs.codes import resolve
+    co = with_merged_closed(co, merged_closed)   # shadow only: the Merged/Closed companies from the one-off read, until the sync itself stores them
     synced = now.astimezone(UK).isoformat(timespec="seconds")
-    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])}
+    out_tasks = work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])
+    merged_codes = {resolve(c) for c in co.loc[co["Lifecycle"] == MERGED_CLOSED, "GP ODS Code"]} - {""}
+    task_codes = {resolve(c) for t in out_tasks for c in (t.get("routes") or {}).get("company", [])}   # a task on a Merged/Closed company reaches a profile even when the practice has no reports or service
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, extra_codes=merged_codes & task_codes)
+    out["tasks"] = {"exported": today, "synced": synced, "tasks": out_tasks}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
     tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
     from .cs import datasets as _ds

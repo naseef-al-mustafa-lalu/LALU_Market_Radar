@@ -28,6 +28,7 @@ SALES = {
     "contact": {"first": "firstname", "last": "lastname", "email": "email", "phone": "phone"},
     "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "lifecycle": "lifecyclestage", "modified": "hs_lastmodifieddate"},
 }
+MERGED_CLOSED = "6366279924"   # the sales portal company lifecyclestage option "Merged/Closed"
 SALES_PILOT_STAGE_LABEL = 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'   # checked against the label of hs_v2_date_entered_2551571663 each run
 
 # The report pipelines of Lalu Care Customer Success: fixed. A new pipeline is added here (a release of Atlas), never picked up by itself. Everything else in the ops portal

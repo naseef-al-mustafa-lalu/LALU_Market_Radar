@@ -107,3 +107,23 @@ def test_a_practice_amount_is_net_of_credit_notes_and_rounds_once(monkeypatch):
     c = pd.DataFrame({"Deal ID": ["1", "2", "2", "3"], "practice": ["A1", "A1", "A1", "A2"], "month": ["2026-10", "2026-10", "2026-10", "2026-11"], "amount": [-100.0, -50.5, -50.5, 20.0]})
     monkeypatch.setattr(figures, "credit_notes", lambda d, settings: c)
     assert datasets.credit_by_practice(None, {}) == {("A1", "2026-10"): -150.5}      # a deal counted once; only negative Amounts offset revenue
+
+
+def test_a_live_service_on_a_merged_closed_company_is_a_data_quality_row_but_a_ceased_one_is_not():
+    d = load.finish_deals(pd.DataFrame([_deal(1, "A10001", "", "c9")]))
+    d["bucket"] = "completed"
+    cols = {"Company": ["Alpha", "Beta"], "Name": ["a", "b"], "Pipeline": ["Subscription", "Subscription"], "Commercial Model": ["eMR+ Subscription"] * 2, "GP ODS Code": ["A10001", "B20002"], "acv": [5.0, 5.0], "Actual MRR Agreed": ["10", "10"], "cpls": [None, None],
+            "Contract Start Date _d": pd.to_datetime([None, None]), "Cancellation Notice Date _d": pd.to_datetime([None, None]), "Contract Renewal Date _d": pd.to_datetime([None, None]), "Pilot End Date _d": pd.to_datetime([None, None])}
+    s = pd.DataFrame({"Service ID": ["1", "2"], "Company ID": ["c1", "c2"], "Company IDs": [["c1", "cM"], ["c2", "cM"]], "stage": ["In Contract", "Ceased Contract"], "live": [True, False], **cols})
+    co = pd.DataFrame({"Company ID": ["c1"], "Commercial Model": ["eMR+ Subscription"], "Name": ["Alpha"], "GP ODS Code": ["A10001"]})
+    rows = attention.data_quality(d, s, co, "2026-12-10", 2026, {"cM"})["Live service on a Merged/Closed company"]
+    assert [r[0] for r in rows] == ["1"] and rows[0][4] == "Service"      # the live one only; Ceased Contract on a Merged/Closed company is expected
+
+
+def test_merged_closed_companies_are_added_to_the_companies_table_and_label_their_practice():
+    from src import cs_sync
+    from src.cs.props import MERGED_CLOSED
+    co = pd.DataFrame({"Company ID": ["c1"], "Commercial Model": ["x"], "Name": ["Alpha"], "GP ODS Code": ["A10001"], "Patient List Size": [NV], "Lifecycle": [NV]})
+    out = cs_sync.with_merged_closed(co, [{"id": "c1", "name": "Alpha", "code": "a10001"}, {"id": "c2", "name": "Beta", "code": "B20002"}])
+    assert list(out["Lifecycle"]) == [MERGED_CLOSED, MERGED_CLOSED] and list(out["GP ODS Code"]) == ["A10001", "B20002"]
+    assert cs_sync.with_merged_closed(co, None) is co

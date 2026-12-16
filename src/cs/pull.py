@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from ..hubspot_sync import chunks
 from ..snapshot_write import changed_only
 from .rules import bucket, pipeline as stage_pipeline
-from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
+from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, MERGED_CLOSED, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
 from .work import CONV_PIPELINE, CONV_STAGES
 
 SEARCH_LIMIT = 9500
@@ -153,6 +153,20 @@ def search(hub, obj, filters, props, sort_prop, lo, hi, key):
         if d.get("total", 0) > SEARCH_LIMIT and hi - lo > 1:
             mid = (lo + hi) // 2
             return search(hub, obj, filters, props, sort_prop, lo, mid, key) + search(hub, obj, filters, props, sort_prop, mid, hi, key)
+        out += d.get("results", [])
+        after = (d.get("paging") or {}).get("next", {}).get("after")
+        if not after:
+            return out
+
+
+def search_filter(hub, obj, filters, props):
+    """Every record that matches the filters (no date window): used for a short list, here the companies at Merged/Closed."""
+    out, after = [], None
+    while True:
+        body = {"filterGroups": [{"filters": filters}], "properties": props, "limit": 100}
+        if after:
+            body["after"] = after
+        d = hub.call("POST", f"/crm/v3/objects/{obj}/search", json=body)
         out += d.get("results", [])
         after = (d.get("paging") or {}).get("next", {}).get("after")
         if not after:
@@ -568,6 +582,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     modelled = search(hub_sales, "companies", [{"propertyName": SALES["company"]["commercial_model"], "operator": "HAS_PROPERTY"}], cprops, "hs_lastmodifieddate", 0, _ms(now) + 1, "hs_lastmodifieddate")
     sc = {str(c["id"]): c for c in batch_read(hub_sales, "companies", sc_ids, cprops)}
     sc.update({str(c["id"]): c for c in modelled})
+    sc.update({str(c["id"]): c for c in search_filter(hub_sales, "companies", [{"propertyName": SALES["company"]["lifecycle"], "operator": "EQ", "value": MERGED_CLOSED}], cprops)})   # companies at Merged/Closed (a practice that merged or closed keeps its own reports and profile)
     counts["company"] = store(rest, dashboard, "company", [keep(c) for c in sc.values()], run_id, now)
     drop_unseen(rest, dashboard, "company", set(sc))
     lap("services, sales companies")

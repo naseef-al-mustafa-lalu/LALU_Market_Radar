@@ -690,3 +690,42 @@ def yearly_practices(tpl, script):
             raise AssertionError("All practices script text not found once: " + old[:60])
         script = script.replace(old, new)
     return tpl, script
+
+
+GROSS_LABELS = [   # (page, part, old, new): every revenue figure that is still gross says so (owner rule); each text must be found exactly once
+    ("Main", "tpl", '<span style="text-align: right">Amount</span></div>', '<span style="text-align: right">Gross amount</span></div>'),
+    ("Main", "tpl", 'border-bottom: 1px solid #E3E8EF; text-align: right">Amount</th></tr>', 'border-bottom: 1px solid #E3E8EF; text-align: right">Gross amount</th></tr>'),
+    ("Main", "script", '["rev", "Amount (" + selShort + ")", "right"]', '["rev", "Gross amount (" + selShort + ")", "right"]'),
+    ("Finance", "script", "v.typeTitle = '' + (CSM.monthName || '') + ' revenue by report type';", "v.typeTitle = '' + (CSM.monthName || '') + ' gross revenue by report type';"),
+    ("Finance", "script", "k === 'free' ? 'Fee revenue to Lalu by month' : k === 'payg' ? 'Report fees by month' : 'Revenue by month'", "k === 'free' ? 'Gross fee revenue to Lalu by month' : k === 'payg' ? 'Gross report fees by month' : 'Gross revenue by month'"),
+    # the Freemium 'Fees to Lalu' tile is net of credit notes (owner rule)
+    ("Finance", "script", "tile('Fees to Lalu', gbp(P.gross[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1], 2) + ' (' + sgn(chg(P.gross[o], P.gross[o - 1])) + '%)')",
+     "tile('Net fees to Lalu', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2) + ' (' + sgn(chg(P.gross[o] + P.credit[o], P.gross[o - 1] + P.credit[o - 1])) + '%)')"),
+]
+_HIST = 'Merged/Closed (historic)'
+
+
+def gross_labels(pages):
+    for page, part, old, new in GROSS_LABELS:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:70])
+        pages[page][part] = s.replace(old, new)
+
+
+def historic_label(pages):
+    """A practice whose code matches a sales-portal company at Merged/Closed is labelled 'Merged/Closed (historic)' in All practices (beside its name) and on its profile (beside its code)."""
+    t, s = pages["Practices"]["tpl"], pages["Practices"]["script"]
+    a = '{{r.n}}</a></td>'
+    b = "aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013',"
+    if t.count(a) != 1 or s.count(b) != 1:
+        raise AssertionError("the All practices name cell was not found as expected")
+    pages["Practices"]["tpl"] = t.replace(a, '{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">' + _HIST + '</span></td>')
+    pages["Practices"]["script"] = s.replace(b, b + " histDisplay: r.hist ? 'inline-block' : 'none',")
+    t, s = pages["Portfolio"]["tpl"], pages["Portfolio"]["script"]
+    a = '{{code}}</span></h1>'
+    b = "var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;"
+    if t.count(a) != 1 or s.count(b) != 1:
+        raise AssertionError("the profile heading was not found as expected")
+    pages["Portfolio"]["tpl"] = t.replace(a, '{{code}}</span> <span style="display: {{histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; vertical-align: middle; white-space: nowrap">' + _HIST + '</span></h1>')
+    pages["Portfolio"]["script"] = s.replace(b, b + "\n  v.histDisplay = P.hist ? 'inline-block' : 'none';")
