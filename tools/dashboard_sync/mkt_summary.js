@@ -4,7 +4,7 @@
 const MK_MQL = 'lead-pipeline-id', MK_PRO = '1654501563';
 const mkAdd = (m, k, v) => { if (!m.has(k) || m.get(k) < v) m.set(k, v); };   /* an organisation is counted once: its largest PuM */
 const mkOrgSum = (m) => { let s = 0; m.forEach((v) => { s += v; }); return s; };
-const mkNewRow = (name) => ({ name, leads: 0, mqls: 0, sql: 0, pumM: new Map(), deals: 0, won: 0, wonAmt: 0, openN: 0, pipe: 0, pumW: new Map(), cost: 0 });
+const mkNewRow = (name) => ({ name, leads: 0, mqls: 0, sql: 0, pumM: new Map(), deals: 0, won: 0, wonAmt: 0, openN: 0, pipe: 0, pumW: new Map(), cost: 0, cl: 0, cd: 0, cw: 0 });   /* cl, cd, cw: the leads, deals and won value of the activities that have a cost: Cost per lead, Cost per deal and ROI use these only */
 
 /* ---- the activities: one set of rows behind the Summary's Activity summary and the three Operational tables (same rules, same period) ----
    A lead counts when it was created in the period in the MQL or Prospecting pipeline (now or when created); a Sales Pipeline deal is credited once, to its primary lead; PuM once per organisation. An activity is a
@@ -14,13 +14,14 @@ const mkShortName = (n) => String(n || '').split('|').pop().trim();   /* the eve
 const mkActRows = (lo, hi) => {
   const LD = (ATA().leads) || {}, DL = (L.rows('deal_lead') || {}).deals || {}, EV = (L.rows('act_events') || {}).events || [], ITEMS = (L.rows('mkt_activity') || {}).items || [];
   const today = ukd(new Date().toISOString()), inW = (d) => !!d && d >= lo && d <= hi, inCohort = (a) => a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO;
-  const by = new Map(), other = Object.assign(mkNewRow('Other sources'), { group: 'Other sources', id: '~other' }), lead = new Map(), un = { n: 0, amt: 0 };
+  const by = new Map(), cats = new Map(), lead = new Map(), un = { n: 0, amt: 0 };
+  const catRow = (c) => { if (!cats.has(c)) cats.set(c, Object.assign(mkNewRow('No campaign recorded · ' + (atLbl('c', c) || 'No source')), { id: '~' + c, group: 'Other sources', sess: true, detail: atLbl('c', c) || '–' })); return cats.get(c); };
   const get = (c) => { if (!by.has(c)) by.set(c, Object.assign(mkNewRow(c), { code: c, id: c, cats: new Map(), web: false, ev: null })); return by.get(c); };
   Object.keys(LD).forEach((id) => {
     const a = LD[id];
     if (a.d2) { const r = get(a.d2); if (a.c === 'Webinar') r.web = true; r.cats.set(a.c || '', (r.cats.get(a.c || '') || 0) + 1); }
     if (!inCohort(a) || !inW(a.cr)) return;
-    const r = a.d2 ? get(a.d2) : other;
+    const r = a.d2 ? get(a.d2) : catRow(a.c || '');
     lead.set(id, r); r.leads += 1;
     if (a.mq) { r.mqls += 1; if (a.sq) r.sql += 1; mkAdd(r.pumM, a.co || 'l' + id, a.pl || 0); }
   });
@@ -42,11 +43,12 @@ const mkActRows = (lo, hi) => {
     if (!inW(x.date)) { outsideCost += x.cost; return; }
     get(keyOf.get(actKey(x.code)) || x.code).cost += x.cost;
   });
+  by.forEach((r) => { if (r.cost > 0) { r.cl = r.leads; r.cd = r.deals; r.cw = r.wonAmt; } });   /* costed activities only feed the cost ratios */
   const held = (e) => !!e && !!e.start && e.start <= today && e.start <= hi && (e.end || e.start) >= lo;   /* an event held in the period; a future one is not shown until it is held */
   const vis = (r) => r.leads || r.deals || r.cost || held(r.ev);
   const WS = webSeries(), used = new Set(), kids = new Map(), out = [];
   const topCat = (r) => { const c = [...r.cats.entries()].sort((a, b) => b[1] - a[1])[0]; return c ? c[0] : ''; };
-  const sumRows = (rs, name) => { const t = Object.assign(mkNewRow(name), { cats: new Map() }); rs.forEach((r) => { ['leads', 'mqls', 'sql', 'deals', 'won', 'wonAmt', 'openN', 'pipe', 'cost'].forEach((k) => { t[k] += r[k]; }); r.pumM.forEach((v, k) => mkAdd(t.pumM, k, v)); r.pumW.forEach((v, k) => mkAdd(t.pumW, k, v)); }); return t; };
+  const sumRows = (rs, name) => { const t = Object.assign(mkNewRow(name), { cats: new Map() }); rs.forEach((r) => { ['leads', 'mqls', 'sql', 'deals', 'won', 'wonAmt', 'openN', 'pipe', 'cost', 'cl', 'cd', 'cw'].forEach((k) => { t[k] += r[k]; }); r.pumM.forEach((v, k) => mkAdd(t.pumM, k, v)); r.pumW.forEach((v, k) => mkAdd(t.pumW, k, v)); }); return t; };
   const attTxt = (att, regs) => L.n(att) + ' of ' + L.n(regs) + (regs ? ' (' + L.pct(att / regs) + ')' : '');
   WS.ser.forEach((g, nm) => {   /* a webinar series: its sessions, plus the older codes that are the series' own */
     const codes = g.sess.map((e) => e.slug).concat([...by.keys()].filter((c) => !WS.slugs.has(c) && WS.baseOf.get(c) === nm)), rs = codes.map((c) => get(c));
@@ -68,13 +70,15 @@ const mkActRows = (lo, hi) => {
   const order = (a, b) => (b.wonAmt - a.wonAmt) || (b.leads - a.leads) || a.name.localeCompare(b.name);
   const groups = {}; MK_GROUPS.forEach((g) => { groups[g] = out.filter((r) => r.group === g).sort(order); });
   const grow = (g) => Object.assign(sumRows(groups[g], g), { group: g, n: groups[g].length });
-  const rows = MK_GROUPS.map(grow).concat([Object.assign(other, { n: null })]);
+  const catRows = [...cats.values()].sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name)), other = Object.assign(sumRows(catRows, 'Other sources'), { group: 'Other sources', id: '~other', series: true, name: 'Other sources (no campaign recorded)', detail: '', n: null });
+  kids.set('~other', catRows);
+  const rows = MK_GROUPS.map(grow).concat([other]);
   const tot = Object.assign(sumRows(rows, 'Total'), { n: groups.Events.length + groups.Webinars.length + groups.Campaigns.length });
   return { groups, kids, rows, tot, other, un, undated, outsideCost, acts: out };
 };
 const mkCohort = (lo, hi) => {   /* the Summary's view of the same rows: Events, Webinars, Campaigns, Other sources and their total */
-  const A = mkActRows(lo, hi), costed = A.rows.filter((r) => r.cost > 0), cm = d3.sum(costed, (r) => r.mqls), cw = d3.sum(costed, (r) => r.wonAmt);
-  return { rows: A.rows, tot: A.tot, act: A.acts, un: A.un, undated: A.undated, outside: A.outsideCost, perMql: A.tot.cost && cm ? A.tot.cost / cm : null, roi: A.tot.cost ? cw / A.tot.cost : null, groups: A.groups, kids: A.kids };
+  const A = mkActRows(lo, hi);
+  return { rows: A.rows, tot: A.tot, act: A.acts, un: A.un, undated: A.undated, outside: A.outsideCost, groups: A.groups, kids: A.kids };
 };
 
 const mkFyStart = () => { const t = ukd(new Date().toISOString()); return (+t.slice(5, 7) >= 10 ? t.slice(0, 4) : String(+t.slice(0, 4) - 1)) + '-10-01'; };
@@ -82,7 +86,7 @@ const mkGbp = (v) => '£' + L.n(Math.round(v));
 const mkGbp2 = (v) => '£' + L.n(Math.round(v * 100) / 100);
 /* display rules: a dash means no cost recorded and nothing else; cost but no MQLs says so; cost and nothing won is 0× */
 const mkPerMql = (r) => (!r.cost ? '–' : r.mqls ? mkGbp2(r.cost / r.mqls) : 'no MQLs');
-const mkRoi = (r) => (!r.cost ? '–' : (Math.round(r.wonAmt / r.cost * 10) / 10) + '×');
+const mkRoi = (r) => (!r.cost ? '–' : (Math.round(r.cw / r.cost * 10) / 10) + '×');   /* Won value of the costed activities ÷ their Cost */
 const mkSqlPct = (r) => (r.mqls ? L.pct(r.sql / r.mqls) : 'no MQLs');
 const mkSel = (c, chan) => (chan ? c.rows.find((r) => r.name === chan) || mkNewRow(chan) : c.tot);
 const mkRange = () => { const w = mkWin(); return { w, lo: w.from0, hi: w.upto }; };
@@ -106,8 +110,8 @@ const mkTileEl = (parent, label, v, small, tip, o = {}) => {
   if (tip) t.title = tip + (o.badge && !filtered ? ' Ignores a channel filter when one is set.' : '');
   parent.appendChild(t); if (window.LXN) LXN.tile(t);
 };
-const mkPerLead = (r) => (!r.cost ? '–' : r.leads ? mkGbp2(r.cost / r.leads) : 'no leads');
-const mkPerDeal = (r) => (!r.cost ? '–' : r.deals ? mkGbp2(r.cost / r.deals) : 'no deals');
+const mkPerLead = (r) => (!r.cost ? '–' : r.cl ? mkGbp2(r.cost / r.cl) : 'no leads');   /* Cost ÷ the leads of the costed activities */
+const mkPerDeal = (r) => (!r.cost ? '–' : r.cd ? mkGbp2(r.cost / r.cd) : 'no deals');   /* Cost ÷ the deals of the costed activities */
 /* the best channel (and the top activity): the most won to date, ties and an empty year by MQLs */
 const mkBest = (list, won, mqls) => { const w = list.filter((r) => won(r) > 0), pool = w.length ? w : list.filter((r) => mqls(r) > 0); return { r: pool.slice().sort((a, b) => won(b) - won(a) || mqls(b) - mqls(a))[0] || null, byWon: w.length > 0 }; };
 D('mks_row1', ['mkt_daily', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activity', 'mql_leads_a', 'mql_leads_b'], (el) => {
@@ -125,7 +129,7 @@ D('mks_row1', ['mkt_daily', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activit
 D('mks_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => {
   el.replaceChildren();
   const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), sel = dash.params().chan, s = mkSel(cur, sel);
-  const costed = (sel ? [s] : cur.rows).filter((r) => r.cost > 0), spend = d3.sum(costed, (r) => r.cost), ret = d3.sum(costed, (r) => r.wonAmt);
+  const costed = (sel ? [s] : cur.rows).filter((r) => r.cost > 0), spend = d3.sum(costed, (r) => r.cost), ret = d3.sum(costed, (r) => r.cw);   /* the return is the won value of the costed activities only */
   mkTileEl(el, 'Open pipeline', mkGbp(s.pipe), L.n(s.openN) + ' open deals', 'Open deals today whose primary lead was created in the selected period. Sales Pipeline deals only (excludes Freemium conversions and renewals).');
   mkTileEl(el, 'Won to date', [['Won', mkGbp(s.wonAmt)], ['PuM', L.n(mkOrgSum(s.pumW))]], L.n(s.won) + ' deals', 'Value of deals won so far from leads created in the selected period. Will not match Sales, which shows deals closed in the period. Sales Pipeline deals only (excludes Freemium conversions and renewals); each deal is counted once, credited to its primary lead; PuM counts each organisation once.');
   mkTileEl(el, 'Spend vs return', spend ? [['Spent', mkGbp(spend)], ['Won', mkGbp(ret)]] : 'No spend in period', spend ? mkGbp2(ret / spend) + ' back per £1 · channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
@@ -137,8 +141,9 @@ D('mks_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
 
 /* Activity summary: Events, Webinars, Campaigns, Other sources and the Total, in the page's table component (L.table); the Total is the three Operational tables plus Other sources and equals the tiles. A row opens its table on Operational. */
 const mkGoOps = (group) => {
+  if (group === 'Other sources') actOpen.add('~other');   /* the collapsed group opens */
   dash.setParams({ tab: 'mkt', vmkt: 'ops' });
-  setTimeout(() => { const e = document.getElementById('tbl-activity-' + String(group).toLowerCase()); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }, 400);
+  setTimeout(() => { const e = document.getElementById('tbl-activity-' + String(group).toLowerCase().replace(/ /g, '-')); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }, 400);
 };
 const mkActCols = (first, o = {}) => {
   const num = (h, f, f2, s) => ({ h, num: 1, f, f2, s });
@@ -146,18 +151,18 @@ const mkActCols = (first, o = {}) => {
     ...(o.count ? [num('Activities', (r) => (r.n === null || r.n === undefined ? '–' : L.n(r.n)), null, (r) => (r.n === null || r.n === undefined ? -1 : r.n))] : []),
     num('Leads', (r) => L.n(r.leads), null, (r) => r.leads), num('MQLs', (r) => L.n(r.mqls), (r) => L.n(mkOrgSum(r.pumM)) + ' PuM', (r) => r.mqls), num('Deals', (r) => L.n(r.deals), null, (r) => r.deals), num('Won', (r) => L.n(r.won), null, (r) => r.won),
     num('Won value', (r) => mkGbp(r.wonAmt), (r) => L.n(mkOrgSum(r.pumW)) + ' PuM', (r) => r.wonAmt), num('Open pipeline', (r) => mkGbp(r.pipe), null, (r) => r.pipe), num('Cost', (r) => (r.cost ? mkGbp(r.cost) : '–'), null, (r) => r.cost),
-    num('Cost per lead', mkPerLead, null, (r) => (r.cost && r.leads ? r.cost / r.leads : -1)), num('Cost per deal', mkPerDeal, null, (r) => (r.cost && r.deals ? r.cost / r.deals : -1)), num('ROI', mkRoi, null, (r) => (r.cost ? r.wonAmt / r.cost : -1))];
+    num('Cost per lead', mkPerLead, null, (r) => (r.cost && r.cl ? r.cost / r.cl : -1)), num('Cost per deal', mkPerDeal, null, (r) => (r.cost && r.cd ? r.cost / r.cd : -1)), num('ROI', mkRoi, null, (r) => (r.cost ? r.cw / r.cost : -1))];
 };
 D('mks_acts', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => {
   el.replaceChildren();
-  const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), rows = cur.rows.map((r) => Object.assign({}, r, { name: r.group === 'Other sources' ? 'Other sources (no cost)' : r.name, cost: r.group === 'Other sources' ? 0 : r.cost }));
+  const { lo, hi } = mkRange(), cur = mkCohort(lo, hi), rows = cur.rows.map((r) => Object.assign({}, r, { name: r.group === 'Other sources' ? 'Other sources (no cost)' : r.name }));
   const top = mkBest(cur.act, (a) => a.wonAmt, (a) => a.mqls).r;
   const line = document.createElement('p'); line.className = 'note'; line.id = 'mks-top';
   line.textContent = top ? 'Top activity: ' + top.name + ' · ' + L.n(top.mqls) + ' MQLs · ' + mkGbp(top.wonAmt) + ' won' : 'No MQLs in this period';
   el.appendChild(line);
   const box = document.createElement('div'); el.appendChild(box);
   const cols = mkActCols('Activity type', { count: true });
-  L.table(box, cols, rows, { foot: Object.assign({}, cur.tot, { name: 'Total', foot: true, n: cur.tot.n }), onRow: (r) => { if (r.group && r.group !== 'Other sources') mkGoOps(r.group); } });
+  L.table(box, cols, rows, { foot: Object.assign({}, cur.tot, { name: 'Total', foot: true, n: cur.tot.n }), onRow: (r) => { if (r.group) mkGoOps(r.group); } });
   const u = document.createElement('p'); u.className = 'note'; u.id = 'mks-outside';
   u.textContent = 'Unattributed won deals closed in period (no primary lead): ' + L.n(cur.un.n) + ' · ' + mkGbp(cur.un.amt);
   u.title = 'Won Sales Pipeline deals with no primary lead are in no row or total. Cost with no monday Start Date (' + mkGbp(cur.undated) + ' in all periods) is also outside the totals.';
@@ -217,24 +222,24 @@ D('tbl_activity', ['act_events', 'mkt_activity', 'lead_attr', 'deal_lead', 'mql_
     const tn = document.createElement('div'); tn.className = 'note'; tn.id = 'tbl-activity-total';
     tn.textContent = 'All sections: ' + L.n(cur.tot.leads) + ' leads, ' + L.n(cur.tot.mqls) + ' MQLs, ' + L.n(cur.tot.deals) + ' deals, ' + L.n(cur.tot.won) + ' won, with Other sources (leads with no event, webinar or campaign): the Summary total for this Period.';
     el.appendChild(tn);
-    MK_GROUPS.forEach((g) => {
-      const top = cur.groups[g];
+    MK_GROUPS.concat(['Other sources']).forEach((g) => {
+      const other = g === 'Other sources', top = other ? (cur.rows[3].leads || cur.rows[3].deals ? [cur.rows[3]] : []) : cur.groups[g];
       if (!top.length) return;
       const rows = [];
       top.forEach((it) => { rows.push(it); if (it.series && actOpen.has(it.id)) (kids.get(it.id) || []).forEach((k) => rows.push(k)); });
-      const h = document.createElement('h4'); h.textContent = g; el.appendChild(h);
-      const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase(); el.appendChild(box);
+      const h = document.createElement('h4'); h.textContent = other ? 'Other sources (no campaign recorded)' : g; el.appendChild(h);
+      const box = document.createElement('div'); box.id = 'tbl-activity-' + g.toLowerCase().replace(/ /g, '-'); el.appendChild(box);
       const cols = mkActCols('Name', { detail: true });
       cols[0].f = (r) => (r.foot ? r.name : r.sess ? '↳ ' + r.name : (r.series ? (actOpen.has(r.id) ? '▾ ' : '▸ ') : '') + r.name);
-      const tot = Object.assign({}, cur.rows.find((x) => x.group === g), { name: 'Total (' + L.n(top.length) + ')', foot: true });
+      const tot = Object.assign({}, cur.rows.find((x) => x.group === g), { name: other ? 'Total' : 'Total (' + L.n(top.length) + ')', foot: true });
       L.table(box, cols, rows, { foot: tot, sel: (r) => !r.foot && r.id === actSel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } actSel = r.id !== actSel ? r.id : null; draw(); } });
     });
     if (actSel) {
       const LD = ATA().leads || {}, sr = cur.groups.Webinars.find((x) => x.id === actSel && x.series), set = sr ? new Set(sr.codes) : null;
-      const ids = Object.keys(LD).filter((i) => { const a = LD[i]; return (a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO) && !!a.cr && a.cr >= lo && a.cr <= hi && (set ? set.has(a.d2) : a.d2 === actSel); });
+      const ids = Object.keys(LD).filter((i) => { const a = LD[i]; return (a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO) && !!a.cr && a.cr >= lo && a.cr <= hi && (actSel.charAt(0) === '~' ? !a.d2 && (actSel === '~other' || (a.c || '') === actSel.slice(1)) : (set ? set.has(a.d2) : a.d2 === actSel)); });
       const nm = new Map([].concat(L.rows('mql_leads_a') || [], L.rows('mql_leads_b') || [], L.rows('prosp_leads') || []).map((r) => [String(r.id), r]));
       const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, LD[i])).sort((a, b) => ((a.created || a.cr || '') < (b.created || b.cr || '') ? 1 : -1));
-      const h = document.createElement('h4'); h.textContent = 'Leads from ' + (sr ? sr.name : mkShortName(codeName(actSel))) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
+      const h = document.createElement('h4'); h.textContent = 'Leads from ' + (sr ? sr.name : actSel === '~other' ? 'Other sources (no campaign recorded)' : actSel.charAt(0) === '~' ? 'No campaign recorded · ' + (atLbl('c', actSel.slice(1)) || 'No source') : mkShortName(codeName(actSel))) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
       const box = document.createElement('div'); box.id = 'tbl-activity-leads'; el.appendChild(box);
       L.table(box, [{ h: 'Lead', f: (r) => r.n || r.name || '–', link: (r) => L.hs('0-136', r.id) }, { h: 'Created', f: (r) => r.created || r.cr || '–', s: (r) => r.created || r.cr || '' }, { h: 'Source', f: (r) => atLbl('c', r.c) }, { h: 'Source detail', f: (r) => atLbl('d1', r.d1) },
         { h: 'Converting touch', f: (r) => atLbl('ct', r.ct) }, { h: 'Stage now', f: (r) => r.stage || '–' }], rows, {});

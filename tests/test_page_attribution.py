@@ -268,15 +268,19 @@ def test_marketing_activity_rows_summary_and_operational_tables_agree_on_synthet
     assert rows["Events"][1:] == ["1", "3", "2 / 300 PuM", "5", "3", "£1,700 / 1,000 PuM", "£300", "£300", "£100", "£60", "5.7×"]     # code-x: 3 leads, 2 MQLs, 5 deals (one a lost deal), 3 won; d6 is another pipeline; d5 unattributed; the future show's cost is not in this period
     assert rows["Webinars"][1:6] == ["1", "1", "1 / 10 PuM", "0", "0"] and rows["Webinars"][8:] == ["–", "–", "–", "–"]
     assert rows["Campaigns"][1] == "2" and rows["Campaigns"][2] == "3" and rows["Campaigns"][8] == "£90" and rows["Campaigns"][9] == "£30" and rows["Campaigns"][10] == "no deals" and rows["Campaigns"][11] == "0×"   # camp-y and camp-z; cost with £0 won is 0×
-    assert rows["Other sources (no cost)"][1:4] == ["–", "2", "1 / 5 PuM"] and rows["Other sources (no cost)"][5] == "0" and rows["Other sources (no cost)"][8] == "–"   # no code: not in any table; its deal d8 is open, not won
+    assert rows["Other sources (no cost)"][1:4] == ["–", "2", "1 / 5 PuM"] and rows["Other sources (no cost)"][5] == "0" and rows["Other sources (no cost)"][8] == "–"   # no code: its own group on Operational; its deal d8 is open, not won
+    assert S_["foot"][9:] == ["£65", "£78", "4.4×"]      # the Total's ratios use the costed activities only (6 leads, 5 deals, £1,700 won against £390)
     assert S_["foot"][0] == "Total" and S_["foot"][1] == "4" and S_["foot"][2] == "9" and S_["foot"][3] == "5 / 365 PuM" and S_["foot"][4] == "6" and S_["foot"][5] == "3" and S_["foot"][8] == "£390"
     # each total is the three Operational tables plus Other sources
     num = lambda k, i: int(ops[k]["foot"][i].split(" ")[0].replace(",", "").replace("£", "").replace("–", "0"))  # noqa: E731
-    assert sum(num(k, 2) for k in ops) + 2 == 9 and sum(num(k, 3) for k in ops) + 1 == 5 and sum(num(k, 5) for k in ops) == 3 and sum(num(k, 8) for k in ops) == 390   # the three tables' totals plus Other sources: leads, MQLs, won, cost
+    assert sum(num(k, 2) for k in ops) == 9 and sum(num(k, 3) for k in ops) == 5 and sum(num(k, 5) for k in ops) == 3 and sum(num(k, 8) for k in ops) == 390   # the four tables' totals (Other sources included) equal the Summary total: leads, MQLs, won, cost
+    o = ops["tbl-activity-other-sources"]
+    assert o["rows"][0][0] == "▾ Other sources (no campaign recorded)" and o["rows"][1][:3] == ["↳ No campaign recorded · L:Direct Traffic", "L:Direct Traffic", "2"] and o["foot"][0] == "Total" and o["foot"][2] == "2"   # opened by the Summary row; the last table
     assert out["top"] == "Top activity: Expo · 2 MQLs · £1,700 won" and out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700")
     assert out["nav"]["tab"] == "mkt" and out["nav"]["vmkt"] == "ops"
     e = ops["tbl-activity-events"]
     assert e["heads"] == ["Name", "Detail", "Leads", "MQLs", "Deals", "Won", "Won value", "Open pipeline", "Cost", "Cost per lead", "Cost per deal", "ROI"] and e["rows"][0][:3] == ["Expo", "2026-10-07 – 2026-10-08", "3"]    # the "Event |" prefix is dropped
+    assert list(ops)[-1] == "tbl-activity-other-sources"
     assert "The Future Show" not in str(out["rows"]) and "future-1" not in str(out["rows"])                                  # not held yet and its cost is in another period: not listed
     w = ops["tbl-activity-webinars"]
     assert w["rows"][0][0].startswith("▸ Series W") and w["rows"][0][1] == "5 of 11 (45%)"
@@ -289,3 +293,14 @@ def test_marketing_activity_rows_summary_and_operational_tables_agree_on_synthet
     vol = {t[0]: t for t in out["vol"]}
     assert not any("filter" in t[0] for t in out["vol"] + out["money"]) and vol["MQLs vs target"][1].startswith("5 MQLs")   # the tiles, the table total and the three tables all say 5 MQLs
     assert out["asof"].startswith("As of ") and out["cap"][0][0].endswith("MQLs still needed this FY")
+
+
+def test_cost_ratios_use_costed_activities_only():
+    data = _mks_data()
+    data["mkt_activity"] = {"items": [{"code": "wessex-webinar", "cost": 275, "date": "2026-11-15"}]}      # a cost on an activity with no leads in the period
+    out = _run_mks(data)
+    rows = {r[0]: r for r in out["summary"]["rows"]}
+    assert out["summary"]["foot"][8:] == ["£275", "no leads", "no deals", "0×"]           # not £275 divided by every lead, deal and £ won
+    assert rows["Campaigns"][8:] == ["£275", "no leads", "no deals", "0×"] and rows["Events"][8:] == ["–", "–", "–", "–"]
+    money = {t[0]: t for t in out["money"]}
+    assert money["Spend vs return"][1] == "£275 Spent | £0 Won"                              # the return is the won value of the costed activities
