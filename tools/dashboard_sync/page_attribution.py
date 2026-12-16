@@ -894,23 +894,23 @@ def apply_v10(page):
 
 
 def apply_v11(page):
-    """Operational: Contacts by stage | Conversion funnel is the first block under the KPI tiles, then Where did leads come from, and how good are they?; everything else keeps its order."""
+    """Operational order: tiles, Contacts by stage (full width), Which activities worked?, Where did leads come from?, the lead list, then a new How are contacts converting? section
+    (Conversion funnel full width, then Contacts entering each stage | Contacts by source), then Contact Detail. Only the order and that one heading change."""
     html = page["html"]
     ops = html.index("<div data-v-ops>", html.index('<div data-page="mkt">'))
+    if "<h2>How are contacts converting?</h2>" in html[ops:]:
+        return page
     x0 = html.find('<div class="lx-grid">\n<div class="lx-card wide"><h3>Contacts by stage', ops)
-    w0 = html.find("<h2>Where did leads come from, and how good are they?</h2>\n", ops)
     a0 = html.find('<h2 id="sec-camp">', ops)
-    if min(x0, w0, a0) < 0:
+    if min(x0, a0) < 0:
         raise SystemExit("page_attribution: the Operational blocks to reorder were not found")
-    if x0 < a0 and w0 < a0 and x0 < w0:
-        return page          # already in this order
     x1 = html.index('\n</div>\n', html.index('id="ch-mkstage"', x0)) + len('\n</div>\n')
-    w1 = html.index("<h2>Which leads are behind these numbers?</h2>", w0)
-    stage, where = html[x0:x1], html[w0:w1]
-    rest = html[:x0] + html[x1:]
-    rest = rest.replace(where, "", 1)
-    a1 = rest.index('<h2 id="sec-camp">', rest.index("<div data-v-ops>", rest.index('<div data-page="mkt">')))
-    return dict(page, html=rest[:a1] + stage + where + rest[a1:])
+    block = html[x0:x1]
+    stage, fun = _card(block, "tbl-mkstage"), _card(block, "ch-mkstage")
+    grid = lambda c: '<div class="lx-grid">\n%s\n</div>\n' % c   # noqa: E731
+    out = html[:x0] + '<h2>How are contacts converting?</h2>\n' + grid(fun) + html[x1:]
+    a1 = out.index('<h2 id="sec-camp">', ops)
+    return dict(page, html=out[:a1] + grid(stage) + out[a1:])
 
 
 def apply_v4(page):
