@@ -26,7 +26,7 @@ SALES = {
                   "contracted_size": "contracted_patient_list_size", "term": "term_length_years", "days_to_close": "days_to_close",
                   "open": "hs_is_open_count", "probability": "hs_deal_stage_probability", "modified": "hs_lastmodifieddate"},
     "contact": {"first": "firstname", "last": "lastname", "email": "email", "phone": "phone"},
-    "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "modified": "hs_lastmodifieddate"},
+    "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "lifecycle": "lifecyclestage", "modified": "hs_lastmodifieddate"},
 }
 SALES_PILOT_STAGE_LABEL = 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'   # checked against the label of hs_v2_date_entered_2551571663 each run
 

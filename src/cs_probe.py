@@ -43,6 +43,29 @@ def company_report(ops, props_map, cid, now):
             "window_start": start.date().isoformat(), "by_stage": by_stage}
 
 
+MERGED_CLOSED = "6366279924"   # the sales portal company lifecyclestage option "Merged/Closed" (owner)
+
+
+def merged_closed(sales, rest):
+    """The sales-portal companies at lifecyclestage Merged/Closed: ID, name, practice code (private kv_state row 'cs_probe_merged_closed'); counts only in the log."""
+    from .cs.props import SALES
+    flt = [{"propertyName": SALES["company"]["lifecycle"], "operator": "EQ", "value": MERGED_CLOSED}]
+    props = [SALES["company"][k] for k in ("name", "practice_code", "lifecycle")]
+    res, after = [], None
+    while True:
+        body = {"filterGroups": [{"filters": flt}], "properties": props, "limit": 100}
+        if after:
+            body["after"] = after
+        d = sales.call("POST", "/crm/v3/objects/companies/search", json=body)
+        res += d.get("results", [])
+        after = (d.get("paging") or {}).get("next", {}).get("after")
+        if not after:
+            break
+    rows = [{"id": str(r["id"]), "name": (r.get("properties") or {}).get(SALES["company"]["name"]), "code": (r.get("properties") or {}).get(SALES["company"]["practice_code"])} for r in res]
+    rest.upsert("kv_state", [{"key": "cs_probe_merged_closed", "value": rows}], "key")
+    return {"merged_closed_companies": len(rows), "merged_closed_with_a_code": sum(1 for r in rows if r["code"])}
+
+
 def main():
     need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "HUBSPOT_TOKEN", "OPS_HUBSPOT_TOKEN")
     from .cs.props import GuardedHub, ReadOnlyHub
@@ -52,9 +75,12 @@ def main():
     sales = GuardedHub(ReadOnlyHub(Hub(os.environ["HUBSPOT_TOKEN"])), "sales")
     ops_raw = ReadOnlyHub(Hub(os.environ["OPS_HUBSPOT_TOKEN"]))
     ids = {str(r["id"]) for r in rest.select_all("dashboard_sync_snapshot", "id", params={"dashboard": f"eq.{cs_sync.LIVE}", "kind": "eq.cs_task"}, page=1000)}
+    calls0 = sales.calls
     routes = task_routes(sales, ids)
+    calls_routes = sales.calls - calls0
     rest.upsert("kv_state", [{"key": "cs_task_routes", "value": routes}], "key")
-    out = {"tasks": len(ids), **{f"via_{r}": sum(1 for v in routes.values() if v.get(r)) for r in ("company", "service", "deal", "contact")}, "with_no_route": sum(1 for v in routes.values() if not any(v.values()))}
+    out = {"tasks": len(ids), **{f"via_{r}": sum(1 for v in routes.values() if v.get(r)) for r in ("company", "service", "deal", "contact")}, "with_no_route": sum(1 for v in routes.values() if not any(v.values())), "hubspot_calls_for_task_routes": calls_routes}
+    out.update(merged_closed(sales, rest))
     props_map = ops_props(GuardedHub(ops_raw, "ops"))
     ops = GuardedHub(ops_raw, "ops", props_map)
     rep = company_report(ops, props_map, os.environ.get("CS_PROBE_COMPANY") or KILMENY, datetime.now(timezone.utc))
