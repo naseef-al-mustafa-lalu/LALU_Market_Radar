@@ -1,6 +1,7 @@
 # Changelog
 
 ## 3.2.0 (December 2026)
+- The Sales preview (`sales_shadow`) hides the Targets and Reconciliation tabs like the live Sales dashboard does (they are in Atlas's own menu). The live dashboard's behaviour is unchanged.
 - Fixed before it fired: `dashboard_sync_prune()` deleted every snapshot row not stamped with the current full run, which since PR 127 (unchanged rows are not rewritten) would have removed almost every record on the next full run (Monday 21 Dec). It now only records the full run; records HubSpot no longer lists are already removed by id during the pull (migration `20261216000167`, applied).
 - Fewer database writes (contacts): `apply_contact_state()` upserted every synced contact and `apply_reengage_state()` updated every contact on every run (`contact_hubspot`: 1.7 million updates for 57,000 inserts); both now write a row only when a value changed, and the contact's sync stamp (`hs_state_at`) is refreshed at most daily (migration `20261216000166`, applied).
 - Fewer database writes: `refresh_org_graph()` and `apply_federation_pcns()` rewrote about 10,000 organisation rows and 17,000 relationship rows on every run (1.5 million updates against 19,000 inserts); they now write a row only when it changed (migration `20261216000165`, applied). The HubSpot sync no longer rewrites every practice (`gp_practices`) and network link on every run, and the Oscar import no longer rewrites every no-email ledger row: `Rest.upsert_changed` writes only rows that differ, and refreshes the sync-time stamp at most daily.
