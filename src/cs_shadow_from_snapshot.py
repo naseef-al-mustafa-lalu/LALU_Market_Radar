@@ -58,7 +58,6 @@ def main():
     if os.environ.get("CS_SYNC_PUBLISH") == "1":
         raise SystemExit("this build writes cs_shadow only; CS_SYNC_PUBLISH must not be 1")
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    from .cs import datasets
     built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, name_rule="ops")
     other = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, name_rule="service")   # the proposed naming rule, for the comparison only
     live = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{cs_sync.LIVE}"}, page=50)}
