@@ -210,6 +210,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert "(r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))" in s2 and "mkPass(r, 'mksrc')" in s2.split("D('ch_mklife'")[1]
     assert "valHead: 'New', xcols: [{ h: 'Engaged' }, { h: 'Eng %' }, { h: 'MQL' }, { h: 'MQL %' }, { h: 'Label' }]" in s2 and "Engaged % of New" not in s2.split("const mkChanChart")[1][:900] and "Eng %: Engaged ÷ New" in s1 and "first-touch" not in s1
     assert "#ch-mkchan .lx-hb-head span{white-space:nowrap" in mk and "minmax(9.5rem,max-content)" in mk and "min-width:37.5rem" in mk and "#ch-mkchan .lx-hb-x{min-width:0;white-space:nowrap;text-align:right}" in mk
+    assert "#ch-mkchan .lx-hb-head span:nth-child(3),[data-page=\"mkt\"] #ch-mkchan .lx-hb-head span:nth-child(8){text-align:center}" in mk and "#ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:center" in mk
     assert PA.apply(out) == out
 
 
