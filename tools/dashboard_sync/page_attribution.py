@@ -654,21 +654,26 @@ def apply_v8(page):
     return dict(page, html=html, scripts=scripts)
 
 
-# ---- ninth pass (Marketing page brief, Summary): eight tiles, MQLs against target, the channel table (L.table), Lead progression (the page's funnel component) and Contacts needed, each under a question; the
+# ---- ninth pass (Marketing page brief, Summary): eight tiles, MQLs against target, the Activity summary (L.table), Lead progression (the page's funnel component) and Contacts needed, each under a question; the
 # contact-level cards that were on the Summary move to Operational; the code is mkt_summary.js
-MARK_MKS = "/*ATTR-MKS1*/"
+MARK_MKS = "/*ATTR-MKS2*/"
+MARK_MKS1 = "/*ATTR-MKS1*/"
 MKT_SUMMARY_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mkt_summary.js"), encoding="utf-8").read()
-NOTE_CHAN = [["Shows", "every lead created in the selected period in the MQL or Prospecting pipeline, by lead source channel, with the Sales Pipeline deals and cost that follow them. Calculated by Atlas from HubSpot; monday gives Cost only."],
-             ["Definitions", "MQLs are cohort leads that started in the MQL pipeline or are in it now. MQL → SQL is the MQLs that reached SQL (call scheduled or later) divided by the MQLs. Deals (won) are Sales Pipeline deals (not Freemium conversions or renewals) whose primary lead (deal to lead association 583) is in the cohort, each counted once; Won to date is their won value today, so it will not match Sales, which shows deals closed in the period. PuM counts each organisation once. Cost is monday Cost on items with Status Approved or Done, in the period of the item’s Start Date. £/MQL and ROI use channels with a cost only."],
+NOTE_ACTS = [["Shows", "Events, Webinars and Campaigns (every campaign code, Lead Source Detail 2, on a lead created in the selected period in the MQL or Prospecting pipeline, or with cost in it), and Other sources: leads with no event, webinar or campaign (website, outbound, referrals). The Total equals the tiles. Calculated by Atlas from HubSpot; monday gives Cost only."],
+             ["Definitions", "Activities is the number of rows in that Operational table (a webinar series counts once). MQLs are cohort leads that started in the MQL pipeline or are in it now. Deals and Won are Sales Pipeline deals (not Freemium conversions or renewals) whose primary lead (deal to lead association 583) is in the cohort, each counted once; Won value is their won value today, so it will not match Sales, which shows deals closed in the period. PuM counts each organisation once. Cost is monday Cost on items with Status Approved or Done, in the period of the item’s Start Date. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost."],
              ["Outside the totals", "Won Sales Pipeline deals closed in the period with no primary lead sit under the table; so does cost with no Start Date."],
-             ["Click", "a row to filter the tiles to that channel; click it again to clear. Headings sort."]]
+             ["Click", "a row to open that table on Operational. Headings sort."]]
+NOTE_OPS_PERF = [["Shows", "every campaign code (Lead Source Detail 2) on a lead created in the selected period in the MQL or Prospecting pipeline, and every HubSpot marketing event held in it, as Events, Webinars or Campaigns; an activity is listed when it was held in the period or brought in leads, deals or cost in it. Future events are not listed until they are held. Calculated by Atlas from HubSpot."],
+                 ["Definitions", "The same rules as the Summary tiles: Leads are cohort leads; MQLs started in the MQL pipeline or are in it now; Deals and Won are Sales Pipeline deals (not Freemium conversions or renewals) credited once to their primary lead; Won value is their won value today; Open pipeline the amount of open deals; PuM counts each organisation once. Detail is the date for an event, how many of the registered attended for a webinar, and the lead source category for a campaign. Cost is monday Cost on items with Status Approved or Done, in the period of the item’s Start Date, matched to the code. Cost per lead = Cost ÷ Leads, Cost per deal = Cost ÷ Deals, ROI = Won value ÷ Cost; a dash when no cost is recorded."],
+                 ["Codes", "a code is an exact key, never changed before it is grouped; it is matched to the monday board’s slugs after trimming, ignoring case. Leads with no code are not in these tables: they are Other sources on the Summary."]]
+NOTE_OPS_TABLE = [["Click", "a row to list its leads below; a webinar series opens to its sessions; a heading sorts."]]
 NOTE_PROGRESSION = [["Shows", "the MQL leads created in the selected period as they move MQL → SQL → Opportunity → Won."],
                     ["Definitions", "SQL means a call has been scheduled (Discovery Call Scheduled, Completed or Qualified); a lead with a deal counts as having reached SQL. Opportunity is a lead with a Sales Pipeline deal whose primary lead it is; Won a lead with a won deal. The tiles and table count deals, and also include deals from non-MQL leads; the line under the funnel gives the difference."]]
 MKS_TILES = ('<p class="note" id="mks-asof" data-draw="mks_asof" data-source="lead_attr"></p>\n<h2>Are we on target?</h2>\n'
              '<section class="lx-tiles six r4w mid" aria-label="Contacts and MQLs" data-draw="mks_row1" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></section>\n'
              '<section class="lx-tiles six r4w mid" aria-label="Pipeline and return" data-draw="mks_row2" data-source="mkt_daily lead_attr deal_lead act_events mkt_activity"></section>\n')
 MKS_CSS = "[data-v-live]>.lx-grid:last-child{margin-bottom:0}.lx table tr.sel td{background:rgba(55,138,221,.12)}"
-MKS_CSS2 = "#ch-mkchanl .lx-scroll{max-height:none}#ch-mkcap,#ch-mkcapx{min-height:0}"   # the channel table shows every row and its Total; Contacts needed ends after its figures
+MKS_CSS2 = "#ch-mkacts .lx-scroll{max-height:none}#ch-mkcap,#ch-mkcapx{min-height:0}"   # the channel table shows every row and its Total; Contacts needed ends after its figures
 
 
 def _card(body, cid):
@@ -683,13 +688,26 @@ def apply_v9(page):
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
     n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
     s2, s1 = scripts[n2], scripts[n1]
+    s2_before = s2
     if MARK_MKS in s2:   # an earlier version of the Summary logic: replaced as a whole
         a, b = s2.index(MARK_MKS), s2.index("D('ch_mkstage', [")
         s2 = s2[:a] + MKT_SUMMARY_JS + s2[b:]
+    elif MARK_MKS1 in s2:
+        a, b = s2.index(MARK_MKS1), s2.index("D('ch_mkstage', [")
+        s2 = s2[:a] + MKT_SUMMARY_JS + s2[b:]
     else:
+        # the Operational activity tables (rows, columns and the table's draw) are now written in mkt_summary.js on the same rows as the Summary: the earlier ones, from "const actRows" to the end of tbl_activity, go
+        a = s2.index("const actRows = (w) => {")
+        c = s2.index("D('tbl_activity', [", a)
+        b = s2.index("\n}, true);\n", c) + len("\n}, true);\n")
+        s2 = s2[:a] + s2[b:]
         s2 = _once(s2, "D('ch_mkstage', [", MKT_SUMMARY_JS + "D('ch_mkstage', [", "the Marketing Summary logic")
         s2 = _once(s2, "['cumqt', MO ? 'Cumulative target' :", "['cumqt', MO ? 'Expected pace' :", "the target line name")
-    for key, note in (("channel-performance-leads", NOTE_CHAN), ("lead-progression", NOTE_PROGRESSION)):
+    if MARK_MKS not in s2_before and MARK_MKS1 not in s2_before:
+        s1, k = re.subn(r'"activity-performance": \[\[.*?\]\], "activity-table": \[\[.*?\]\],', '"activity-performance": ' + json.dumps(NOTE_OPS_PERF, ensure_ascii=False) + ', "activity-table": ' + json.dumps(NOTE_OPS_TABLE, ensure_ascii=False) + ',', s1, count=1, flags=re.S)
+        if k != 1:
+            raise SystemExit("page_attribution: the activity notes were not found")
+    for key, note in (("activity-summary", NOTE_ACTS), ("lead-progression", NOTE_PROGRESSION)):
         if '"%s"' % key not in s1:
             s1 = _once(s1, '"actual-performance-and-pum-forecast":', '"%s": %s,"actual-performance-and-pum-forecast":' % (key, json.dumps(note, ensure_ascii=False)), "the " + key + " note")
     if 'data-draw="mks_row1"' not in html:
@@ -699,12 +717,12 @@ def apply_v9(page):
         cards = {k: _card(body, v) for k, v in {"mqlt": "ch-mkmqlt", "chan_c": "ch-mkchan", "life": "ch-mklife", "cap": "ch-mkcap", "lab": "ch-mklab"}.items()}
         grid = lambda c, cls="lx-grid": '<div class="%s">\n%s\n</div>\n' % (cls, c)   # noqa: E731
         wide = lambda c: re.sub(r'class="lx-card[^"]*"', 'class="lx-card wide"', c, count=1)   # noqa: E731
-        chan = ('<div class="lx-card wide"><h3>Channel performance <span class="lx-i" data-note="channel-performance-leads"></span></h3>'
-                '<div class="lx-ch" id="ch-mkchanl" data-draw="mks_chan" data-source="lead_attr deal_lead act_events mkt_activity"></div></div>')
+        chan = ('<div class="lx-card wide"><h3>Activity summary <span class="lx-i" data-note="activity-summary"></span></h3>'
+                '<div class="lx-ch" id="ch-mkacts" data-draw="mks_acts" data-source="lead_attr deal_lead act_events mkt_activity"></div></div>')
         prog = ('<div class="lx-card wide"><h3>Lead progression <span class="lx-i" data-note="lead-progression"></span></h3>'
                 '<div class="lx-ch" id="ch-mkprog" data-draw="mks_prog" data-source="lead_attr deal_lead"></div></div>')
         cap = wide(cards["cap"]).replace("</div></div>", '</div><div class="lx-ch" id="ch-mkcapx" data-draw="mks_cap" data-source="mkt_daily mkt_cohort lead_attr deal_lead act_events mkt_activity"></div></div>', 1)
-        new_body = (MKS_TILES + '<h2>How did we get here?</h2>\n' + grid(wide(cards["mqlt"])) + '<h2>Which channels delivered?</h2>\n' + grid(chan) +
+        new_body = (MKS_TILES + '<h2>How did we get here?</h2>\n' + grid(wide(cards["mqlt"])) + '<h2>Which activities delivered?</h2>\n' + grid(chan) +
                     '<h2>How did leads progress?</h2>\n' + grid(prog) + '<h2>What do we need next?</h2>\n' + grid(cap))
         html = html[:a] + new_body + html[b:]
         html = html.replace("</style>", MKS_CSS + "</style>", 1)
@@ -712,6 +730,7 @@ def apply_v9(page):
         lab = cards["lab"].replace("Lead label of MQLs", "Lead label: MQL leads created in period")
         chc = wide(cards["chan_c"]).replace("<h3>Channel performance <span", "<h3>Channel performance (contacts) <span", 1)
         html = _once(html, "<h2>Contact Detail</h2>", grid(chc) + grid(cards["life"]) + grid(lab, "lx-grid two") + "<h2>Contact Detail</h2>", "the end of the Operational activity section")
+    html = html.replace('data-draw="tbl_activity" data-source="act_events mkt_activity lead_attr deal_attr mql_leads_a mql_leads_b prosp_leads"', 'data-draw="tbl_activity" data-source="act_events mkt_activity lead_attr deal_lead mql_leads_a mql_leads_b prosp_leads"')
     if MKS_CSS2 not in html:
         html = html.replace("</style>", MKS_CSS2 + "</style>", 1)
     scripts[n1], scripts[n2] = s1, s2
@@ -819,7 +838,7 @@ def apply(page):
     return apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))
 
 
-def live(apply_it, dashboard="sales"):
+def live(apply_it, dashboard="sales", expect_version=None):
     """Apply the patch to the live Sales page (dashboard 'sales', dataset '_page'). The page as it was is kept first in Atlas (kv_state 'page_backup_sales_<utc time>'), every script is
     syntax-checked with node before anything is written, and the numbers only go to the log. With apply_it false nothing is written (a dry run)."""
     import os
@@ -833,6 +852,8 @@ def live(apply_it, dashboard="sales"):
     if len(rows) != 1:
         raise SystemExit("page_attribution: the live _page was not found")
     old, version = rows[0]["payload"], rows[0]["version"]
+    if expect_version is not None and version != expect_version:
+        raise SystemExit("page_attribution: the %s page is version %d, not the version %d this was checked against; nothing was written. Copy the page again and check again." % (dashboard, version, expect_version))
     new = apply(old)
     if new == old:
         print("page_attribution: the live page already has every part; nothing to do")
@@ -853,9 +874,54 @@ def live(apply_it, dashboard="sales"):
     print("page_attribution: the live page is patched (version %d -> %d); the old page is kept in Atlas" % (version, version + 1))
 
 
+def compare(dashboard="sales_shadow", base="sales"):
+    """Print how the preview page differs from the live page: the Marketing tab's HTML is taken out of both, then every other difference is listed (counts and the first characters of each changed line; no data)."""
+    import difflib
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    from src.common import Rest
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    pages = {}
+    for d in (base, dashboard):
+        rows = rest.select_all("dashboard_datasets", "version,payload", order="name", params={"dashboard": f"eq.{d}", "name": "eq._page"})
+        if len(rows) != 1:
+            raise SystemExit("page_attribution: the %s _page was not found" % d)
+        pages[d] = rows[0]
+    print("compare: %s is version %d, %s is version %d" % (base, pages[base]["version"], dashboard, pages[dashboard]["version"]))
+
+    def marketing(html):
+        a, b = html.index('<div data-page="mkt">'), html.index('<div data-page="pipe">')
+        return html[:a] + html[b:], html[a:b]
+    (h0, m0), (h1, m1) = marketing(pages[base]["payload"]["html"]), marketing(pages[dashboard]["payload"]["html"])
+    print("compare: Marketing tab html %d -> %d characters" % (len(m0), len(m1)))
+
+    def show(name, a, b):
+        hunks = [g for g in difflib.SequenceMatcher(None, a.split("\n"), b.split("\n"), autojunk=False).get_grouped_opcodes(0)]
+        n = 0
+        for g in hunks:
+            for tag, i1, i2, j1, j2 in g:
+                if tag == "equal":
+                    continue
+                n += 1
+                first = (a.split("\n")[i1] if i1 < i2 else b.split("\n")[j1])[:110]
+                print("compare: %s hunk %d: %s, %d old / %d new lines, starts: %s" % (name, n, tag, i2 - i1, j2 - j1, first))
+        if not n:
+            print("compare: %s identical" % name)
+    show("html outside the Marketing tab", h0, h1)
+    for i, (x, y) in enumerate(zip(pages[base]["payload"]["scripts"], pages[dashboard]["payload"]["scripts"])):
+        show("script %d" % i, x, y)
+    print("compare: scripts %d -> %d" % (len(pages[base]["payload"]["scripts"]), len(pages[dashboard]["payload"]["scripts"])))
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--compare"]:
+        compare(sys.argv[2] if len(sys.argv) > 2 else "sales_shadow")
+        sys.exit(0)
     if sys.argv[1:2] == ["--live"]:
-        live(len(sys.argv) > 2 and sys.argv[2] == "apply", sys.argv[3] if len(sys.argv) > 3 else "sales")
+        ev = None
+        if "--expect-version" in sys.argv:
+            ev = int(sys.argv[sys.argv.index("--expect-version") + 1])
+        live(len(sys.argv) > 2 and sys.argv[2] == "apply", sys.argv[3] if len(sys.argv) > 3 and not sys.argv[3].startswith("--") else "sales", ev)
         sys.exit(0)
     src, dst = sys.argv[1], sys.argv[2]
     out = apply(json.load(open(src, encoding="utf-8")))
