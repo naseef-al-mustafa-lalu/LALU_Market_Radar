@@ -35,12 +35,6 @@ def settings(rest):
     return check_settings(rows[0]["payload"] if rows else {})
 
 
-def successor_map(rest):
-    """{closed or merged practice code: its successor's code} from the NHS closures and mergers Atlas holds (gp_practices.merged_into)."""
-    rows = rest.select_all("gp_practices", "ods_code,merged_into", order="ods_code", params={"merged_into": "not.is.null"})
-    return {r["ods_code"]: r["merged_into"] for r in rows if r.get("merged_into")}
-
-
 def tables(rest, dashboard):
     """The snapshot as the engine's deals, services and companies tables (src/cs/load.py)."""
     from .cs import load
@@ -49,16 +43,15 @@ def tables(rest, dashboard):
     P = lab["props"]
     from .cs.props import SALES
     ops_map = {"deal": P["deal"], "company": P["company"]}
-    succ = successor_map(rest)
     d = load.deals_from_snapshot(snapshot(rest, dashboard, "report_deal"), snapshot(rest, dashboard, "ops_company"),
-                                 {"stages": lab["deal_stages"], "options": lab["options"]}, ops_map, succ)
+                                 {"stages": lab["deal_stages"], "options": lab["options"]}, ops_map)
     start = controls.get("window_start")
     if start:
         # inside the window, or still in progress whatever its age (the open figures and the Backlog flag count every open report)
         d = d[(d["created"] >= datetime.fromisoformat(start).replace(tzinfo=None)) | (d["bucket"] == "in_progress")]
     companies = snapshot(rest, dashboard, "company")
     s = load.services_from_snapshot(snapshot(rest, dashboard, "service"), companies,
-                                    {"stages": lab["stages"], "pipelines": lab["pipelines"], "options": lab["options"], "owners": lab["owners"]}, SALES, succ)
+                                    {"stages": lab["stages"], "pipelines": lab["pipelines"], "options": lab["options"], "owners": lab["owners"]}, SALES)
     co = load.companies_from_snapshot(companies, {"options": lab["company_options"]}, SALES)
     return d, s, co, lab, controls
 
@@ -102,7 +95,7 @@ def checks(d, s, co, out, lab, controls):
     return c
 
 
-def build(rest, mode, dashboard, now=None, source=None, name_rule=None):
+def build(rest, mode, dashboard, now=None, source=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
@@ -113,10 +106,7 @@ def build(rest, mode, dashboard, now=None, source=None, name_rule=None):
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
-    rule = name_rule or os.environ.get("CS_PRACTICE_NAME_RULE") or "ops"   # how a practice is named: ops (the current rule) or service (proposed); see datasets.practice_label
-    if rule not in datasets.NAME_RULES:
-        raise SystemExit(f"CS_PRACTICE_NAME_RULE must be one of {datasets.NAME_RULES}")
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, rule)
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, source or dashboard, "cs_task"), lab)])}

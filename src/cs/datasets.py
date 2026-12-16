@@ -12,7 +12,7 @@ import re
 
 import pandas as pd
 
-from . import attention, expansion, figures, practice
+from . import attention, expansion, figures, names, practice
 from .rules import BREACH_SIG, NOTICE_STAGE, NV, PILOT, half_up, pct
 
 TYPE_ORDER = ["SAR", "PIP", "Insurance", "UC & ESA", "DWP – Health Assessment", "Patient Reports", "MoD", "Legal, Court & Police", "Occupational Health", "Other", "Not recorded"]
@@ -99,7 +99,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
         renew_months.append([MON[pm.month - 1], int((x["Contract Renewal Date _d"] <= win).sum()), int((x["Contract Renewal Date _d"] > win).sum())])
     sent_of = ren["CSM Sentiment"].replace({NV: "Not set", "": "Not set", "Unknown": "Not set"})
     renew_sent = [[k, int((sent_of == k).sum())] for k in ["Evangelist", "Healthy", "Neutral", "At-Risk", "Not set"]]
-    renewals = [{"name": practice.clean_name(r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "rd": day(r["Contract Renewal Date _d"]),
+    renewals = [{"name": _nm(r["GP ODS Code"], r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "rd": day(r["Contract Renewal Date _d"]),
                  "nd": day(r["Cancellation Notice Date _d"]) if pd.notna(r["Cancellation Notice Date _d"]) else "–", "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                  "st": _short_stage(r["stage"]), "se": r["CSM Sentiment"] if r["CSM Sentiment"] not in (NV, "") else "Not set",
                  "en": r["Customer Engagement"] if r["Customer Engagement"] not in (NV, "") else "Not set", "acv": gbp(r["acv"]) if pd.notna(r["acv"]) and r["acv"] > 0 else "–"} for _, r in ren.iterrows()]
@@ -193,7 +193,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     pil = pil[pil["Pilot End Date _d"].notna()]
     pil["over"] = pil["Pilot End Date _d"] < t
     pil = pil.sort_values(["over", "Pilot End Date _d"])
-    pilots = [{"name": practice.clean_name(r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "svc": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
+    pilots = [{"name": _nm(r["GP ODS Code"], r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "svc": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                "end": day(r["Pilot End Date _d"]), "days": "Overdue" if r["over"] else str((r["Pilot End Date _d"] - t).days),
                "color": "#8A3B00" if r["over"] or (r["Pilot End Date _d"] - t).days <= int(settings["a"].get("pilotEnd", 30)) else "#232A42",
                "sent": r["CSM Sentiment"] if r["CSM Sentiment"] not in ("", NV) else "Not recorded"} for _, r in pil.iterrows()]
@@ -202,7 +202,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     last_churn_m = max([int(k[5:]) for k in ch["by_month"]] + [int(month[5:])])
     churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0)] for k in range(1, last_churn_m + 1)]
     cr = s[s["Date Churned _d"].dt.year == year].sort_values("Date Churned _d", ascending=False).head(6)
-    churn_recent = [{"name": practice.clean_name(r["Company"]) if r["Company"] not in ("", NV) else practice.clean_name(r["Name"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code",
+    churn_recent = [{"name": _nm(r["GP ODS Code"], r["Company"] if r["Company"] not in ("", NV) else r["Name"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code",
                      "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                      "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
     models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
@@ -356,7 +356,7 @@ def top_senders(rep, month, prev, k=6):
 
 
 def _sender_row(x, allr, prev, code):
-    nm = practice.clean_name(x["Company name"].value_counts().index[0])
+    nm = _nm("" if code == "No code" else code, x["Company name"].value_counts().index[0])
     return {"name": nm, "code": code, "oct": len(x), "sep": int((allr["month"] == prev).sum()),
             "fee": f"{pct(int((x['fee'] == 'Yes').sum()), len(x))}%", "tat": f"{figures.avg_tat(x)} days" if figures.avg_tat(x) is not None else "–",
             "open": int((x["bucket"] == "in_progress").sum()), "rev": gbp(x["amount"][x["amount"] >= 0].sum())}
@@ -376,7 +376,7 @@ def attention_rows(d, s, attn, cur, P, settings):
         for c in sorted(attn[why]["practices"]):
             sv = cur.get(c)
             model = (sv["Commercial Model"] if sv is not None and sv["Commercial Model"] != NV else "–") + " · " + (sv["CSM Sentiment"] if sv is not None and sv["CSM Sentiment"] not in (NV, "") else "–") if sv is not None else "–"
-            name = practice.clean_name(sv["Company"]) if sv is not None else c
+            name = _nm(c, sv["Company"] if sv is not None else c)
             urg, det = 0, ""
             if why == "Notice date soon":
                 nd = sv["Cancellation Notice Date _d"]
@@ -424,21 +424,18 @@ def dq_link(portals, obj, rid, issue):
     return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
 
 
-NAME_RULES = ("ops", "service")
+def _nm(code, fallback):
+    """The practice's one name (names.name_of): Commercial, else NHS; the fallback only when the code has neither."""
+    return names.name_of(code, practice.clean_name(fallback))
 
 
-def practice_label(code, names, sv, atlas, rule="ops"):
-    """A practice's display name. rule 'ops' (the current one): its most-used ops company name, else its current service's company, else the code.
-    rule 'service' (proposed, behind CS_PRACTICE_NAME_RULE): its current service's sales-portal company; otherwise the NHS name for the code (gp_practices); the ops company name last."""
-    ops = practice.clean_name(names[code]) if code in names else None
-    svc = practice.clean_name(sv["Company"]) if sv is not None else None
-    if rule == "service":
-        nhs = practice.clean_name(((atlas or {}).get(code) or {}).get("practice_name") or "")
-        return svc or nhs or ops or code
-    return ops if ops is not None else (svc if svc is not None else code)
+def practice_label(code, ops_names, sv):
+    """A practice's display name: its one name; with neither a Commercial nor an NHS name, its most-used ops company name, else its current service's company, else the code."""
+    fb = practice.clean_name(ops_names[code]) if code in ops_names else (practice.clean_name(sv["Company"]) if sv is not None else code)
+    return names.name_of(code, fb)
 
 
-def practice_rows(d, s, P, settings, attn, cur, conv_rows, atlas=None, name_rule="ops"):
+def practice_rows(d, s, P, settings, attn, cur, conv_rows):
     """All practices: every practice with reports in the period or the month before, plus every practice with a service."""
     rep = figures.reports(d)
     month, prev = P["month"], P["prev"]
@@ -462,13 +459,13 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, atlas=None, name_rule
     chs = s[(s["Date Churned _d"].dt.year == P["year"]) & ~s["GP ODS Code"].isin(["", NV])].sort_values("Date Churned _d")
     churn_of = {c: (g["Churn Reason"].iloc[-1] if g["Churn Reason"].iloc[-1] != NV else "Not recorded") for c, g in chs.groupby("GP ODS Code")}
     byp = rep[rep["practice"].isin(codes)].drop_duplicates(["Deal ID", "practice"])
-    names = byp[~byp["Company name"].isin(["", NV])].groupby("practice")["Company name"].agg(lambda x: x.value_counts().index[0])
+    ops_names = byp[~byp["Company name"].isin(["", NV])].groupby("practice")["Company name"].agg(lambda x: x.value_counts().index[0])
     out = []
     for c in sorted(codes):
         r = byp[byp["practice"] == c]
         m = r[r["month"] == month]
         sv = cur.get(c)
-        nm = practice_label(c, names, sv, atlas, name_rule)
+        nm = practice_label(c, ops_names, sv)
         row = {"n": nm, "c": c, "o": len(m), "s": int((r["month"] == prev).sum()), "op": int((r["bucket"] == "in_progress").sum()), "a": half_up(float(m["amount"][m["amount"] >= 0].sum()))}
         if len(m):
             row["f"] = pct(int((m["fee"] == "Yes").sum()), len(m))
@@ -513,27 +510,31 @@ def conversion_page(d, s, conv, fu, P, settings):
     cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue"].sum()), gbp0(o["net"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year"].sum())])
     nc = o[~o["converted"]].sort_values("gap_year", ascending=False)
     short = {t: "P" + t.split(" ")[1] for t in figures.TIERS[:6]}
-    rows = [[practice.clean_name(r["name"]), r["code"], short.get(r["tier"], "–"), int(r["list_size"]) if pd.notna(r["list_size"]) and r["list_size"] else None, gbp0(r["monthly_revenue"]), gbp0(r["sub"]),
+    rows = [[_nm(r["code"], r["name"]), r["code"], short.get(r["tier"], "–"), int(r["list_size"]) if pd.notna(r["list_size"]) and r["list_size"] else None, gbp0(r["monthly_revenue"]), gbp0(r["sub"]),
              gbp0(max(r["sub"] - r["monthly_revenue"], 0)) if pd.notna(r["sub"]) else None, gbp0(r["gap_year"]), r["contract"], round(r["reports"] / r["months"], 1), r["reports"],
              half_up(r["fee_pct"]) if pd.notna(r["fee_pct"]) else None] for _, r in nc.iterrows()]
     disc = o[o["stage"] == "In discussions to convert"].sort_values("gap_year", ascending=False)
-    discussions = [[practice.clean_name(r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
+    discussions = [[_nm(r["code"], r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
     return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
             "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
             "discussionsTotal": half_up(sum(x[1] for x in discussions)), "noListSize": int(o["sub"].isna().sum()),
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, name_rule="ops"):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
+    rep0 = figures.reports(d)
+    codes0 = (set(rep0["practice"]) | set(s["GP ODS Code"])) - {"", NV}
+    nm_map, nm_stats = names.build_names(companies, atlas, codes0)
+    names.set_names(nm_map)
     attn = attention.needs_attention(d, s, today, P["month"], P["prev"], settings, cur)
     conv = figures.conversion(d, s, settings, P["months"], cohorts)
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
-    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], atlas, name_rule)
+    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
     out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models))
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
