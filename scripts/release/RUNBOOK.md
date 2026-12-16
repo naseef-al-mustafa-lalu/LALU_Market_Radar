@@ -47,3 +47,9 @@ The page is changed only by `tools/dashboard_sync/page_attribution.py`, through 
 
 - Page backups are `kv_state` rows `page_backup_<dashboard>_<time>`. Pruning keeps the last 5, the newest of each of the last 7 days, and every protected row; named backups (a suffix after the time) are never pruned.
 - A protected row cannot be deleted, and only a super admin can un-protect it (`public.unprotect_kv(key, reason)`, logged in `kv_protect_log`). Migration 168 adds this; `supabase/rollback/168_down.sql` removes it (and saves the marks first).
+
+## What may be committed (dashboard pages)
+
+- The **design folder** (the source a dashboard's pages are built from) stays private and is never committed.
+- A **built bundle** (the pages without data) may be committed only if the build's no-figures check passed and it holds no personal data (names of people, email addresses, phone numbers) and no business figures. Practice data never goes in the repository, a pull request or a log: counts only.
+- A committed bundle is published by a manual workflow that backs up the live copy first, publishes the committed file, and checks the result equals it. It uses the repository's existing secrets only.
