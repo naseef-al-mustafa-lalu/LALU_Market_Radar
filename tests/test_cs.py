@@ -204,7 +204,9 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
     ov = pub["overview"]["kpis"]                                               # Overview tiles: reports and practices side by side first, the pilot tile with its health statuses last
     assert len(ov) == 8 and ov[0]["pair"][1] == "Reports submitted" and ov[0]["pair"][3] == "Practices sending" and ov[-1]["label"] == "In the 90-day pilot"
-    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Not scored"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])
+    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Unknown", "Not recorded"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])   # CSM sentiment, the Pilots table's values
+    pil = pub["overview"]["pilots"]
+    assert {g["l"]: int(g["n"]) for g in ov[-1]["segList"] if int(g["n"])} == {k: sum(1 for r in pil if r["sent"] == k) for k in {r["sent"] for r in pil}} or not pil
     assert len(mo["kpis"]) == 5 and mo["kpis"][0]["label"] == "Reports and practices"                       # the Period dropdown swaps the five Period tiles
     assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
@@ -631,13 +633,13 @@ def test_conversion_groups_follow_the_google_sheet_where_it_lists_the_practice()
     assert figures.cohort_tier("A3", "x", {"A3": 7}) == "x"      # a group outside 1 to 6 is ignored
 
 
-def test_practice_tasks_are_matched_by_name_open_first():
+def test_practice_tasks_are_matched_by_company_id_open_first():
     from src.cs import work
-    tasks = [{"id": "1", "practice": "Brownlow Health @ Pembroke Place", "open": False, "completed": "2026-11-01", "due": "2026-10-30", "step": "Done step", "title": "t1", "owner": "A", "status": "Completed", "priority": "None", "flow": ""},
-             {"id": "2", "practice": "The Brownlow Health @ Pembroke Place L1 8JX", "open": True, "completed": None, "due": "2026-12-07", "step": "", "title": "Open title", "owner": "B", "status": "Not Started", "priority": "High", "flow": "x"},
-             {"id": "3", "practice": "", "open": True, "completed": None, "due": "2026-12-08", "step": "s", "title": "t3", "owner": "C", "status": "", "priority": "", "flow": ""}]
-    out = {"p_X1": {"name": "Brownlow Health @ Pembroke Place"}, "p_X2": {"name": "Somewhere Else"}, "other": {}}
-    assert work.attach_practice_tasks(out, tasks) == (2, 3)
+    tasks = [{"id": "1", "cids": ["c1"], "practice": "Some other name", "open": False, "completed": "2026-11-01", "due": "2026-10-30", "step": "Done step", "title": "t1", "owner": "A", "status": "Completed", "priority": "None", "flow": ""},
+             {"id": "2", "cids": ["c1", "c9"], "practice": "", "open": True, "completed": None, "due": "2026-12-07", "step": "", "title": "Open title", "owner": "B", "status": "Not Started", "priority": "High", "flow": "x"},
+             {"id": "3", "cids": [], "practice": "Brownlow Health @ Pembroke Place", "open": True, "completed": None, "due": "2026-12-08", "step": "s", "title": "t3", "owner": "C", "status": "", "priority": "", "flow": ""}]
+    out = {"p_X1": {"code": "X1", "name": "Brownlow Health @ Pembroke Place"}, "p_X2": {"code": "X2", "name": "Somewhere Else"}, "other": {}}
+    assert work.attach_practice_tasks(out, tasks, {"X1": {"c1"}, "X2": {"c2"}}) == (2, 3)      # task 3 names the practice but has no company: no match
     assert [t["t"] for t in out["p_X1"]["tasks"]] == ["Open title", "Done step"] and out["p_X1"]["tasks"][0]["x"] is True
     assert out["p_X2"]["tasks"] == []
 

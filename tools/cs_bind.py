@@ -662,8 +662,8 @@ def yearly_portfolio(pages):
 _YEAR_BLOCK = r"""
   // The calendar year of the month chosen, January to that month: reports, fee-paying reports and amount from the monthly figures of every practice.
   var YM = MOm.months || [], CURM = (window.CS && window.CS.month) || (window.CS && window.CS.meta || {}).month || '', YR = CURM.slice(0, 4), YSUM = {};
-  YM.forEach(function (m) { if (m.slice(0, 4) !== YR || m > CURM) return; var p = (MOm.by[m] || {}).pm || {}; for (var c in p) { var x = p[c], t = YSUM[c] || (YSUM[c] = [0, 0, 0, 0]); t[0] += x[0]; t[1] += (x[5] || 0); t[2] += x[3]; if (x[5] === undefined) t[3] = 1; } });
-  PRACTICES = PRACTICES.map(function (r) { var t = YSUM[r.c]; return Object.assign({}, r, { yr: t ? t[0] : 0, yf: t && t[0] && !t[3] ? Math.round(t[1] / t[0] * 100) : undefined, ya: t ? t[2] : 0 }); });"""
+  YM.forEach(function (m) { if (m.slice(0, 4) !== YR || m > CURM) return; var p = (MOm.by[m] || {}).pm || {}; for (var c in p) { var x = p[c], t = YSUM[c] || (YSUM[c] = [0, 0, 0, 0]); t[0] += x[0]; t[1] += (x[5] || 0); t[2] += (x[6] !== undefined ? x[6] : x[3]); if (x[5] === undefined) t[3] = 1; } });
+  PRACTICES = PRACTICES.map(function (r) { var t = YSUM[r.c]; return Object.assign({}, r, { yr: t ? t[0] : 0, yf: t && t[0] && !t[3] ? Math.round(t[1] / t[0] * 100) : undefined, ya: t ? Math.floor(t[2] + 0.5 + 1e-9) : 0 }); });"""
 
 YEARLY_PRACTICES = [
     ("['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],",

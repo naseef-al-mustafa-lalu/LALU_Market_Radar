@@ -199,6 +199,9 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                "sent": r["CSM Sentiment"] if r["CSM Sentiment"] not in ("", NV) else "Not recorded"} for _, r in pil.iterrows()]
     outcomes = [["In Contract", in_p.get("In Contract", 0)], ["Within 4 wks of notice date", in_p.get(NOTICE_STAGE, 0)], ["Renewed", in_p.get("Renewed", 0)],
                 ["Churned", in_p.get("Churned", 0)], ["Still in pilot", in_p.get(PILOT, 0)]]
+    other_out = pl["entered"] - sum(v for _, v in outcomes)   # services that entered the pilot and now sit in a stage the five bars do not name
+    if other_out:
+        outcomes.append(["Other stage", other_out])
     last_churn_m = max([int(k[5:]) for k in ch["by_month"]] + [int(month[5:])])
     churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0)] for k in range(1, last_churn_m + 1)]
     cr = s[s["Date Churned _d"].dt.year == year].sort_values("Date Churned _d", ascending=False).head(6)
@@ -248,7 +251,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                           "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
 
 
-PILOT_HEALTH = [("Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), ("Neutral", "#EEF2F6", "#3D4752", "#8A949E"), ("At-Risk", "#FBE7D5", "#8A3B00", "#C2410C"), ("Not scored", "#F4F6F8", "#5B6678", "#B8C0CC")]
+PILOT_SENTIMENT = [("Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), ("Neutral", "#EEF2F6", "#3D4752", "#8A949E"), ("At-Risk", "#FBE7D5", "#8A3B00", "#C2410C"), ("Unknown", "#F4F6F8", "#5B6678", "#B8C0CC"), ("Not recorded", "#F4F6F8", "#5B6678", "#D5DAE0")]   # the Pilots table's own values (Evangelist is added when a pilot has it)
 
 
 def reports_practices(a, ap, pshort, has_prev):
@@ -262,8 +265,13 @@ def pilot_tile(pl, settings):
     """The Overview's pilot tile: how many services are in the 90-day pilot, and their Customer Health Score status."""
     days = settings["a"].get("pilotEnd", 30)
     bits = [f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else ""]
-    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": " · ".join(x for x in bits if x) or "None ending soon",
-            "segList": [{"n": n(pl["health"].get(k, 0)), "l": k, "bg": bg, "fg": fg, "dot": dot} for k, bg, fg, dot in PILOT_HEALTH]}
+    segs = list(PILOT_SENTIMENT)
+    if pl["sentiment"].get("Evangelist"):
+        segs.insert(0, ("Evangelist", "#E3F4EE", "#0F5B45", "#2A9D8F"))
+    listed = {k for k, *_ in segs}
+    segs += [(k, "#F4F6F8", "#5B6678", "#B8C0CC") for k in sorted(pl["sentiment"]) if k not in listed]   # any other value the table shows, so the tile's counts always add to the table's rows
+    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": "CSM sentiment · " + (" · ".join(x for x in bits if x) or "None ending soon"),
+            "segList": [{"n": n(pl["sentiment"].get(k, 0)), "l": k, "bg": bg, "fg": fg, "dot": dot} for k, bg, fg, dot in segs]}
 
 
 
@@ -315,7 +323,7 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
     byp = rep[(rep["month"] == m) & (rep["practice"] != "")].drop_duplicates(["Deal ID", "practice"])
     pm = {}
     for c, g in byp.groupby("practice"):
-        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER}), int((g["fee"] == "Yes").sum())]
+        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER}), int((g["fee"] == "Yes").sum()), round(float(g["amount"][g["amount"] >= 0].sum()), 2)]   # [6]: the exact amount, so a year adds exact figures and rounds once
         pm[c] = row
     return {"meta": {"monthLabel": f"{name} {year}" + to_date, "monthName": name, "prevShort": pshort, "prevName": MONTH_NAME[int(prev[5:]) - 1] if prev else "", "selShort": short, "partial": partial, "prev": prev},
             "kpis": kpis, "reportKpis": report_kpis, "types": types,

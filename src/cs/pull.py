@@ -102,7 +102,7 @@ def conv_pipeline(hub):
     return str(p["id"]), {str(s["id"]): f"{s['label']} ({p['label']})" for s in p.get("stages", [])}, {s: ids[s] for s in CONV_STAGES}
 
 
-def embed_people(hub, recs, links, company_links=None):
+def embed_people(hub, recs, links, company_links=None, keep_company_ids=False):
     """Each record's linked contacts (name, email, phone: practice staff) and, for deals, its companies' names, kept on the record."""
     cids = set().union(*links.values()) if links else set()
     cprops = sorted(SALES["contact"].values())
@@ -123,6 +123,8 @@ def embed_people(hub, recs, links, company_links=None):
             props["_contacts"] = cs
         if company_links is not None and company_links.get(i):
             props["_companies"] = [names.get(c, "") for c in company_links[i] if names.get(c)]
+            if keep_company_ids:
+                props["_company_ids"] = sorted(company_links[i])   # tasks: the practice is the company ID, never the name
         rows.append((i_, props))
     return rows
 
@@ -544,7 +546,8 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     owner_ids = task_owners(hub_sales)
     tflt = [{"propertyName": SALES["task"]["owner"], "operator": "IN", "values": owner_ids}]
     tk = search(hub_sales, "tasks", tflt, sorted(set(SALES["task"].values())), "hs_createdate", 0, _ms(now) + 1, "hs_createdate")
-    rows = embed_people(hub_sales, tk, assoc(hub_sales, "tasks", "contacts", {str(r["id"]) for r in tk}))
+    tids = {str(r["id"]) for r in tk}
+    rows = embed_people(hub_sales, tk, assoc(hub_sales, "tasks", "contacts", tids), assoc(hub_sales, "tasks", "companies", tids), keep_company_ids=True)
     counts["cs_task"] = store(rest, dashboard, "cs_task", rows, run_id, now)
     drop_unseen(rest, dashboard, "cs_task", {i for i, _ in rows})
     conv_id, conv_stages, conv_ids = conv_pipeline(hub_sales)
