@@ -64,6 +64,7 @@ const mkActRows = (lo, hi) => {
     if (used.has(c) || !vis(r)) return;
     const e = r.ev, web = !!(e && e.web) || r.web, g = e && !e.web ? 'Events' : (web ? 'Webinars' : 'Campaigns');
     r.name = mkShortName(codeName(c)); r.group = g;
+    if (g === 'Events') { r.start = (e && e.start) || ''; r.end = e && e.end && e.end !== e.start ? e.end : ''; }
     r.detail = g === 'Events' ? (e.start ? e.start + (e.end && e.end !== e.start ? ' – ' + e.end : '') : '–') : g === 'Webinars' ? (held(e) ? attTxt((e && e.att) || 0, (e && e.regs) || 0) : '–') : (atLbl('c', topCat(r)) || '–');
     out.push(r);
   });
@@ -146,7 +147,7 @@ const mkSinceMap = () => { const m = new Map(); [].concat(L.rows('lead_rows_a') 
 /* the leads behind the numbers: every lead created in the period (all pipelines); by default the MQL leads. An activity row shows all of its leads; a funnel stage or drop-off narrows to the MQL leads that reached or stopped there. */
 const mkLeadList = (lo, hi, f) => {
   const LD = (ATA().leads) || {}, A = mkActRows(lo, hi), today = ukd(new Date().toISOString()), out = [], since = mkSinceMap();
-  const jr = new Map(); if (f.role) [].concat(L.rows('mql_leads_a') || [], L.rows('mql_leads_b') || []).forEach((r) => jr.set(String(r.id), r.jr || 'No job role'));
+  const jr = new Map(); if (f.role) { const rm = new Map((L.rows('mkt_mql') || []).map((c) => [String(c.id), c.role || 'No job role'])); [].concat(L.rows('mql_leads_a') || [], L.rows('mql_leads_b') || []).forEach((r) => jr.set(String(r.id), rm.get(String(r.cid)) || 'No job role')); }   /* the job role the Job role table counts: the standardised role of the lead's primary contact */
   const LB = L.rows('lead_labels') || {}, GR = (ATA().labels || {}).group || {};
   const passX = (id, a) => {   /* the filters from the Operational blocks: job role, lead source group / source, converting touch (and its channel), lead label */
     if (f.role && jr.get(id) !== f.role) return false;
@@ -211,9 +212,13 @@ const mkGoOps = (group) => {
   dash.setParams({ tab: 'mkt', vmkt: 'ops' });
   setTimeout(() => { const e = document.getElementById({ Events: 'tbl-act-events', Webinars: 'tbl-act-webinars', Campaigns: 'tbl-act-campaigns', 'Other sources': 'tbl-act-other' }[group]); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }, 400);
 };
+/* the ten channel / type colours are fixed by name (the classes mkch0..mkch9 carry the colours): the same name has the same colour in every pill on the page */
+const MK_CHANNELS = ['Event', 'Email', 'Webinar', 'Website', 'Sales/Customer Success', 'Direct Meeting Link', 'Referrals', 'Paid Media', 'Import', 'Other'];
+const mkChanCls = (nm) => { const k = String(nm || '').trim().toLowerCase(); let i = 9; if (/^events?$/.test(k)) i = 0; else if (/^email/.test(k)) i = 1; else if (/^webinars?$/.test(k)) i = 2; else if (/^website/.test(k)) i = 3; else if (/^sales/.test(k)) i = 4; else if (/^direct meeting/.test(k)) i = 5; else if (/^referral/.test(k)) i = 6; else if (/^paid media/.test(k)) i = 7; else if (/^import/.test(k)) i = 8; return 'mkch' + i; };
 const mkActCols = (first, o = {}) => {
   const num = (h, f, f2, s, w) => ({ h, num: 1, f, f2, s, w, min: 44 });
-  return [Object.assign({ h: first, w: o.w || 150, min: 90, f: (r) => r.name, s: (r) => r.name }, o.name || {}), ...(o.detail ? [{ h: o.detail, w: 110, min: 70, f: (r) => (r.foot ? '' : r.detail || '–'), s: (r) => r.detail || '' }] : []),
+  return [Object.assign({ h: first, w: o.w || 150, min: 90, f: (r) => r.name, s: (r) => r.name }, o.name || {}), ...(o.dates ? [{ h: 'Start date', w: 84, min: 70, f: (r) => (r.foot ? '' : r.start || '–'), s: (r) => r.start || '' }, { h: 'End date', w: 84, min: 70, f: (r) => (r.foot ? '' : r.end || '–'), s: (r) => r.end || '' }] : []),
+    ...(o.detail ? [Object.assign({ h: o.detail, w: 110, min: 70, f: (r) => (r.foot ? '' : r.detail || '–'), s: (r) => r.detail || '' }, o.pillDetail ? { pill: (r) => !r.foot && !!r.detail && r.detail !== '–', pillCls: (r) => mkChanCls(r.detail) } : {})] : []),
     ...(o.count ? [num('Activities', (r) => (r.n === null || r.n === undefined ? '–' : L.n(r.n)), null, (r) => (r.n === null || r.n === undefined ? -1 : r.n), 62)] : []),
     num('Leads', (r) => L.n(r.leads), null, (r) => r.leads, 54), num('MQLs', (r) => L.n(r.mqls), (r) => L.n(mkOrgSum(r.pumM)) + ' PuM', (r) => r.mqls, 66), num('Deals', (r) => L.n(r.deals), null, (r) => r.deals, 54), num('Won', (r) => L.n(r.won), null, (r) => r.won, 50),
     num('Won value', (r) => mkGbp(r.wonAmt), (r) => L.n(mkOrgSum(r.pumW)) + ' PuM', (r) => r.wonAmt, 92), num('Open pipeline', (r) => mkGbp(r.pipe), null, (r) => r.pipe, 88), num('Cost', (r) => (r.cost ? mkGbp(r.cost) : '–'), null, (r) => r.cost, 62),
@@ -300,12 +305,17 @@ D('mks_prog', ['lead_attr', 'deal_lead', 'lead_rows_a', 'lead_rows_b', 'prosp_le
   const pick = (i) => mkSet({ fst: f.fst === MK_STAGES[i] ? null : MK_STAGES[i], fdrop: null });
   drawFunnel(el, cols, { nodays: true, sqrt: true, lost: false, rateFmt: pf, aria: 'Lead progression from MQL to Won', empty: 'No MQL leads created in this period', onClick: pick, selected: (i) => f.fst === MK_STAGES[i] });
   const chips = el.querySelector && el.querySelector('.lx-fkey'); if (chips) chips.remove();   /* the funnel's chip legend is not used here */
-  if (!g.n[0]) return;
-  /* the page's own plain, sortable table (the component under "MQL to qualified stage velocity"): no bars */
+});
+/* Lead progression by stage: the page's own plain, sortable table (the component under "MQL to qualified stage velocity"), in its own card below the funnel */
+D('mks_progtbl', ['lead_attr', 'deal_lead', 'lead_rows_a', 'lead_rows_b', 'prosp_leads', 'strat_leads'], (el) => {
+  el.replaceChildren();
+  const { lo, hi } = mkRange(), g = mkStageCounts(lo, hi), f = mkFilters(), pf = (v) => L.pct(v), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const pick = (i) => mkSet({ fst: f.fst === MK_STAGES[i] ? null : MK_STAGES[i], fdrop: null });
+  if (!g.n[0]) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'No MQL leads created in this period'; el.appendChild(p); return; }
   const days = (nm) => g.ages[nm] || [], num = (nm, k) => (nm === 'Won' ? null : k === 'still' ? g.drop[nm].still : k === 'lost' ? g.drop[nm].lost : days(nm).filter((x) => x > 30).length);
   const rows = MK_STAGES.map((nm, i) => ({ i, nm, n: g.n[i], share: g.n[i] / g.n[0], moved: i < 3 ? g.n[i + 1] : null, conv: i < 3 && g.n[i] ? g.n[i + 1] / g.n[i] : null, still: num(nm, 'still'), lost: num(nm, 'lost'), avg: nm === 'Won' || !days(nm).length ? null : mean(days(nm)), over: num(nm, 'over') }));
   const dash_ = '\u2013', cell = (v) => (v === null || v === undefined ? '' : L.n(v));
-  const box = document.createElement('div'); el.appendChild(box);
+  const box = el;
   L.table(box, [{ h: 'Stage', w: 120, min: 80, f: (r) => r.nm, s: (r) => r.i }, { h: 'Reached', num: 1, f: (r) => L.n(r.n), s: (r) => r.n, f2: (r) => pf(r.share) },
     { h: 'Moved on', num: 1, f: (r) => (r.moved === null ? '' : L.n(r.moved)), f2: (r) => (r.conv === null ? '' : pf(r.conv)), s: (r) => (r.moved === null ? -1 : r.moved) },
     { h: 'Still in stage', num: 1, f: (r) => cell(r.still), s: (r) => (r.still === null ? -1 : r.still) }, { h: 'Lost / disqualified', num: 1, f: (r) => cell(r.lost), s: (r) => (r.lost === null ? -1 : r.lost) },
@@ -353,8 +363,9 @@ const mkActCard = (el, group) => {
   if (!top.length) { const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing in this Period'; el.appendChild(p); return; }
   const rows = [];
   top.forEach((it) => { rows.push(it); if (it.series && actOpen.has(it.id)) (kids.get(it.id) || []).forEach((k) => rows.push(k)); });
-  const cols = mkActCols('Name', { detail: MK_DETAIL[group] });
-  cols[0].f = (r) => (r.foot ? r.name : r.sess ? '↳ ' + r.name : (r.series ? (actOpen.has(r.id) ? '▾ ' : '▸ ') : '') + r.name);
+  const cols = mkActCols('Name', group === 'Events' ? { dates: true } : { detail: MK_DETAIL[group], pillDetail: group === 'Campaigns' });
+  const nm = (r) => (group === 'Campaigns' ? String(r.name).replace(/^Email\s*-\s*/i, '') : r.name);   /* the Type column already says Email */
+  cols[0].f = (r) => (r.foot ? r.name : r.sess ? '↳ ' + nm(r) : (r.series ? (actOpen.has(r.id) ? '▾ ' : '▸ ') : '') + nm(r));
   const tot = Object.assign({}, cur.rows.find((x) => x.group === group), { name: other ? 'Total' : 'Total (' + L.n(top.length) + ')', foot: true });
   L.table(el, cols, rows, { foot: tot, sel: (r) => !r.foot && r.id === sel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } mkSet({ act: sel === r.id ? null : r.id, lst: null, fst: null, fdrop: null }); } });
   mkRoiTitle(el);
@@ -367,13 +378,12 @@ D('tbl_act_other', MK_CARD_SRC, (el) => mkActCard(el, 'Other sources'), true);
 D('mko_leads', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity', 'mql_leads_a', 'mql_leads_b'], mkLeadsCard, true);
 /* Lead label: the MQL leads created in the period by their own HubSpot lead label (Hot, Warm, Cold, or No label): every MQL lead is in exactly one slice */
 /* MQLs by converting activity: the Channel (the part before ' · ') as a coloured pill, the converting activity (the part after it), the MQL leads and their share; a click on a row lists its leads, a click on the pill lists the channel's leads */
-const MK_CHN = 8, mkChanCls = (nm) => { let h = 0; String(nm).toLowerCase().split('').forEach((c) => { h = (h * 31 + c.charCodeAt(0)) % 997; }); return 'mkch' + (h % MK_CHN); };   /* one fixed colour per channel name, wherever the channel is shown */
 D('mko_ct', ['mql_leads_a', 'mql_leads_b', 'lead_attr'], (el) => {
   const { lo, hi } = mkRange(), LD = (ATA().leads) || {}, f = mkFilters(), m = new Map();
   [].concat(L.rows('mql_leads_a') || [], L.rows('mql_leads_b') || []).filter((r) => r.created && r.created >= lo && r.created <= hi).forEach((r) => { const k = ctTxt(LD[String(r.id)] || {}); m.set(k, (m.get(k) || 0) + 1); });
   const tot = d3.sum([...m.values()]), rows = [...m].map(([k, v]) => { const i = k.indexOf(' \u00B7 '); return { k, v, ch: i < 0 ? k : k.slice(0, i), act: i < 0 ? '' : k.slice(i + 3) }; }).sort((a, b) => b.v - a.v || (a.k < b.k ? -1 : 1));
   if (!rows.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'lx-empty'; p.textContent = 'Nothing for this selection'; el.appendChild(p); return; }
-  L.table(el, [{ h: 'Channel', w: 130, min: 80, f: (r) => (r.foot ? '' : r.ch), s: (r) => r.ch, pill: (r) => !r.foot && r.ch !== '\u2013', pillCls: (r) => mkChanCls(r.ch) }, { h: 'Converting activity', w: 170, min: 90, f: (r) => (r.foot ? r.k : r.act || '\u2013'), s: (r) => r.act },
+  L.table(el, [{ h: 'Converting activity', w: 170, min: 90, f: (r) => (r.foot ? r.k : r.act || '\u2013'), s: (r) => r.act }, { h: 'Channel', w: 130, min: 80, f: (r) => (r.foot ? '' : r.ch), s: (r) => r.ch, pill: (r) => !r.foot && r.ch !== '\u2013', pillCls: (r) => mkChanCls(r.ch) },
     { h: 'MQL leads', num: 1, f: (r) => L.n(r.v), s: (r) => r.v }, { h: 'Share', num: 1, f: (r) => (tot ? L.pct(r.v / tot) : '\u2013'), s: (r) => r.v }], rows,
   { sel: (r) => !r.foot && (r.k === f.ct || (!f.ct && r.ch === f.ch)), onRow: (r) => { if (!r.foot) mkSet({ ct: f.ct === r.k ? null : r.k, ch: null, lst: null }); }, foot: { k: 'Total (' + rows.length + ' activities)', v: tot, ch: '', act: '', foot: true } });
   if (el.addEventListener) {   /* the channel pill lists the whole channel */

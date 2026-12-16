@@ -772,9 +772,11 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
               '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4rem,16%) minmax(1.5rem,1fr) auto repeat(5,auto)!important;column-gap:8px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:anywhere}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:wrap;justify-content:center;gap:2px 6px}'
-              '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-cap thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
-              '.lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}.lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}.lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}.lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
-              '.lx-srcpill.mkch4{background:#f1e9fb!important;color:#6b2fb0!important}.lx-srcpill.mkch5{background:#e3f4f7!important;color:#0b6a7a!important}.lx-srcpill.mkch6{background:#f7eee0!important;color:#7a5412!important}.lx-srcpill.mkch7{background:#eceff3!important;color:#3c4a5c!important}</style>\n')
+              '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:11.5rem!important;max-height:11.5rem!important;overflow-y:auto!important;overflow-x:hidden!important}'
+              '[data-page="mkt"] .mk-cap thead th,[data-page="mkt"] .mk-fix thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td,[data-page="mkt"] .mk-fix tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
+              '[data-page="mkt"] td .lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}[data-page="mkt"] td .lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}[data-page="mkt"] td .lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}[data-page="mkt"] td .lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
+              '[data-page="mkt"] td .lx-srcpill.mkch4{background:#f1e9fb!important;color:#6b2fb0!important}[data-page="mkt"] td .lx-srcpill.mkch5{background:#e3f4f7!important;color:#0b6a7a!important}[data-page="mkt"] td .lx-srcpill.mkch6{background:#fde7f3!important;color:#a3175f!important}[data-page="mkt"] td .lx-srcpill.mkch7{background:#e9f7d9!important;color:#3b6d0b!important}'
+              '[data-page="mkt"] td .lx-srcpill.mkch8{background:#f7eee0!important;color:#7a5412!important}[data-page="mkt"] td .lx-srcpill.mkch9{background:#eceff3!important;color:#3c4a5c!important}</style>\n')
 CAP_OLD_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }]"
 CAP_NEW_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }, { h: 'Per month' }]"
 CAP_OLD_ROW = "x: [nd === null ? '\\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\\u2013'] })"
@@ -863,8 +865,18 @@ def apply_v10(page):
                     + '<div class="lx-grid">\n%s %s\n</div>\n<div class="lx-grid two">\n%s\n%s\n</div>\n' % (c["stage"], c["fun"], fill(c["life"]), fill(chan))
                     + '<h2>Contact Detail</h2>\n<div class="lx-grid">\n%s\n</div>\n' % mql)
         html = html[:a] + new_body + html[b:]
-    for cid in ("ch-mkacts", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform", "ch-mkrolec"):
-        html = re.sub(r'<div class="lx-ch(?: mk-fit)?(?: mk-leads)?(?: mk-cap)?" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (" mk-leads" if cid.startswith("tbl-mklead") else " mk-cap" if cid in ("ch-mkform", "ch-mkrolec") else "", cid), html)
+    # Lead progression: the funnel keeps its card; the stage table is its own card directly below, as MQL to qualified stage velocity is
+    if 'data-draw="mks_progtbl"' not in html:
+        m = re.search(r'<div class="lx-card wide"><h3>Lead progression[^<]*(?:<span[^>]*></span>)?</h3>.*?id="ch-mkprog"[^>]*></div></div>', html, re.S)
+        if not m:
+            raise SystemExit("page_attribution: the Lead progression card was not found")
+        card2 = ('<div class="lx-card wide"><h3>Lead progression by stage <span class="lx-i" data-note="lead-progression-by-stage"></span></h3>'
+                 '<div class="lx-ch" id="tbl-mkprog" data-draw="mks_progtbl" data-source="lead_attr deal_lead lead_rows_a lead_rows_b prosp_leads strat_leads"></div></div>')
+        html = html[:m.end()] + '\n</div>\n<div class="lx-grid">\n' + card2 + html[m.end():]
+    extra = {"tbl-mkleadsum": " mk-leads", "tbl-mkleadops": " mk-leads", "tbl-act-events": " mk-fix", "tbl-act-webinars": " mk-fix", "tbl-act-campaigns": " mk-fix", "ch-mkform": " mk-cap", "ch-mkrolec": " mk-cap", "ch-mkgroup": " mk-cap"}
+    for cid in ("ch-mkacts", "tbl-mkprog", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform", "ch-mkrolec"):
+        html = re.sub(r'<div class="lx-ch(?: mk-(?:fit|leads|cap|fix))*" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (extra.get(cid, ""), cid), html)
+    s1 = _set_note(s1, "lead-progression-by-stage", [["Shows", "the funnel figures as a table."], ["Click", "a stage row or a number to list those leads; click a column heading to sort."]])
     # Lead progression: one subtitle line under the card title, as on Origination
     sub = '<p class="note">MQL leads created in the period: how many reached each stage, how many moved on, and where the rest stopped. Click a number to list those leads.</p>'
     m = re.search(r'<h3>Lead progression[^<]*(?:<span[^>]*></span>)?</h3>', html)
@@ -1126,7 +1138,7 @@ out.lead_list_counts = { default_mql: cnt({}), events: cnt({ act: 'Events' }), w
   drop_mql_still: cnt({ fdrop: 'MQL:still' }), drop_mql_lost: cnt({ fdrop: 'MQL:lost' }), drop_sql_still: cnt({ fdrop: 'SQL:still' }), drop_sql_lost: cnt({ fdrop: 'SQL:lost' }), drop_opp_still: cnt({ fdrop: 'Opportunity:still' }), drop_opp_lost: cnt({ fdrop: 'Opportunity:lost' }), open_mql: cnt({ lst: 'open' }), no_owner: cnt({ lst: 'noowner' }) };
 out.cards = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('d'); draws['tbl_act_' + k](c); const t = c.tbl; out.cards[k] = t ? { rows: t.rows.length, total: [t.o.foot.leads, t.o.foot.mqls, t.o.foot.deals, t.o.foot.won, Math.round(t.o.foot.wonAmt), Math.round(t.o.foot.pipe), Math.round(t.o.foot.cost)] } : null; });
 const pg = new El('p'); draws['mks_prog'](pg); const stT = pg.children.filter((c) => c.tbl)[0]; const cellv = (c, r) => c.f(r) + (c.f2 && c.f2(r) ? ' / ' + c.f2(r) : ''); out.stage_table = stT ? [stT.tbl.cols.map((c) => c.h)].concat(stT.tbl.rows.map((r) => stT.tbl.cols.map((c) => cellv(c, r)))) : null;
-const jrs = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).filter((r) => r.created >= lo && r.created <= hi).forEach((r) => jrs.set(r.jr || 'No job role', (jrs.get(r.jr || 'No job role') || 0) + 1));
+const jrs = new Map(); (data.mkt_mql || []).forEach((r) => jrs.set(r.role || 'No job role', (jrs.get(r.role || 'No job role') || 0) + 1));
 const pm = [...jrs.keys()].filter((k) => /practice/i.test(k) && /manager/i.test(k)), LDa = (ATA().leads) || {}, bp = new Set(Object.values(LDa).filter((a) => a.ctd && /best practice/i.test(atLbl('ctd', a.ctd))).map((a) => ctTxt(a)));
 const hot = 'Hot', c2 = (f) => cnt(f);
 out.filter_counts = { job_roles: Object.fromEntries(pm.map((k) => [k, c2({ role: k })])), source_Event: c2({ src: 'Event' }), groups: Object.fromEntries([...new Set(Object.values(LDa).map((a) => (a.c ? (((ATA().labels || {}).group || {})[a.c] || 'Other') : 'Unknown')))].map((g) => [g, c2({ grp: g })])),
