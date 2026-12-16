@@ -893,6 +893,26 @@ def apply_v10(page):
     return dict(page, html=html, scripts=scripts)
 
 
+def apply_v11(page):
+    """Operational: Contacts by stage | Conversion funnel is the first block under the KPI tiles, then Where did leads come from, and how good are they?; everything else keeps its order."""
+    html = page["html"]
+    ops = html.index("<div data-v-ops>", html.index('<div data-page="mkt">'))
+    x0 = html.find('<div class="lx-grid">\n<div class="lx-card wide"><h3>Contacts by stage', ops)
+    w0 = html.find("<h2>Where did leads come from, and how good are they?</h2>\n", ops)
+    a0 = html.find('<h2 id="sec-camp">', ops)
+    if min(x0, w0, a0) < 0:
+        raise SystemExit("page_attribution: the Operational blocks to reorder were not found")
+    if x0 < a0 and w0 < a0 and x0 < w0:
+        return page          # already in this order
+    x1 = html.index('\n</div>\n', html.index('id="ch-mkstage"', x0)) + len('\n</div>\n')
+    w1 = html.index("<h2>Which leads are behind these numbers?</h2>", w0)
+    stage, where = html[x0:x1], html[w0:w1]
+    rest = html[:x0] + html[x1:]
+    rest = rest.replace(where, "", 1)
+    a1 = rest.index('<h2 id="sec-camp">', rest.index("<div data-v-ops>", rest.index('<div data-page="mkt">')))
+    return dict(page, html=rest[:a1] + stage + where + rest[a1:])
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -991,7 +1011,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))
+    return apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):
