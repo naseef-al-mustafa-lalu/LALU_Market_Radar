@@ -1,6 +1,7 @@
 """page_attribution.py: the Sales page's attribution switch-over, on a made-up minimal page that carries every text the patch looks for (the real page is stored with the data,
 never in the repository). Also the field test."""
 import pathlib
+import json
 import re
 import sys
 
@@ -58,7 +59,8 @@ D('sb_tiles_s', SBS, (el) => { const add = sbIn(sbAll()), open = sbOpen(), ages 
 y = (L.rows('strat_leads') || []).filter((r) => inWin(r) && okSrc(srcOf(r))).length;
 document.querySelectorAll('[data-seg=tsrc] button').forEach((b) => b.classList.toggle('on', (p.tsrc || 'last') === b.dataset.v));
 """
-HTML = ("""<h2>Before</h2>
+HTML = ("""<div data-page="mql"><div data-v-ops><section class="lx-tiles six r4 big" aria-label="MQL cycle figures"></section></div></div>
+<h2>Before</h2>
 <div data-draw="tbl_mkleads" data-source="mql_leads_a mql_leads_b mkt_mql"></div>
 <section class="lx-tiles" aria-label="Prospecting figures" data-draw="pr_tiles" data-source="mql_rows_a"></section><p>(sample *)</p>
 <div class="lx-zone"><b>As of today</b><span class="lx-i" data-note="live-prospects"></span></div>
@@ -140,6 +142,17 @@ const mkCapChart = (el, k, none) => { const row = (k2, v, nd) => ({ key: k2, lab
 const mkChanChart = (el, B, o) => { const rows = [...n.keys()].map((k) => { return { key: k, label: k, v: n.get(k) || 0, x: [L.n(e.get(k) || 0), L.n(q.get(k) || 0), n.get(k) ? L.pct((q.get(k) || 0) / n.get(k)) : '\u2013', { t: a.join(' \u00B7 '), hwc: [['Hot', a[0]], ['Warm', a[1]], ['Cold', a[2]]] }] }; }).filter((r) => r.v || r.x[1] !== '0'); L.hbars(el, rows, { xcols: [{ h: 'Engaged' }, { h: 'MQL' }, { h: 'MQL \u00F7 New' }, { h: 'Hot \u00B7 warm \u00B7 cold' }] }); };
 '''
 S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\nconst SERX = [['cumqt', MO ? 'Cumulative target' : 'Cumulative ' + QL + ' target', C[0], 'dash', 'k.mql.cumqt']];\n"
+S2 += """
+D('ch_mklife', MKS, (el) => { defs.forEach(([name, key, col]) => {
+const m = new Map(), mAll = new Map(), mc = new Map(), src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (D0[key] || []);
+hd.textContent = name + (key === 'mql' && F ? ' (filtered)' : '') + ' · ' + L.n(tot);
+}); }, true);
+D('ch_fun', ['mkt_daily'], (el) => { const scope = [exIm ? 'excluding imports' : null, srcSel ? 'first touch ' + srcSel : null, roleSel ? 'job role ' + roleSel : null].filter(Boolean).join(', ');
+note.textContent = (scope ? scope.charAt(0).toUpperCase() + scope.slice(1) + ': ' : '') + L.n(N) + ' entered New in the Period'; }, true);
+D('tbl_mkstage', ['mkt_stage'], (el) => {
+if (filtered) { const scope = [exIm ? 'excluding imports' : null, srcSel ? 'first touch ' + srcSel : null, roleSel ? 'job role ' + roleSel : null].filter(Boolean).join(', '), note = document.createElement('div'); note.className = 'note'; note.textContent = scope.charAt(0).toUpperCase() + scope.slice(1) + '.' + (roleSel && exIm ? ' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); el.insertBefore(note, el.firstChild); }
+}, true);
+"""
 PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
 
 
@@ -176,8 +189,10 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert all(x not in sv for x in ("tbl-mkleads-l", "ch-mkrolecl", 'id="ch-mkchan"', "ch-mklife", "ch-mklab", "Stage Movement"))
     # Operational: the agreed order; four cards; section c as on live v22 with the new Lead label; contact blocks as on live v22 (no wrapper, no expander)
     ov = mk[mk.index('<div data-v-ops>'):]
-    assert re.findall(r"<h2[^>]*>([^<]*)", ov) == ["What came in, and what needs doing?", "Which activities worked? ", "Where did leads come from, and how good are they?", "Which leads are behind these numbers?", "Contact Detail"]
-    assert ov.index("mko_row1") < ov.index("mko_row2") < ov.index("tbl_act_events") < ov.index("tbl_act_webinars") < ov.index("tbl_act_campaigns") < ov.index("tbl_act_other") < ov.index("ch-mklab") < ov.index("ch-mkgroup") < ov.index("ch-mkform") < ov.index("ch-mkrolec") < ov.index("mko_leads") < ov.index("tbl-mkstage") < ov.index("ch-mkstage") < ov.index("ch-mklife") < ov.index("ch-mkchan") < ov.index("tbl-mkmql")
+    assert re.findall(r"<h2[^>]*>([^<]*)", ov) == ["What came in, and what needs doing?", "Which activities worked? ", "Where did leads come from, and how good are they?", "Which leads are behind these numbers?", "How are contacts converting?", "Contact Detail"]
+    assert ov.index("mko_row2") < ov.index("tbl-mkstage") < ov.index("tbl_act_events") < ov.index("tbl_act_webinars") < ov.index("tbl_act_campaigns") < ov.index("tbl_act_other") < ov.index("ch-mklab") < ov.index("ch-mkgroup") < ov.index("ch-mkform") < ov.index("ch-mkrolec") < ov.index("mko_leads") < ov.index("How are contacts converting?") < ov.index("ch-mkstage") < ov.index("ch-mklife") < ov.index("ch-mkchan") < ov.index("tbl-mkmql")
+    stg = ov[ov.index("tbl-mkstage") - 200:ov.index("tbl-mkstage") + 200]
+    assert 'class="lx-grid">\n<div class="lx-card wide"><h3>Contacts by stage' in ov and ov.count("Conversion funnel") == 1 and "ch-mkstage" not in ov[:ov.index("How are contacts converting?")] and stg.count('class="lx-card') == 1
     assert ov.count('id="ch-mklab"') == 1 and 'data-draw="mko_lab"' in ov and "Lead label of current MQLs" not in h and "ch-mkllab" not in h and "<details" not in ov and "mko-three" not in h and "mkr-pair" not in h and "Who are we reaching?" not in h
     assert "<h3>Contacts by stage (contact-level)" in ov and "<h3>Conversion funnel" in ov and "<h3>Contacts entering each stage" in ov and "<h3>Contacts by source" in ov and "<h3>Who is being reached, by job role (contact-level)" in ov and "<h3>MQL contacts (contact-level)" in ov
     assert ov.count("mk-fit") >= 7 and "mk-fit" in sv
@@ -185,8 +200,10 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert sv.count('data-draw="mks_progtbl"') == 1 and 'Lead progression by stage <span class="lx-i" data-note="lead-progression-by-stage"' in sv and sv.index('ch-mkprog') < sv.index('tbl-mkprog') < sv.index('ch-mkcap') and '"lead-progression-by-stage"' in s1
     assert 'class="note">MQL leads created in the period: how many reached each stage' in sv
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
-    assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:wrap" in mk and ".mk-fit.mk-cap .lx-scroll{height:22rem" in mk and ".mk-fit.mk-fix .lx-scroll{height:15rem" in mk and "#tbl-act-events td:nth-child(3)" in mk and "td .lx-srcpill.mkch9" in mk and 'data-draw="mko_ct"' in ov and 'data-draw="ch_mkct"' not in ov and re.search(r'mk-fit mk-cap" id="ch-mkform"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkgroup"', ov) and all(re.search(r'mk-fit mk-fix" id="tbl-act-%s"' % k, ov) for k in ("events", "webinars", "campaigns")) and re.search(r'mk-fit" id="tbl-act-other"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkrolec"', ov) and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
+    assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:nowrap" in mk and ".mk-fit.mk-cap .lx-scroll{height:22rem" in mk and ".mk-fit.mk-fix .lx-scroll{height:22.5rem" in mk and "#tbl-act-events td:nth-child(3)" in mk and "td .lx-srcpill.mkch9" in mk and 'data-draw="mko_ct"' in ov and 'data-draw="ch_mkct"' not in ov and re.search(r'mk-fit mk-cap" id="ch-mkform"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkgroup"', ov) and all(re.search(r'mk-fit mk-fix" id="tbl-act-%s"' % k, ov) for k in ("events", "webinars", "campaigns")) and re.search(r'mk-fit" id="tbl-act-other"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkrolec"', ov) and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
     assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit mk-cap" id="ch-mkrolec"', ov)
+    assert "first touch" not in s2.split("D('ch_mklife'")[1] and "(key !== 'mql' && mkNEpts(key, from)) ||" in s2 and "mkNEpts(key) ? ' (filtered)'" in s2 and "if (scope) el.insertBefore(note, el.firstChild); }" in s2
+    assert h.count("/*ORIG-TILES*/") == 1 and '[data-page="mql"] [data-v-ops] section.lx-tiles.six.r4{grid-template-columns:repeat(4' in h
     assert PA.apply(out) == out
 
 
@@ -433,3 +450,20 @@ def test_a_live_release_protects_the_backup_it_takes_and_the_prune_never_lists_i
     gone = PA.backups_to_delete(rows, "sales")
     assert "page_backup_sales_20261202T100000Z" not in gone and "page_backup_sales_20261205T100000Z" not in gone      # protected (taken before a live release)
     assert all(k in set(r["key"] for r in rows) - set(gone) for k in ("page_backup_sales_20261214T100000Z", "page_backup_sales_20261210T100000Z"))   # the last five and the one-per-day for 7 days stay
+
+
+def test_new_and_engaged_follow_a_source_or_role_filter():
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    m = re.search(r"const mkNEpts = .*?\n};\n", PA.MKT_SUMMARY_JS, flags=re.S)
+    data = {"mkt_chan": {"new": [["2026-09", "Event", 7], ["2026-09", "Web", 3], ["2026-10", "Event", 40], ["2026-10", "Web", 5]], "engaged": []}, "mkt_chan_d": {"from": "2026-10-26", "new": [["2026-10-27", "Event", 4], ["2026-10-27", "Web", 5]], "engaged": [["2026-10-28", "Event", 2]]},
+            "mkt_role": {"new": [["2026-09", "PM", 6]], "engaged": []}, "mkt_role_d": {"from": "2026-10-01", "new": [["2026-10-02", "PM", 1]], "engaged": []}}
+    src = "const data = %s; let params = {}; const dash = { params: () => params }; const L = { rows: (n) => data[n] };\n%s\nconst o = {}; o.none = mkNEpts('new'); params = { mksrc: 'Event' }; o.src = [mkNEpts('new', '2026-10-01'), mkNEpts('engaged', '2026-10-01')]; o.srcDaily = mkNEpts('new', '2026-11-01'); params = { mkrole: 'PM' }; o.role = mkNEpts('new', '2026-10-01');\nparams = { mksrc: 'Event', mkrole: 'PM' }; o.both = mkNEpts('new'); params = { mkximp: 'on' }; o.exim = mkNEpts('new', '2026-10-01'); console.log(JSON.stringify(o));" % (json.dumps(data), m.group(0))
+    r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-400:]
+    o = json.loads(r.stdout)
+    assert o["none"] is None and sorted(o["src"][0]) == [["2026-09-01", 7], ["2026-10-01", 40]] and o["src"][1] == []      # a period that starts before the daily series: the monthly rows, as the Contacts by stage card does
+    assert sorted(o["srcDaily"]) == [["2026-10-27", 4]] and sorted(o["role"]) == [["2026-10-02", 1]]       # from the day the daily series starts: the daily rows
+    assert o["both"] == [] and sorted(o["exim"]) == [["2026-09-01", 3], ["2026-09-01", 7], ["2026-10-01", 5], ["2026-10-01", 40]]

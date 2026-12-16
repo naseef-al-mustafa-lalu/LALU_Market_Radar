@@ -771,8 +771,8 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
-              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4rem,16%) minmax(1.5rem,1fr) auto repeat(5,auto)!important;column-gap:8px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:anywhere}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:wrap;justify-content:center;gap:2px 6px}'
-              '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:15rem!important;max-height:15rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] #tbl-act-events td:nth-child(2),[data-page="mkt"] #tbl-act-events td:nth-child(3),[data-page="mkt"] #tbl-act-events th:nth-child(2),[data-page="mkt"] #tbl-act-events th:nth-child(3){white-space:nowrap!important;overflow-wrap:normal!important}'
+              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4.5rem,1fr) minmax(1.5rem,0.5fr) auto repeat(5,max-content)!important;column-gap:12px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:nowrap}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:center;gap:2px 6px}'
+              '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:22.5rem!important;max-height:22.5rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] #tbl-act-events td:nth-child(2),[data-page="mkt"] #tbl-act-events td:nth-child(3),[data-page="mkt"] #tbl-act-events th:nth-child(2),[data-page="mkt"] #tbl-act-events th:nth-child(3){white-space:nowrap!important;overflow-wrap:normal!important}'
               '[data-page="mkt"] .mk-cap thead th,[data-page="mkt"] .mk-fix thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td,[data-page="mkt"] .mk-fix tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
               '[data-page="mkt"] td .lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}[data-page="mkt"] td .lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}[data-page="mkt"] td .lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}[data-page="mkt"] td .lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
               '[data-page="mkt"] td .lx-srcpill.mkch4{background:#f1e9fb!important;color:#6b2fb0!important}[data-page="mkt"] td .lx-srcpill.mkch5{background:#e3f4f7!important;color:#0b6a7a!important}[data-page="mkt"] td .lx-srcpill.mkch6{background:#fde7f3!important;color:#a3175f!important}[data-page="mkt"] td .lx-srcpill.mkch7{background:#e9f7d9!important;color:#3b6d0b!important}'
@@ -893,6 +893,59 @@ def apply_v10(page):
     return dict(page, html=html, scripts=scripts)
 
 
+def apply_v11(page):
+    """Operational order: tiles, Contacts by stage (full width), Which activities worked?, Where did leads come from?, the lead list, then a new How are contacts converting? section
+    (Conversion funnel full width, then Contacts entering each stage | Contacts by source), then Contact Detail. Only the order and that one heading change."""
+    html = page["html"]
+    ops = html.index("<div data-v-ops>", html.index('<div data-page="mkt">'))
+    if "<h2>How are contacts converting?</h2>" in html[ops:]:
+        return page
+    x0 = html.find('<div class="lx-grid">\n<div class="lx-card wide"><h3>Contacts by stage', ops)
+    a0 = html.find('<h2 id="sec-camp">', ops)
+    if min(x0, a0) < 0:
+        raise SystemExit("page_attribution: the Operational blocks to reorder were not found")
+    x1 = html.index('\n</div>\n', html.index('id="ch-mkstage"', x0)) + len('\n</div>\n')
+    block = html[x0:x1]
+    stage, fun = _card(block, "tbl-mkstage"), _card(block, "ch-mkstage")
+    grid = lambda c: '<div class="lx-grid">\n%s\n</div>\n' % c   # noqa: E731
+    out = html[:x0] + '<h2>How are contacts converting?</h2>\n' + grid(fun) + html[x1:]
+    a1 = out.index('<h2 id="sec-camp">', ops)
+    return dict(page, html=out[:a1] + grid(stage) + out[a1:])
+
+
+def apply_v12(page):
+    """A contact source (or job role) filter reaches all three Contacts entering each stage charts (New and Engaged, not only MQL), each marked (filtered); the retired "First touch <source>" wording is
+    removed from Contacts by stage and the Conversion funnel (the filter chip says what is selected)."""
+    scripts = list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if "mkNEpts(key, from)" in s2:
+        return page
+    s2 = _once(s2, "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (D0[key] || []);",
+               "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from)) || (D0[key] || []);", "the entering-each-stage series")
+    s2 = _once(s2, "hd.textContent = name + (key === 'mql' && F ? ' (filtered)' : '') + ' · '",
+               "hd.textContent = name + (key === 'mql' ? (F ? ' (filtered)' : '') : mkNEpts(key) ? ' (filtered)' : (F ? ' (not filtered)' : '')) + ' · '", "the entering-each-stage heading")
+    if s2.count("srcSel ? 'first touch ' + srcSel : null, ") != 2:
+        raise SystemExit("page_attribution: the First touch notes were not found twice")
+    s2 = s2.replace("srcSel ? 'first touch ' + srcSel : null, ", "")
+    s2 = _once(s2, "' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); el.insertBefore(note, el.firstChild); }",
+               "' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); if (scope) el.insertBefore(note, el.firstChild); }", "the Contacts by stage note")
+    scripts[n2] = s2
+    return dict(page, scripts=scripts)
+
+
+def apply_v13(page):
+    """Origination, Operational view: the KPI tiles (MQL cycle figures) are two rows of four, not six and two. A rule scoped to that view, stronger than the page's own tile rules."""
+    html = page["html"]
+    if "/*ORIG-TILES*/" in html:
+        return page
+    tag = '<div data-page="mql">'
+    if tag not in html:
+        return page
+    css = ('<style>/*ORIG-TILES*/@media (min-width:761px){.lx [data-page="mql"] [data-v-ops] section.lx-tiles.six.r4{grid-template-columns:repeat(4,minmax(0,1fr))!important}}</style>\n')
+    return dict(page, html=html.replace(tag, tag + "\n" + css, 1))
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -991,7 +1044,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))
+    return apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):
@@ -1109,7 +1162,7 @@ def figures(dashboard="sales_shadow"):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     from src.common import Rest
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    data = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "in.(lead_attr,lead_labels,lead_rows_a,lead_rows_b,deal_lead,act_events,mkt_activity,mkt_mql,mql_leads_a,mql_leads_b,prosp_leads,strat_leads)"})}
+    data = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "in.(lead_attr,mkt_chan,mkt_chan_d,lead_labels,lead_rows_a,lead_rows_b,deal_lead,act_events,mkt_activity,mkt_mql,mql_leads_a,mql_leads_b,prosp_leads,strat_leads)"})}
     web = re.search(r"const webBase.*?return \{ ser, slugs, baseOf \};\n\};", ACTIVITY_V7_JS, flags=re.S).group(0)
     prelude = FIGURES_NODE.replace("%DATA%", json.dumps(data)).replace("%WEB%", web)
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
@@ -1164,6 +1217,9 @@ const lab = new El('p'); draws['mko_lab'](lab); out.lead_label_donut = lab.dn ? 
 const ctb = new El('p'); draws['mko_ct'](ctb); out.converting_activity = ctb.tbl ? ctb.tbl.rows.map((r) => [r.ch, r.act, r.v]) : null;
 const cidm = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).forEach((l) => { if (l.cid && !cidm.has(String(l.cid))) cidm.set(String(l.cid), l.id); });
 const mqlc = (data.mkt_mql || []).filter((r) => r.mql && r.mql >= lo && r.mql <= hi), srcOf = (r) => { const a = LAT(cidm.get(String(r.id)) || ''); return a.c ? atLbl('c', a.c) : 'Not recorded'; }, stg = (r) => ({ 'Marketing Qualified Lead': 'MQL', 'Sales Qualified Lead': 'SQL' })[r.st] || r.st;
+const keysSeen = new Set(((data.mkt_chan || {}).new || []).map((r) => r[1]).concat(((data.mkt_chan_d || {}).new || []).map((r) => r[1])));
+out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0); const r = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => srcOf(x) === sname).length }; params.mksrc = null; return [sname, r]; }));
+out.source_keys = [...keysSeen].sort();
 out.mql_contacts_table = { all: mqlc.length, source_Event: mqlc.filter((r) => srcOf(r) === 'Event').length, stage_MQL: mqlc.filter((r) => stg(r) === 'MQL').length, stage_SQL: mqlc.filter((r) => stg(r) === 'SQL').length };
 out.series_rows = A.groups.Webinars.filter((r) => r.series).length;
 console.log(JSON.stringify(out, null, 1));
