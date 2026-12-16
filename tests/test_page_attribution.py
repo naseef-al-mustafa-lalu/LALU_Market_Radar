@@ -247,8 +247,9 @@ def _mks_data():
     lead = lambda c, cr, **k: dict({"c": c, "cr": cr, "op": M, "cu": M}, **k)  # noqa: E731
     leads = {"1": lead("Event", "2026-10-10", mq=1, sq="2026-11-01", pl=100, co="A", d2="code-x"), "2": lead("Event", "2026-10-11", mq=1, pl=200, co="B", d2="code-x"), "3": lead("Event", "2026-10-12", op=P, cu=P, d2="code-x"),
              "4": lead("Email Marketing", "2026-11-05", mq=1, pl=50, co="C", d2="camp-y"), "5": lead("Paid Media", "2026-11-06", op=P, cu=P, d2="camp-z"), "6": lead("Paid Media", "2026-11-07", op=P, cu=P, d2="camp-z"),
-             "7": lead("Event", "2025-10-10", mq=1, pl=10, co="Z", d2="code-x"), "8": lead("Event", "2026-10-20", op=S, cu=S, d2="code-x"),            # last year; Strategic (not in the cohort)
-             "9": lead("Webinar", "2026-11-09", mq=1, pl=10, co="W", d2="web-1-aaaaaaaa"), "10": lead("Direct Traffic", "2026-11-10", mq=1, pl=5, co="V"), "11": lead("Direct Traffic", "2026-11-11")}   # 10, 11: no code: Other sources
+             "7": lead("Event", "2025-10-10", mq=1, pl=10, co="Z", d2="code-x"), "8": lead("Event", "2026-10-20", op=S, cu=S, d2="code-x"),            # last year; Strategic (counted: every pipeline)
+             "9": lead("Webinar", "2026-11-09", mq=1, pl=10, co="W", d2="web-1-aaaaaaaa"), "10": lead("Direct Traffic", "2026-11-10", mq=1, pl=5, co="V"), "11": lead("Direct Traffic", "2026-11-11"),
+             "12": lead("Direct Traffic", "2026-11-12", op=S, cu=S)}   # 10, 11, 12: no code: Other sources (12 is a Strategic lead: every pipeline counts)
     nb = lambda **k: dict({"pp": "default"}, **k)  # noqa: E731
     deals = {"d1": nb(pl="1", st="won", am=1000, cp=400, co="X"), "d2": nb(pl="1", st="open", am=300, co="Q"), "d3": nb(pl="2", st="won", am=500, cp=900, co="X"), "d4": nb(pl="3", st="won", am=200, cp=100, co="R"),
              "d5": nb(st="won", am=700, cd="2026-11-20"), "d6": {"pl": "1", "st": "open", "am": 9999, "co": "T", "pp": "2298660077"}, "d7": nb(pl="2", st="lost", am=5, co="U"), "d8": nb(pl="10", st="open", am=40, co="V")}
@@ -265,21 +266,21 @@ def test_marketing_activity_rows_summary_and_operational_tables_agree_on_synthet
     assert S_["heads"] == ["Activity type", "Activities", "Leads", "MQLs", "Deals", "Won", "Won value", "Open pipeline", "Cost", "Cost per lead", "Cost per deal", "ROI"]
     rows = {r[0]: r for r in S_["rows"]}
     assert [r[0] for r in S_["rows"]] == ["Events", "Webinars", "Campaigns", "Other sources (no cost)"]
-    assert rows["Events"][1:] == ["1", "3", "2 / 300 PuM", "5", "3", "£1,700 / 1,000 PuM", "£300", "£300", "£100", "£60", "5.7×"]     # code-x: 3 leads, 2 MQLs, 5 deals (one a lost deal), 3 won; d6 is another pipeline; d5 unattributed; the future show's cost is not in this period
+    assert rows["Events"][1:] == ["1", "4", "2 / 300 PuM", "5", "3", "£1,700 / 1,000 PuM", "£300", "£300", "£75", "£60", "5.7×"]     # code-x: 4 leads (one Strategic), 2 MQLs, 5 deals (one a lost deal), 3 won; d6 is another pipeline; d5 unattributed; the future show's cost is not in this period
     assert rows["Webinars"][1:6] == ["1", "1", "1 / 10 PuM", "0", "0"] and rows["Webinars"][8:] == ["–", "–", "–", "–"]
     assert rows["Campaigns"][1] == "2" and rows["Campaigns"][2] == "3" and rows["Campaigns"][8] == "£90" and rows["Campaigns"][9] == "£30" and rows["Campaigns"][10] == "no deals" and rows["Campaigns"][11] == "0×"   # camp-y and camp-z; cost with £0 won is 0×
-    assert rows["Other sources (no cost)"][1:4] == ["–", "2", "1 / 5 PuM"] and rows["Other sources (no cost)"][5] == "0" and rows["Other sources (no cost)"][8] == "–"   # no code: its own group on Operational; its deal d8 is open, not won
-    assert S_["foot"][9:] == ["£65", "£78", "4.4×"]      # the Total's ratios use the costed activities only (6 leads, 5 deals, £1,700 won against £390)
-    assert S_["foot"][0] == "Total" and S_["foot"][1] == "4" and S_["foot"][2] == "9" and S_["foot"][3] == "5 / 365 PuM" and S_["foot"][4] == "6" and S_["foot"][5] == "3" and S_["foot"][8] == "£390"
+    assert rows["Other sources (no cost)"][1:4] == ["–", "3", "1 / 5 PuM"] and rows["Other sources (no cost)"][5] == "0" and rows["Other sources (no cost)"][8] == "–"   # no code: its own group on Operational; its deal d8 is open, not won
+    assert S_["foot"][9:] == ["£55.71", "£78", "4.4×"]      # the Total's ratios use the costed activities only (7 leads, 5 deals, £1,700 won against £390)
+    assert S_["foot"][0] == "Total" and S_["foot"][1] == "4" and S_["foot"][2] == "11" and S_["foot"][3] == "5 / 365 PuM" and S_["foot"][4] == "6" and S_["foot"][5] == "3" and S_["foot"][8] == "£390"
     # each total is the three Operational tables plus Other sources
     num = lambda k, i: int(ops[k]["foot"][i].split(" ")[0].replace(",", "").replace("£", "").replace("–", "0"))  # noqa: E731
-    assert sum(num(k, 2) for k in ops) == 9 and sum(num(k, 3) for k in ops) == 5 and sum(num(k, 5) for k in ops) == 3 and sum(num(k, 8) for k in ops) == 390   # the four tables' totals (Other sources included) equal the Summary total: leads, MQLs, won, cost
+    assert sum(num(k, 2) for k in ops) == 11 and sum(num(k, 3) for k in ops) == 5 and sum(num(k, 5) for k in ops) == 3 and sum(num(k, 8) for k in ops) == 390   # the four tables' totals (Other sources included) equal the Summary total: leads, MQLs, won, cost
     o = ops["tbl-activity-other-sources"]
-    assert o["rows"][0][0] == "▾ Other sources (no campaign recorded)" and o["rows"][1][:3] == ["↳ No campaign recorded · L:Direct Traffic", "L:Direct Traffic", "2"] and o["foot"][0] == "Total" and o["foot"][2] == "2"   # opened by the Summary row; the last table
+    assert o["rows"][0][0] == "▾ Other sources (no campaign recorded)" and o["rows"][1][:3] == ["↳ No campaign recorded · L:Direct Traffic", "L:Direct Traffic", "3"] and o["foot"][0] == "Total" and o["foot"][2] == "3"   # opened by the Summary row; the last table
     assert out["top"] == "Top activity: Expo · 2 MQLs · £1,700 won" and out["outside"].startswith("Unattributed won deals closed in period (no primary lead): 1 · £700")
     assert out["nav"]["tab"] == "mkt" and out["nav"]["vmkt"] == "ops"
     e = ops["tbl-activity-events"]
-    assert e["heads"] == ["Name", "Detail", "Leads", "MQLs", "Deals", "Won", "Won value", "Open pipeline", "Cost", "Cost per lead", "Cost per deal", "ROI"] and e["rows"][0][:3] == ["Expo", "2026-10-07 – 2026-10-08", "3"]    # the "Event |" prefix is dropped
+    assert e["heads"] == ["Name", "Detail", "Leads", "MQLs", "Deals", "Won", "Won value", "Open pipeline", "Cost", "Cost per lead", "Cost per deal", "ROI"] and e["rows"][0][:3] == ["Expo", "2026-10-07 – 2026-10-08", "4"]    # the "Event |" prefix is dropped
     assert list(ops)[-1] == "tbl-activity-other-sources"
     assert "The Future Show" not in str(out["rows"]) and "future-1" not in str(out["rows"])                                  # not held yet and its cost is in another period: not listed
     w = ops["tbl-activity-webinars"]

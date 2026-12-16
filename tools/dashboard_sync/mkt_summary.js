@@ -1,7 +1,6 @@
 /*ATTR-MKS2*/
 /* Marketing Summary, brief v1 (PR 2): every figure is worked out here from HubSpot data (lead_attr, deal_lead, act_events); monday gives Cost only.
-   Lead cohort = leads created in the selected period in the MQL or Prospecting pipeline (now or when created). */
-const MK_MQL = 'lead-pipeline-id', MK_PRO = '1654501563';
+   Lead cohort = every lead created in the selected period, in any pipeline (MQL, Prospecting or Strategic), the same leads as the Origination total. */
 const mkAdd = (m, k, v) => { if (!m.has(k) || m.get(k) < v) m.set(k, v); };   /* an organisation is counted once: its largest PuM */
 const mkOrgSum = (m) => { let s = 0; m.forEach((v) => { s += v; }); return s; };
 const mkNewRow = (name) => ({ name, leads: 0, mqls: 0, sql: 0, pumM: new Map(), deals: 0, won: 0, wonAmt: 0, openN: 0, pipe: 0, pumW: new Map(), cost: 0, cl: 0, cd: 0, cw: 0 });   /* cl, cd, cw: the leads, deals and won value of the activities that have a cost: Cost per lead, Cost per deal and ROI use these only */
@@ -13,14 +12,14 @@ const MK_GROUPS = ['Events', 'Webinars', 'Campaigns'];
 const mkShortName = (n) => String(n || '').split('|').pop().trim();   /* the event name without a HubSpot category prefix ("Event | Industry Event | ...") */
 const mkActRows = (lo, hi) => {
   const LD = (ATA().leads) || {}, DL = (L.rows('deal_lead') || {}).deals || {}, EV = (L.rows('act_events') || {}).events || [], ITEMS = (L.rows('mkt_activity') || {}).items || [];
-  const today = ukd(new Date().toISOString()), inW = (d) => !!d && d >= lo && d <= hi, inCohort = (a) => a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO;
+  const today = ukd(new Date().toISOString()), inW = (d) => !!d && d >= lo && d <= hi;
   const by = new Map(), cats = new Map(), lead = new Map(), un = { n: 0, amt: 0 };
   const catRow = (c) => { if (!cats.has(c)) cats.set(c, Object.assign(mkNewRow('No campaign recorded · ' + (atLbl('c', c) || 'No source')), { id: '~' + c, group: 'Other sources', sess: true, detail: atLbl('c', c) || '–' })); return cats.get(c); };
   const get = (c) => { if (!by.has(c)) by.set(c, Object.assign(mkNewRow(c), { code: c, id: c, cats: new Map(), web: false, ev: null })); return by.get(c); };
   Object.keys(LD).forEach((id) => {
     const a = LD[id];
     if (a.d2) { const r = get(a.d2); if (a.c === 'Webinar') r.web = true; r.cats.set(a.c || '', (r.cats.get(a.c || '') || 0) + 1); }
-    if (!inCohort(a) || !inW(a.cr)) return;
+    if (!inW(a.cr)) return;
     const r = a.d2 ? get(a.d2) : catRow(a.c || '');
     lead.set(id, r); r.leads += 1;
     if (a.mq) { r.mqls += 1; if (a.sq) r.sql += 1; mkAdd(r.pumM, a.co || 'l' + id, a.pl || 0); }
@@ -177,7 +176,7 @@ const mkProgress = (lo, hi) => {
   let n1 = 0, n2 = 0, n3 = 0, n4 = 0, nd = 0, nw = 0;
   Object.keys(LD).forEach((id) => {
     const a = LD[id];
-    if (!(a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO) || !inW(a.cr)) return;
+    if (!inW(a.cr)) return;
     const ds = deals.get(id) || [], won = ds.filter((d) => d.st === 'won');
     if (!a.mq) { nd += ds.length; nw += won.length; return; }   /* deals on non-MQL cohort leads: in the tiles and table, not in this funnel */
     n1 += 1;
@@ -236,7 +235,7 @@ D('tbl_activity', ['act_events', 'mkt_activity', 'lead_attr', 'deal_lead', 'mql_
     });
     if (actSel) {
       const LD = ATA().leads || {}, sr = cur.groups.Webinars.find((x) => x.id === actSel && x.series), set = sr ? new Set(sr.codes) : null;
-      const ids = Object.keys(LD).filter((i) => { const a = LD[i]; return (a.op === MK_MQL || a.op === MK_PRO || a.cu === MK_MQL || a.cu === MK_PRO) && !!a.cr && a.cr >= lo && a.cr <= hi && (actSel.charAt(0) === '~' ? !a.d2 && (actSel === '~other' || (a.c || '') === actSel.slice(1)) : (set ? set.has(a.d2) : a.d2 === actSel)); });
+      const ids = Object.keys(LD).filter((i) => { const a = LD[i]; return !!a.cr && a.cr >= lo && a.cr <= hi && (actSel.charAt(0) === '~' ? !a.d2 && (actSel === '~other' || (a.c || '') === actSel.slice(1)) : (set ? set.has(a.d2) : a.d2 === actSel)); });
       const nm = new Map([].concat(L.rows('mql_leads_a') || [], L.rows('mql_leads_b') || [], L.rows('prosp_leads') || []).map((r) => [String(r.id), r]));
       const rows = ids.map((i) => Object.assign({ id: i }, nm.get(i) || {}, LD[i])).sort((a, b) => ((a.created || a.cr || '') < (b.created || b.cr || '') ? 1 : -1));
       const h = document.createElement('h4'); h.textContent = 'Leads from ' + (sr ? sr.name : actSel === '~other' ? 'Other sources (no campaign recorded)' : actSel.charAt(0) === '~' ? 'No campaign recorded · ' + (atLbl('c', actSel.slice(1)) || 'No source') : mkShortName(codeName(actSel))) + ' (' + L.n(rows.length) + ')'; el.appendChild(h);
