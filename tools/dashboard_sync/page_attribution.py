@@ -1029,7 +1029,66 @@ def compare(dashboard="sales_shadow", base="sales"):
     print("compare: scripts %d -> %d" % (len(pages[base]["payload"]["scripts"]), len(pages[dashboard]["payload"]["scripts"])))
 
 
+def figures(dashboard="sales_shadow"):
+    """Run the Marketing page code (mkt_summary.js) in node against the stored datasets of `dashboard` and print the counts it would show (counts only, no names): the check for a preview before it is released."""
+    import os
+    import subprocess
+    import tempfile
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    from src.common import Rest
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    data = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "in.(lead_attr,deal_lead,act_events,mkt_activity,mkt_mql,mql_leads_a,mql_leads_b,prosp_leads,strat_leads)"})}
+    web = re.search(r"const webBase.*?return \{ ser, slugs, baseOf \};\n\};", ACTIVITY_V7_JS, flags=re.S).group(0)
+    prelude = FIGURES_NODE.replace("%DATA%", json.dumps(data)).replace("%WEB%", web)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
+        fh.write(prelude + "\n" + MKT_SUMMARY_JS + "\n" + FIGURES_TAIL)
+    r = subprocess.run(["node", fh.name], capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise SystemExit("page_attribution: the figures run failed: " + r.stderr[-400:])
+    print(r.stdout)
+
+
+FIGURES_NODE = r"""
+const data = %DATA%;
+class El { constructor(t) { this.tag = t; this.children = []; this._t = ''; this.style = {}; this.id = ''; this.className = ''; this.title = ''; }
+  set textContent(v) { this._t = String(v); this.children = []; } get textContent() { return this._t + this.children.map((c) => c.textContent).join(''); }
+  set innerHTML(v) { this.children = (String(v).match(/<(span|b)\b/g) || []).map(() => new El('span')); }
+  appendChild(c) { this.children.push(c); return c; } prepend(...n) { this.children.unshift(...n); } replaceChildren() { this.children = []; this._t = ''; } addEventListener() {}
+  insertRow() { const r = new El('tr'); this.children.push(r); return r; } }
+const document = { createElement: (t) => new El(t), createTextNode: (t) => { const e = new El('#t'); e.textContent = t; return e; }, getElementById: () => null };
+const window = {}, draws = {}, D = (n, i, f) => { draws[n] = f; }, params = {}, dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
+const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity) };
+const L = { dual: (el, ...it) => { el.replaceChildren(); const w = new El('span'); it.forEach(([cap, v]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); },
+  rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB'), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); }, hs: () => '' };
+const today0 = new Date().toISOString().slice(0, 10), ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => today0;
+const actEv = () => ((data.act_events || {}).events || []), optLbl = () => '', atLbl = (f, v) => (v ? (((ATA().labels || {})[f] || {})[v] || v) : '');
+const codeName = (c) => { const e = actEv().find((x) => x.slug === c); return e ? e.name : c; };
+const FY0 = (+today0.slice(5, 7) >= 10 ? today0.slice(0, 4) : String(+today0.slice(0, 4) - 1)) + '-10-01';
+const mkWin = () => ({ from0: FY0, upto: today0, got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
+const mkSum = () => 0, mkRates = () => ({ rEM: 0.2, rNE: 0.5 }), mkTgt = () => 0, mkAddM = (d, n) => (+d.slice(0, 4) + Math.round(n / 12)) + d.slice(4);
+const drawFunnel = (el, cols, o) => { el.funnel = cols.map((c) => [c.label, c.n]); };
+L.table = (box, cols, rows, o) => { box.tbl = { cols, rows, o }; }; L.mqlTarget = () => 0;
+const actOpen = new Set();
+%WEB%
+"""
+FIGURES_TAIL = r"""
+const tiles = (name) => { const el = new El('s'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].children.length ? t.children[1].children[0].children.map((k) => k.children[0].textContent + ' ' + k.children[1].textContent).join(' | ') : t.children[1].textContent]); };
+const out = {}; const { lo, hi } = mkRange(), A = mkActRows(lo, hi), cnt = (f) => mkLeadList(lo, hi, Object.assign({ act: null, fst: null, fdrop: null, lst: null }, f)).length;
+out.tiles = { summary_row1: tiles('mks_row1'), summary_row2: tiles('mks_row2'), ops_row1: tiles('mko_row1'), ops_row2: tiles('mko_row2') };
+out.activity_summary = A.rows.map((r) => [r.group, r.n === null ? '-' : r.n, r.leads, r.mqls, r.deals, r.won, Math.round(r.wonAmt), Math.round(r.pipe), Math.round(r.cost)]).concat([['Total', A.tot.n, A.tot.leads, A.tot.mqls, A.tot.deals, A.tot.won, Math.round(A.tot.wonAmt), Math.round(A.tot.pipe), Math.round(A.tot.cost)]]);
+const st = mkStageCounts(lo, hi); out.funnel = { reached: st.n, drops: st.drop, nonMql: st.nonMql };
+out.lead_list_counts = { default_mql: cnt({}), events: cnt({ act: 'Events' }), webinars: cnt({ act: 'Webinars' }), campaigns: cnt({ act: 'Campaigns' }), other_sources: cnt({ act: 'Other sources' }), reached_sql: cnt({ fst: 'SQL' }), reached_opp: cnt({ fst: 'Opportunity' }), reached_won: cnt({ fst: 'Won' }),
+  drop_mql_still: cnt({ fdrop: 'MQL:still' }), drop_mql_lost: cnt({ fdrop: 'MQL:lost' }), drop_sql_still: cnt({ fdrop: 'SQL:still' }), drop_sql_lost: cnt({ fdrop: 'SQL:lost' }), drop_opp_still: cnt({ fdrop: 'Opportunity:still' }), drop_opp_lost: cnt({ fdrop: 'Opportunity:lost' }), open_mql: cnt({ lst: 'open' }), no_owner: cnt({ lst: 'noowner' }) };
+out.cards = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('d'); draws['tbl_act_' + k](c); const t = c.tbl; out.cards[k] = t ? { rows: t.rows.length, total: [t.o.foot.leads, t.o.foot.mqls, t.o.foot.deals, t.o.foot.won, Math.round(t.o.foot.wonAmt), Math.round(t.o.foot.pipe), Math.round(t.o.foot.cost)] } : null; });
+out.series_rows = A.groups.Webinars.filter((r) => r.series).length;
+console.log(JSON.stringify(out, null, 1));
+"""
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--figures"]:
+        figures(sys.argv[2] if len(sys.argv) > 2 else "sales_shadow")
+        sys.exit(0)
     if sys.argv[1:2] == ["--compare"]:
         compare(sys.argv[2] if len(sys.argv) > 2 else "sales_shadow")
         sys.exit(0)

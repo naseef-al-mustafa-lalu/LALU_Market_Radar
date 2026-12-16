@@ -16,6 +16,10 @@ on:
         description: '1 = only print how sales_shadow differs from the live page (the Marketing tab left out); writes nothing'
         required: false
         default: '0'
+      figures:
+        description: '1 = only print the counts the Marketing page code shows on sales_shadow (counts, no names); writes nothing'
+        required: false
+        default: '0'
       dashboard:
         description: 'sales (default, the live page) or sales_shadow (the shadow copy, to test a page change before it goes live)'
         required: false
@@ -39,7 +43,9 @@ jobs:
           DASH: ${{ inputs.dashboard }}
           EXPECT: ${{ inputs.expect_version }}
           COMPARE: ${{ inputs.compare }}
+          FIGURES: ${{ inputs.figures }}
         run: |
+          if [ "$FIGURES" = "1" ]; then exec python tools/dashboard_sync/page_attribution.py --figures sales_shadow; fi
           if [ "$COMPARE" = "1" ]; then exec python tools/dashboard_sync/page_attribution.py --compare sales_shadow; fi
           case "$DASH" in sales|sales_shadow|"") ;; *) echo "dashboard must be sales or sales_shadow"; exit 1;; esac
           MODE=dry; [ "$APPLY" = "1" ] && MODE=apply
