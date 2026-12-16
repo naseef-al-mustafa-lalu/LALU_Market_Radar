@@ -405,11 +405,19 @@ def _deal_figs(d):
 def lead_attr(snap, labels=None):
     """{note, labels, leads: {lead id: {c, d1, d2, ct, ctd, op, pc, sdr}}}: every lead's own attribution (see ATTR_NOTE). Replaces the contact first and latest touch for Source and Campaign."""
     labels = labels or {}
-    rows = {i: dict(a, **_lead_figs(snap["lead"][i], i)) for i, a in ((i, _attr(l, LEAD_EXTRA)) for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0]))) if a}
+    stage_label, companies, rows = labels.get("lead_stage") or {}, snap.get("company") or {}, {}
+    for i, l in sorted(snap["lead"].items(), key=lambda x: int(x[0])):
+        a = _attr(l, LEAD_EXTRA)
+        if not a:
+            continue
+        row = dict(a, **_lead_figs(l, i))
+        nm, st, cn = (l.get("hs_lead_name") or "").strip(), stage_label.get(l.get("hs_pipeline_stage")), (companies.get(row.get("co")) or {}).get("name")
+        row.update({k: v for k, v in (("nm", nm), ("st", st), ("cn", (cn or "").strip())) if v})   # lead name, stage now (its label) and company name, for the Marketing lead lists
+        rows[i] = row
     lab = _attr_labels(labels, LEAD_EXTRA)
     used = {a["ow"] for a in rows.values() if a.get("ow")}
     lab["ow"] = {k: v for k, v in (labels.get("owners") or {}).items() if k in used}   # owner names for the owners that appear
-    return {"note": ATTR_NOTE + " cr created, mq 1 for an MQL (started in the MQL pipeline or in it now), pl Patient List Size, co organisation, sq date it reached SQL, cu pipeline now, ow HubSpot owner id.", "labels": lab, "leads": rows}
+    return {"note": ATTR_NOTE + " cr created, mq 1 for an MQL (started in the MQL pipeline or in it now), pl Patient List Size, co organisation, sq date it reached SQL, cu pipeline now, ow HubSpot owner id, nm lead name, st stage now, cn company name.", "labels": lab, "leads": rows}
 
 
 def deal_attr(snap, labels=None):
