@@ -292,6 +292,7 @@ params.lddrop = 'MQL:lost'; out.l_lost = leads(); params.lddrop = null;
 params.ldact = 'Events'; params.ldst = 'SQL'; out.l_both = leads(); params.ldact = null; params.ldst = null;
 params.ldlst = 'open'; out.l_open = leads(); params.ldlst = 'noowner'; out.l_noowner = leads(); params.ldlst = null;
 out.ops = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('div'); draws['tbl_act_' + k](c); out.ops[k] = c.tbl ? dump(c.tbl) : null; });
+const wc = new El('div'); draws['tbl_act_webinars'](wc); const wb = wc.tbl.rows.length; params.ldact = null; wc.tbl.o.onRow(wc.tbl.rows[0]); out.webToggle = { before: wb, after: wc.tbl.rows.length, act: params.ldact }; wc.tbl.o.onRow(wc.tbl.rows[0]); out.webToggle.closed = wc.tbl.rows.length;
 out.opsLeads = (() => { const el = new El('div'); draws['mko_leads'](el); return el.children[0].textContent; })();
 const ctb = new El('div'); draws['mko_ct'](ctb); out.ct = dump(ctb.tbl); out.ctPill = ctb.tbl.rows.map((r) => ctb.tbl.cols[1].pill(r)); out.ctCls = ctb.tbl.rows.map((r) => ctb.tbl.cols[1].pillCls(r)); out.ctColor = ['Event', 'Email', 'Email Marketing', 'Webinar', 'Website', 'Sales/Customer Success', 'Direct Meeting Link', 'Referrals', 'Paid Media', 'Import', 'Other', 'Direct Traffic'].map((n) => [n, ctb.tbl.cols[1].pillCls({ ch: n })]);
 const runF = (o) => { Object.assign(params, o); const r = leads(); Object.keys(o).forEach((k) => { params[k] = null; }); return { note: r.note, ids: r.rows.map((x) => x[0]).sort(), chips: r.chips }; };
@@ -394,6 +395,7 @@ def test_marketing_summary_and_operational_draws_agree_on_synthetic_data():
     assert F["role"]["ids"] == ["1", "2", "9"] and F["role"]["note"] == "3 leads · Practice Manager" and F["grp"]["ids"] == ["1", "2", "4", "9"] and F["src"]["ids"] == ["1", "2"] and F["ct"]["ids"] == ["1"] and F["ch"]["ids"] == ["1", "2"]
     assert F["lab"]["ids"] == ["1", "2"] and F["lab"]["note"] == "2 leads · Hot" and F["open"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["note"] == "4 leads · Open MQL leads over 30 days" and F["noowner"]["ids"] == ["10", "9"]
     assert F["combo"]["ids"] == ["1", "2"] and F["combo"]["note"] == "2 leads · Marketing sourced · Hot" and F["combo2"]["note"] == "2 leads · Practice Manager · Hot" and F["openRole"]["ids"] == ["10"] and F["combo"]["chips"] == ""
+    assert out["webToggle"]["after"] > out["webToggle"]["before"] and out["webToggle"]["act"] is None and out["webToggle"]["closed"] == out["webToggle"]["before"]      # a webinar series row opens / closes, no filter
     # the lead list and its filters
     H = ["Lead", "Company", "Created", "Activity type", "Activity", "Owner", "Stage now", "PuM", "Deal", "Won value"]
     assert out["l0"]["heads"] == H and out["l0"]["chips"] == "" and out["l0"]["note"] == "5 MQL leads created in the period" and [r[0] for r in out["l0"]["rows"]] == ["10", "9", "4", "2", "1"]
