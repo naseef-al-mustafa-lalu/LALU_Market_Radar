@@ -70,7 +70,7 @@ def build_tasks(sources):
                  'due': iso(r.get('Due date')), 'created': iso(r.get('Created at')), 'completed': iso(r.get('Completed at')), 'modified': iso(r.get('Last modified at')),
                  'created_by': r.get('Created by') or '', 'open': status != 'Completed' if status else (r.get('Task is open') or '').lower() == 'true',
                  'contact': field(notes, 'Name'), 'email': r.get('Contact email') or field(notes, 'Contact', 'Email'), 'phone': r.get('Contact phone number') or '',
-                 'cids': [str(x) for x in (r.get('Company IDs') or [])], 'service': field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if not FIELD_LINE.match(l)).strip())}
+                 'routes': r.get('Routes') or {}, 'service': field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if not FIELD_LINE.match(l)).strip())}
             have = tasks.get(t['id'])
             if not have: tasks[t['id']] = t
             else:
@@ -155,7 +155,7 @@ def task_rows(snap, lab):
                      'Assigned to': owners.get(str(p.get('hubspot_owner_id') or ''), ''), 'Due date': _uk(p.get('hs_timestamp')),
                      'Created at': _uk(p.get('hs_createdate')), 'Completed at': _uk(p.get('hs_task_completion_date')),
                      'Last modified at': _uk(p.get('hs_lastmodifieddate')), 'Created by': _label(opts, 'hs_created_by_user_id', p.get('hs_created_by_user_id')),
-                     'Contact email': c.get('email', ''), 'Contact phone number': c.get('phone', ''), 'Company IDs': list(p.get('_company_ids') or [])})
+                     'Contact email': c.get('email', ''), 'Contact phone number': c.get('phone', ''), 'Routes': p.get('_routes') or {}})
     return rows
 
 
@@ -186,26 +186,31 @@ def _norm_practice(n):
     return re.sub(r"[^a-z0-9]+", "", n.lower())
 
 
-def attach_practice_tasks(out, tasks, company_ids=None, cap=40):
-    """Each practice profile (out['p_<code>']) gets the CS tasks linked to the practice's company in HubSpot: open first (soonest due), then completed (latest first).
-    Matched by HubSpot company ID (company_ids: {practice code: set of the company IDs for that practice}), never by name; a task with no associated company matches nothing.
-    Returns (tasks matched to a practice, tasks in all)."""
-    by = {}
+ROUTES = ("company", "service", "deal", "contact")
+
+
+def attach_practice_tasks(out, tasks, cap=40):
+    """Each practice profile (out['p_<code>']) gets the CS tasks linked to it: open first (soonest due), then completed (latest first).
+    A task reaches a practice through its HubSpot associations, in this order, the first that gives a practice: its company, its service's company, its deal's company,
+    its contact's primary company (each company's practice code, branch codes rolled up). No name is ever matched.
+    Returns {"matched", "total", "routes": {route: tasks}, "unlinked": [the tasks with no route]}."""
+    from .codes import resolve
+    have = {k[2:] for k, v in out.items() if k.startswith("p_") and isinstance(v, dict)}
+    mine, used = {}, {}
     for t in tasks:
-        for c in t.get("cids") or []:
-            by.setdefault(str(c), []).append(t)
-    matched = set()
+        for r in ROUTES:
+            codes = {resolve(c) for c in (t.get("routes") or {}).get(r, [])} & have
+            if codes:
+                used[t["id"]] = r
+                for c in codes:
+                    mine.setdefault(c, []).append(t)
+                break
     for name, prof in out.items():
         if not name.startswith("p_") or not isinstance(prof, dict):
             continue
-        mine = {}
-        for c in (company_ids or {}).get(prof.get("code") or name[2:], ()):
-            for t in by.get(str(c), []):
-                mine[t["id"]] = t
-        mine = list(mine.values())
-        op = sorted((t for t in mine if t["open"]), key=lambda t: t["due"] or "9999")
-        done = sorted((t for t in mine if not t["open"]), key=lambda t: t["completed"] or t["due"] or "", reverse=True)
+        ts = mine.get(name[2:], [])
+        op = sorted((t for t in ts if t["open"]), key=lambda t: t["due"] or "9999")
+        done = sorted((t for t in ts if not t["open"]), key=lambda t: t["completed"] or t["due"] or "", reverse=True)
         prof["tasks"] = [{"t": t["step"] or t["title"], "d": (t["due"] or "")[:10], "o": t["owner"], "s": t["status"] or ("Open" if t["open"] else "Completed"), "x": bool(t["open"]), "p": t["priority"], "f": t["flow"]}
                          for t in (op + done)[:cap]]
-        matched.update(t["id"] for t in mine)
-    return len(matched), len(tasks)
+    return {"matched": len(used), "total": len(tasks), "routes": {r: sum(1 for v in used.values() if v == r) for r in ROUTES}, "unlinked": [t for t in tasks if t["id"] not in used]}

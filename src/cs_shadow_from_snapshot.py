@@ -50,7 +50,7 @@ def compare(live, new, moved=None, pilot_other=None, tasks=None):
     out["pilot_other"] = pilot_other or []
     out["tasks"] = tasks or {}
     summary = {"practices_added": len(added), "practices_removed": len(removed), "practices_renamed": len(renamed), "profile_keys_added": len(ak), "profile_keys_removed": len(rk), "profile_keys_trim_only": len(trim),
-               "dq_added": len(out["dq"]["added"]), "dq_removed": len(out["dq"]["removed"]), "services_moved": len(out["moved_services"]), "pilot_other_services": len(out["pilot_other"]), "tasks_matched": (tasks or {}).get("matched"), "tasks_total": (tasks or {}).get("total"), "profiles_with_tasks": (tasks or {}).get("profiles_with_tasks"),
+               "dq_added": len(out["dq"]["added"]), "dq_removed": len(out["dq"]["removed"]), "services_moved": len(out["moved_services"]), "pilot_other_services": len(out["pilot_other"]), "tasks_matched": (tasks or {}).get("matched"), "tasks_total": (tasks or {}).get("total"), "tasks_by_route": (tasks or {}).get("routes"), "tasks_unlinked": (tasks or {}).get("unlinked"), "profiles_with_tasks": (tasks or {}).get("profiles_with_tasks"),
                "not_in_commercial_issues": len(out["dq_not_in_commercial"]), "not_in_commercial_report_deals": sum(r["report_deals"] for r in out["dq_not_in_commercial"]), "figures_changed": {k: v["n_changed"] for k, v in tot.items()}}
     return out, summary
 
@@ -60,8 +60,8 @@ def main():
     if os.environ.get("CS_SYNC_PUBLISH") == "1":
         raise SystemExit("this build writes cs_shadow only; CS_SYNC_PUBLISH must not be 1")
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    assoc = rest.select_all("kv_state", "value", params={"key": "eq.cs_task_assoc"}, order="key")   # from the one-off read (src/cs_probe.py), if it has run
-    built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, task_assoc=assoc[0]["value"] if assoc else None)
+    assoc = rest.select_all("kv_state", "value", params={"key": "eq.cs_task_routes"}, order="key")   # from the one-off read (src/cs_probe.py), if it has run
+    built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, task_routes=assoc[0]["value"] if assoc else None)
     live = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{cs_sync.LIVE}"}, page=50)}
     result, summary = compare(live, built["datasets"], built.get("moved_services"), built.get("pilot_other"), built.get("tasks"))
     agree = sum(1 for c in built["checks"] if c.get("agree"))

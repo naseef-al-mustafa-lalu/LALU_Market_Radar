@@ -199,9 +199,8 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                "sent": r["CSM Sentiment"] if r["CSM Sentiment"] not in ("", NV) else "Not recorded"} for _, r in pil.iterrows()]
     outcomes = [["In Contract", in_p.get("In Contract", 0)], ["Within 4 wks of notice date", in_p.get(NOTICE_STAGE, 0)], ["Renewed", in_p.get("Renewed", 0)],
                 ["Churned", in_p.get("Churned", 0)], ["Still in pilot", in_p.get(PILOT, 0)]]
-    other_out = pl["entered"] - sum(v for _, v in outcomes)   # services that entered the pilot and now sit in a stage the five bars do not name
-    if other_out:
-        outcomes.append(["Other stage", other_out])
+    named = {"In Contract", NOTICE_STAGE, "Renewed", "Churned", PILOT}
+    outcomes += sorted(([k, v] for k, v in in_p.items() if k not in named and v), key=lambda x: (-x[1], x[0]))   # a stage the five bars do not name gets its own bar, under its real name, so the bars add to the services that entered
     last_churn_m = max([int(k[5:]) for k in ch["by_month"]] + [int(month[5:])])
     churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0)] for k in range(1, last_churn_m + 1)]
     cr = s[s["Date Churned _d"].dt.year == year].sort_values("Date Churned _d", ascending=False).head(6)
@@ -427,10 +426,23 @@ def attention_rows(d, s, attn, cur, P, settings):
 SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
 
 
+def add_unlinked_tasks(out, tasks, portals):
+    """The CS tasks that reach no practice (no company, service, deal or contact route) become one Data quality issue, each row opening the task in the sales portal."""
+    if not tasks:
+        return
+    dq = out["overview"]["dq"]
+    for t in tasks:
+        dq.append({"a": t["title"] or "–", "i": "CS task not linked to a practice", "d": "No company, service, deal or contact on the task leads to a practice", "n": 1,
+                   "u": dq_link(portals, "Task", t["id"], "CS task not linked to a practice"), "o": "Task", "s": 3})
+    dq.sort(key=lambda r: (r["s"], r["i"], r["a"]))
+
+
 def dq_link(portals, obj, rid, issue):
     """The HubSpot record a Data quality row opens: a Service in the sales portal, a Company in the sales portal for the issues above, otherwise in the ops portal."""
     if obj == "Service":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}"
+    if obj == "Task":
+        return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-27/{rid}"
     return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
 
 

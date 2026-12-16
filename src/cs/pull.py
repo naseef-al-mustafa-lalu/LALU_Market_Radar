@@ -102,7 +102,7 @@ def conv_pipeline(hub):
     return str(p["id"]), {str(s["id"]): f"{s['label']} ({p['label']})" for s in p.get("stages", [])}, {s: ids[s] for s in CONV_STAGES}
 
 
-def embed_people(hub, recs, links, company_links=None, keep_company_ids=False):
+def embed_people(hub, recs, links, company_links=None):
     """Each record's linked contacts (name, email, phone: practice staff) and, for deals, its companies' names, kept on the record."""
     cids = set().union(*links.values()) if links else set()
     cprops = sorted(SALES["contact"].values())
@@ -123,8 +123,6 @@ def embed_people(hub, recs, links, company_links=None, keep_company_ids=False):
             props["_contacts"] = cs
         if company_links is not None and company_links.get(i):
             props["_companies"] = [names.get(c, "") for c in company_links[i] if names.get(c)]
-            if keep_company_ids:
-                props["_company_ids"] = sorted(company_links[i])   # tasks: the practice is the company ID, never the name
         rows.append((i_, props))
     return rows
 
@@ -172,6 +170,37 @@ def assoc(hub, obj, to, ids):
         for r in d.get("results", []):
             out[str(r["from"]["id"])] = list(dict.fromkeys(str(t["toObjectId"]) for t in r.get("to", [])))
     return out
+
+
+def primary_company(hub, contact_ids):
+    """{contact ID: its primary company ID} (the association labelled Primary, type 1); a contact with no primary company is left out."""
+    out = {}
+    for ch in chunks(sorted(contact_ids), 1000):
+        d = hub.call("POST", "/crm/v4/associations/contacts/companies/batch/read", json={"inputs": [{"id": i} for i in ch]})
+        for r in d.get("results", []):
+            for to in r.get("to", []):
+                if any(a.get("typeId") == 1 for a in to.get("associationTypes", [])):
+                    out[str(r["from"]["id"])] = str(to["toObjectId"])
+                    break
+    return out
+
+
+TASK_ROUTES = ("company", "service", "deal", "contact")   # the order a task is linked to a practice: its company, else its service's company, else its deal's company, else its contact's primary company
+
+
+def task_routes(hub, task_ids, task_contacts=None):
+    """{task ID: {route: [practice codes as recorded in HubSpot]}} for the CS tasks. The codes are the sales-portal company's partner organisation code; no name is ever matched."""
+    ids = {str(i) for i in task_ids}
+    t_comp, t_svc, t_deal = assoc(hub, "tasks", "companies", ids), assoc(hub, "tasks", "0-162", ids), assoc(hub, "tasks", "deals", ids)
+    t_con = task_contacts if task_contacts is not None else assoc(hub, "tasks", "contacts", ids)
+    s_comp = assoc(hub, "0-162", "companies", set().union(*t_svc.values()) if t_svc else set())
+    d_comp = assoc(hub, "deals", "companies", set().union(*t_deal.values()) if t_deal else set())
+    p_comp = primary_company(hub, set().union(*t_con.values()) if t_con else set())
+    via = {"company": lambda i: t_comp.get(i, []), "service": lambda i: [c for s in t_svc.get(i, []) for c in s_comp.get(s, [])],
+           "deal": lambda i: [c for d in t_deal.get(i, []) for c in d_comp.get(d, [])], "contact": lambda i: [p_comp[c] for c in t_con.get(i, []) if c in p_comp]}
+    cos = {c for i in ids for r in TASK_ROUTES for c in via[r](i)}
+    code = {str(c["id"]): ((c.get("properties") or {}).get(SALES["company"]["practice_code"]) or "").strip() for c in batch_read(hub, "companies", cos, [SALES["company"]["practice_code"]])}
+    return {i: {r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES} for i in ids}
 
 
 def batch_read(hub, obj, ids, props):
@@ -547,7 +576,11 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     tflt = [{"propertyName": SALES["task"]["owner"], "operator": "IN", "values": owner_ids}]
     tk = search(hub_sales, "tasks", tflt, sorted(set(SALES["task"].values())), "hs_createdate", 0, _ms(now) + 1, "hs_createdate")
     tids = {str(r["id"]) for r in tk}
-    rows = embed_people(hub_sales, tk, assoc(hub_sales, "tasks", "contacts", tids), assoc(hub_sales, "tasks", "companies", tids), keep_company_ids=True)
+    t_con = assoc(hub_sales, "tasks", "contacts", tids)
+    routes = task_routes(hub_sales, tids, t_con)
+    rows = embed_people(hub_sales, tk, t_con)
+    for i, p in rows:
+        p["_routes"] = routes.get(str(i), {})   # how the task reaches a practice (see TASK_ROUTES)
     counts["cs_task"] = store(rest, dashboard, "cs_task", rows, run_id, now)
     drop_unseen(rest, dashboard, "cs_task", {i for i, _ in rows})
     conv_id, conv_stages, conv_ids = conv_pipeline(hub_sales)

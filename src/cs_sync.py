@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 
 from . import dashboard_sync
 from .common import Rest, need_env
-from .cs.codes import resolve
 from .cs.rules import NOTICE_STAGE, NV, PILOT
 
 LIVE, SHADOW = "cs", "cs_shadow"
@@ -97,14 +96,14 @@ def checks(d, s, co, out, lab, controls):
     return c
 
 
-def with_companies(tasks, links):
-    """Tasks with the companies they are associated with (the one-off read in src/cs_probe.py), for the shadow build; the sync itself stores them on every task."""
-    if not links:
+def with_routes(tasks, routes):
+    """Tasks with the routes the one-off read (src/cs_probe.py) found, for the shadow build; the sync itself stores them on every task."""
+    if not routes:
         return tasks
-    return {i: dict(p, _company_ids=list(links.get(str(i)) or [])) for i, p in tasks.items()}
+    return {i: dict(p, _routes=routes.get(str(i)) or {}) for i, p in tasks.items()}
 
 
-def build(rest, mode, dashboard, now=None, source=None, task_assoc=None):
+def build(rest, mode, dashboard, now=None, source=None, task_routes=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
@@ -118,14 +117,11 @@ def build(rest, mode, dashboard, now=None, source=None, task_assoc=None):
     out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
-    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(with_companies(snapshot(rest, source or dashboard, "cs_task"), task_assoc), lab)])}
+    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
-    cids = {}
-    for df in (co, s):   # the practice's companies: the sales-portal companies carrying the code, and the companies of its services
-        for cid, code in zip(df["Company ID"], df["GP ODS Code"].map(resolve)):
-            if code not in ("", NV) and cid not in ("", NV):
-                cids.setdefault(code, set()).add(str(cid))
-    tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"], cids)   # each practice profile carries its own tasks
+    tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
+    from .cs import datasets as _ds
+    _ds.add_unlinked_tasks(out, tmatch["unlinked"], lab.get("portals") or {})   # each practice profile carries its own tasks
     out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab))}
     out["_settings"] = st
     ck = checks(d, s, co, out, lab, controls)
@@ -136,7 +132,7 @@ def build(rest, mode, dashboard, now=None, source=None, task_assoc=None):
     po = s[~s[PILOT_ENTERED].isin(["", NV]) & ~s["stage"].isin(five)] if PILOT_ENTERED in s else s.iloc[0:0]
     pilot_other = [{"service": r["Service ID"], "company": r["Company"], "stage": r["stage"]} for _, r in po.iterrows()]   # private comparison only
     return {"datasets": out, "checks": ck, "open": [], "moved_services": moved, "pilot_other": pilot_other,
-            "tasks": {"matched": tmatch[0], "total": tmatch[1], "profiles_with_tasks": sum(1 for k, v in out.items() if k.startswith("p_") and v.get("tasks")),
+            "tasks": {"matched": tmatch["matched"], "total": tmatch["total"], "routes": tmatch["routes"], "unlinked": len(tmatch["unlinked"]), "profiles_with_tasks": sum(1 for k, v in out.items() if k.startswith("p_") and v.get("tasks")),
                       "open_all": {k[2:]: [sum(1 for x in v["tasks"] if x["x"]), len(v["tasks"])] for k, v in out.items() if k in ("p_B81048", "p_B83033")}}}   # moved_services: for the private stage comparison only (never logged)
 
 
