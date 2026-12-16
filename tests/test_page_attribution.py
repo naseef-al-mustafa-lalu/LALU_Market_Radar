@@ -184,6 +184,8 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert "{ h: 'Per month' }" in s2 and "Needed per month (rest of FY)" not in s2 and "Engaged % of New" in s2 and "mkMonthsLeft" in s2 and "'Hot | Warm | Cold'" in s2
     assert 'class="note">MQL leads created in the period: how many reached each stage' in sv
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
+    assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:wrap" in mk and "#ch-mkprog .lx-hb-head" in mk and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
+    assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit" id="ch-mkrolec"', ov)
     assert PA.apply(out) == out
 
 

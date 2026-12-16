@@ -758,10 +758,21 @@ NOTE_CARDS = {"ops-events": NOTE_CARD("Events: HubSpot marketing events held in 
               "ops-campaigns": NOTE_CARD("Campaigns: every other campaign code that brought in leads, deals or cost in the period.", "Type is the lead source category."),
               "ops-other-sources": NOTE_CARD("Other sources (no campaign recorded): leads with no campaign code, in one row for each lead source category, collapsed to one row. It is the Summary’s Other sources row.", "Lead source is the lead source category.")}
 NOTE_OPS_LEADS = [["Shows", "the MQL leads created in the selected period; click an activity row (all pipelines), Open MQL leads or No owner to list those instead. Filters combine; Reset clears them. The same list as on the Summary."]]
+TILE_NOTES = {"sqls": "MQL leads created in the period that reached call scheduled (SQL).",
+              "won-to-date": "Value of deals won so far from leads created in the selected period. Will not match Sales, which shows deals closed in the period.",
+              "open-pipeline": "Open Sales Pipeline deals today from leads created in the period.",
+              "spend-vs-return": "monday Cost for Approved/Done activities in the period vs won value from those activities. ROI shown once there is both spend and won value.",
+              "best-channel": "Activity type with the highest won value (by MQLs if nothing won).",
+              "open-mql-leads": "MQL leads in an open stage today (not Qualified, Disqualified or Re-engage); over 30 days is more than 30 days since the lead was created.",
+              "no-owner": "Open MQL leads whose HubSpot lead owner is empty.",
+              "contacts-in-mql": "Contacts whose lifecycle stage is MQL today; over 30 days is how many have been in it for more than 30 days.",
+              "activities-run": "Events held, webinars (a series counts once) and campaigns that brought in leads, deals or cost in the period."}
 MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin-bottom:0}#ch-mkcap{min-height:0}'
               '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
-              '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}</style>\n')
+              '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
+              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4rem,16%) minmax(1.5rem,1fr) auto repeat(5,auto)!important;column-gap:8px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:anywhere}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:wrap;justify-content:center;gap:2px 6px}'
+              '[data-page="mkt"] #ch-mkprog .lx-hb{grid-template-columns:minmax(4.5rem,14%) minmax(2rem,1fr) auto repeat(5,minmax(4.5rem,auto))!important;column-gap:8px}[data-page="mkt"] #ch-mkprog .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:normal;text-align:center}</style>\n')
 CAP_OLD_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }]"
 CAP_NEW_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }, { h: 'Per month' }]"
 CAP_OLD_ROW = "x: [nd === null ? '\\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\\u2013'] })"
@@ -849,7 +860,7 @@ def apply_v10(page):
                     + '<div class="lx-grid">\n%s %s\n</div>\n<div class="lx-grid two">\n%s\n%s\n</div>\n' % (c["stage"], c["fun"], fill(c["life"]), fill(chan))
                     + '<h2>Contact Detail</h2>\n<div class="lx-grid">\n%s\n</div>\n' % mql)
         html = html[:a] + new_body + html[b:]
-    for cid in ("ch-mkacts", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform"):
+    for cid in ("ch-mkacts", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform", "ch-mkrolec"):
         html = re.sub(r'<div class="lx-ch(?: mk-fit)?(?: mk-leads)?" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (" mk-leads" if cid.startswith("tbl-mklead") else "", cid), html)
     # Lead progression: one subtitle line under the card title, as on Origination
     sub = '<p class="note">MQL leads created in the period: how many reached each stage, how many moved on, and where the rest stopped. Click a number to list those leads.</p>'
@@ -860,6 +871,8 @@ def apply_v10(page):
     mm = re.search(r'"contacts-needed-to-hit-the-mql-target": \[\[.*?\]\](?=,)', s1, re.S)
     if mm and "Per month" not in mm.group(0):
         s1 = s1[:mm.end() - 1] + "," + pm + "]" + s1[mm.end():]
+    for k, t in TILE_NOTES.items():
+        s1 = _set_note(s1, "tile:%s@mkt" % k, [["Shows", t]])
     s1 = _set_note(s1, "lead-label-mql-leads", [["Shows", "the MQL leads created in the period by their lead label (Hot, Warm, Cold or No label) as set in HubSpot today. Every MQL lead is counted, so the total equals the MQL leads created figure."]])
     scripts[n1], scripts[n2] = s1, s2
     return dict(page, html=html, scripts=scripts)
