@@ -1025,7 +1025,10 @@ def live(apply_it, dashboard="sales", expect_version=None):
         print("page_attribution: dry run, nothing written")
         return
     now = datetime.now(timezone.utc)
-    rest.upsert("kv_state", [{"key": f"page_backup_{dashboard}_" + now.strftime("%Y%m%dT%H%M%SZ"), "value": old}], "key")
+    bkey = f"page_backup_{dashboard}_" + now.strftime("%Y%m%dT%H%M%SZ")
+    rest.upsert("kv_state", [{"key": bkey, "value": old}], "key")
+    if dashboard == "sales":   # the backup taken before a live release is never pruned
+        rest.rpc("protect_kv", {"p_key": bkey, "p_reason": "taken before the live release of page version %d" % (version + 1), "p_by": "page_attribution"})
     rest.upsert("dashboard_datasets", [{"dashboard": dashboard, "name": "_page", "version": version + 1, "payload": new, "updated_at": now.isoformat()}], "dashboard,name")
     print("page_attribution: the live page is patched (version %d -> %d); the old page is kept in Atlas" % (version, version + 1))
     print("page_attribution: %d older page backups removed (the last %d for %s are kept)" % (prune_backups(rest, dashboard), KEEP_BACKUPS, dashboard))

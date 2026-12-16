@@ -426,3 +426,10 @@ def test_prune_backups_keeps_last_five_one_per_day_and_every_protected_row():
             self.deleted += list(values)
     r = Rest()
     assert PA.prune_backups(r, "sales") == len(gone) and r.deleted == gone and r.logged == gone
+
+
+def test_a_live_release_protects_the_backup_it_takes_and_the_prune_never_lists_it():
+    rows = [{"key": "page_backup_sales_202612%02dT100000Z" % d, "protected": d in (2, 5)} for d in range(1, 15)]
+    gone = PA.backups_to_delete(rows, "sales")
+    assert "page_backup_sales_20261202T100000Z" not in gone and "page_backup_sales_20261205T100000Z" not in gone      # protected (taken before a live release)
+    assert all(k in set(r["key"] for r in rows) - set(gone) for k in ("page_backup_sales_20261214T100000Z", "page_backup_sales_20261210T100000Z"))   # the last five and the one-per-day for 7 days stay
