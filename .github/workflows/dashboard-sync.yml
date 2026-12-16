@@ -17,7 +17,7 @@ on:
         required: false
         default: ''
       probe:
-        description: '1 = Customer Success stage 1 only: read-only HubSpot reads (each CS task's routes to a practice; one ops company and its deals), kept in private kv_state rows. Nothing is written to HubSpot or to a dashboard.'
+        description: '1 = Customer Success stage 1 only: read-only HubSpot reads (the routes of each CS task to a practice; one ops company and its deals), kept in private kv_state rows. Nothing is written to HubSpot or to a dashboard.'
         required: false
         default: ''
       from_snapshot:
