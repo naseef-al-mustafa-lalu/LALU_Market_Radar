@@ -8,6 +8,14 @@ on:
         required: false
         default: '0'
 
+      expect_version:
+        description: 'the page version this change was checked against: nothing is written if the page is any other version (empty = no check)'
+        required: false
+        default: ''
+      compare:
+        description: '1 = only print how sales_shadow differs from the live page (the Marketing tab left out); writes nothing'
+        required: false
+        default: '0'
       dashboard:
         description: 'sales (default, the live page) or sales_shadow (the shadow copy, to test a page change before it goes live)'
         required: false
@@ -27,4 +35,16 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python tools/dashboard_sync/page_attribution.py --live ${{ inputs.apply == '1' && 'apply' || 'dry' }} ${{ inputs.dashboard || 'sales' }}
+          APPLY: ${{ inputs.apply }}
+          DASH: ${{ inputs.dashboard }}
+          EXPECT: ${{ inputs.expect_version }}
+          COMPARE: ${{ inputs.compare }}
+        run: |
+          if [ "$COMPARE" = "1" ]; then exec python tools/dashboard_sync/page_attribution.py --compare sales_shadow; fi
+          case "$DASH" in sales|sales_shadow|"") ;; *) echo "dashboard must be sales or sales_shadow"; exit 1;; esac
+          MODE=dry; [ "$APPLY" = "1" ] && MODE=apply
+          if [ -n "$EXPECT" ]; then
+            case "$EXPECT" in *[!0-9]*) echo "expect_version must be a number"; exit 1;; esac
+            exec python tools/dashboard_sync/page_attribution.py --live "$MODE" "${DASH:-sales}" --expect-version "$EXPECT"
+          fi
+          exec python tools/dashboard_sync/page_attribution.py --live "$MODE" "${DASH:-sales}"
