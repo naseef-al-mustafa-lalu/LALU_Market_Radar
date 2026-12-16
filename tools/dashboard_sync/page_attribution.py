@@ -946,6 +946,26 @@ def apply_v13(page):
     return dict(page, html=html.replace(tag, tag + "\n" + css, 1))
 
 
+def apply_v14(page):
+    """Every lead-list filter shows as a chip in the top filter bar (Activity / Activity type, Reached stage, Stopped at, Open leads, Converting activity, Channel); the filtered MQL series of Contacts entering each stage
+    counts the MQL contacts by their own source, the basis Contacts by source uses."""
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if 'data-clear="ldact"' not in html:
+        reset = '<button type="button" class="lx-reset">Reset filters</button>'
+        if html.count(reset) != 1:
+            raise SystemExit("page_attribution: the Reset filters button was not found once")
+        chip = lambda k, label, lab_draw=None: '<button class="chip" data-clear="%s" hidden>%s <b data-draw="chip_%s">\u2014</b> \u00d7</button>\n' % (k, ('<span data-draw="chip_%s_k">%s</span>' % (k, label)) if lab_draw else label, k)   # noqa: E731
+        chips = (chip("ldact", "Activity", True) + chip("ldst", "Reached stage") + chip("lddrop", "Stopped at") + chip("ldlst", "Open leads") + chip("mkct", "Converting activity") + chip("mkch", "Channel"))
+        html = html.replace(reset, chips + reset, 1)
+    if "(r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))" not in s2:
+        s2 = _once(s2, "filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from))",
+                   "filter((r) => r.mql && mkPass(r, 'mksrc') && (r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from))", "the filtered MQL series")
+    scripts[n2] = s2
+    return dict(page, html=html, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -1044,7 +1064,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))
+    return apply_v14(apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):
@@ -1181,7 +1201,7 @@ class El { constructor(t) { this.tag = t; this.children = []; this._t = ''; this
   appendChild(c) { this.children.push(c); return c; } prepend(...n) { this.children.unshift(...n); } replaceChildren() { this.children = []; this._t = ''; } addEventListener() {}
   insertRow() { const r = new El('tr'); this.children.push(r); return r; } }
 const document = { createElement: (t) => new El(t), createTextNode: (t) => { const e = new El('#t'); e.textContent = t; return e; }, getElementById: () => null };
-const window = {}, draws = {}, D = (n, i, f) => { draws[n] = f; }, params = {}, dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
+const window = {}, draws = {}, D = (n, i, f) => { draws[n] = f; }, params = {}, dash = { params: () => params, setParams: (o) => Object.assign(params, o), draw: () => {} };
 const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), mean: (a) => a.reduce((s, x) => s + x, 0) / a.length };
 const fdays = (x) => Math.round(x) + ' days';
 const L = { hbars: (box, rows, o) => { box.hb = { rows, o }; }, donut: (box, rows, o) => { box.dn = { rows, o }; }, dual: (el, ...it) => { el.replaceChildren(); const w = new El('span'); it.forEach(([cap, v]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); },
@@ -1218,7 +1238,11 @@ const ctb = new El('p'); draws['mko_ct'](ctb); out.converting_activity = ctb.tbl
 const cidm = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).forEach((l) => { if (l.cid && !cidm.has(String(l.cid))) cidm.set(String(l.cid), l.id); });
 const mqlc = (data.mkt_mql || []).filter((r) => r.mql && r.mql >= lo && r.mql <= hi), srcOf = (r) => { const a = LAT(cidm.get(String(r.id)) || ''); return a.c ? atLbl('c', a.c) : 'Not recorded'; }, stg = (r) => ({ 'Marketing Qualified Lead': 'MQL', 'Sales Qualified Lead': 'SQL' })[r.st] || r.st;
 const keysSeen = new Set(((data.mkt_chan || {}).new || []).map((r) => r[1]).concat(((data.mkt_chan_d || {}).new || []).map((r) => r[1])));
-out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0); const r = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => srcOf(x) === sname).length }; params.mksrc = null; return [sname, r]; }));
+const months = []; for (let m = lo.slice(0, 7); m <= hi.slice(0, 7); m = L.shift(m, 1)) months.push(m);
+out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k, lo) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0);
+  const chart = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => (x.src || 'Other') === sname).length }; params.mksrc = null;
+  const mon = (k) => ((data.mkt_chan || {})[k] || []).filter(([m, s]) => s === sname && months.includes(m)).reduce((a, [, , n]) => a + n, 0);
+  return [sname, { chart, table: { New: mon('new'), Engaged: mon('engaged'), MQL: mqlc.filter((x) => (x.src || 'Other') === sname).length } }]; }));
 out.source_keys = [...keysSeen].sort();
 out.mql_contacts_table = { all: mqlc.length, source_Event: mqlc.filter((r) => srcOf(r) === 'Event').length, stage_MQL: mqlc.filter((r) => stg(r) === 'MQL').length, stage_SQL: mqlc.filter((r) => stg(r) === 'SQL').length };
 out.series_rows = A.groups.Webinars.filter((r) => r.series).length;

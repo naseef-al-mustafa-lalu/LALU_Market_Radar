@@ -59,7 +59,8 @@ D('sb_tiles_s', SBS, (el) => { const add = sbIn(sbAll()), open = sbOpen(), ages 
 y = (L.rows('strat_leads') || []).filter((r) => inWin(r) && okSrc(srcOf(r))).length;
 document.querySelectorAll('[data-seg=tsrc] button').forEach((b) => b.classList.toggle('on', (p.tsrc || 'last') === b.dataset.v));
 """
-HTML = ("""<div data-page="mql"><div data-v-ops><section class="lx-tiles six r4 big" aria-label="MQL cycle figures"></section></div></div>
+HTML = ("""<div class="lx-bar"><button class="chip" data-clear="mksrc" hidden>Lead source <b data-draw="chip_mksrc">—</b> ×</button><button type="button" class="lx-reset">Reset filters</button></div>
+<div data-page="mql"><div data-v-ops><section class="lx-tiles six r4 big" aria-label="MQL cycle figures"></section></div></div>
 <h2>Before</h2>
 <div data-draw="tbl_mkleads" data-source="mql_leads_a mql_leads_b mkt_mql"></div>
 <section class="lx-tiles" aria-label="Prospecting figures" data-draw="pr_tiles" data-source="mql_rows_a"></section><p>(sample *)</p>
@@ -204,6 +205,9 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit mk-cap" id="ch-mkrolec"', ov)
     assert "first touch" not in s2.split("D('ch_mklife'")[1] and "(key !== 'mql' && mkNEpts(key, from)) ||" in s2 and "mkNEpts(key) ? ' (filtered)'" in s2 and "if (scope) el.insertBefore(note, el.firstChild); }" in s2
     assert h.count("/*ORIG-TILES*/") == 1 and '[data-page="mql"] [data-v-ops] section.lx-tiles.six.r4{grid-template-columns:repeat(4' in h
+    top = h[:h.index('class="lx-reset"')]
+    assert all('data-clear="%s" hidden>' % k in top for k in ("ldact", "ldst", "lddrop", "ldlst", "mkct", "mkch")) and 'data-draw="chip_ldact_k">Activity</span>' in top and "Reached stage" in top and "Channel" in top and "Converting activity" in top
+    assert "(r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))" in s2 and "mkPass(r, 'mksrc')" in s2.split("D('ch_mklife'")[1]
     assert PA.apply(out) == out
 
 
@@ -245,7 +249,7 @@ const document = { createElement: (t) => new El(t), createTextNode: (t) => { con
 const window = {};
 const draws = {}, D = (name, ids, fn) => { draws[name] = fn; };
 const params = { chan: null };
-const dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
+const chipDraws = {}; const chipsNow = () => Object.keys(chipDraws).filter((k) => !/_k$/.test(k)).map((k) => { const e = new El('b'); chipDraws[k](e); return e.textContent; }).filter((v) => v !== '\u2014').join(' | '); const dash = { params: () => params, setParams: (o) => Object.assign(params, o), draw: (n, f) => { chipDraws[n] = f; } };
 const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), utcFormat: () => (d) => d.toISOString().slice(0, 10) };
 const L = { dual: (el, ...items) => { el.replaceChildren(); const w = new El('span'); w.className = 'lx-dual'; items.forEach(([cap, v, cls]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; n.className = 'n' + (cls ? ' ' + cls : ''); c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); }, rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB', { maximumFractionDigits: 12 }), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); } };
 const ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => '2026-12-15', codeName = (c) => { const e = ((data.act_events || {}).events || []).find((x) => x.slug === c); return e ? e.name : c; };
@@ -269,7 +273,7 @@ L.hbars = (box, rows, o) => { box.hb = { rows, o }; }; L.donut = (box, rows, o) 
 const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].children.length ? t.children[1].children[0].children.map((k) => k.children[0].textContent + ' ' + k.children[1].textContent).join(' | ') : t.children[1].textContent, t.children[2].textContent, t.title]); };
 const cell = (c, r) => c.f(r) + (c.f2 && c.f2(r) ? ' / ' + c.f2(r) : '');
 const dump = (t) => ({ heads: t.cols.map((c) => c.h), rows: t.rows.map((r) => t.cols.map((c) => cell(c, r))), foot: t.o.foot ? t.cols.map((c) => cell(c, t.o.foot)) : null });
-const leads = () => { const el = new El('div'); draws['mks_leads'](el); const tb = el.children.filter((c) => c.tbl)[0]; return { chips: el.children[0].textContent, note: el.children[1].textContent, rows: tb ? tb.tbl.rows.map((r) => [r.id, r.nm, r.cn, r.group, r.actName, r.owner, r.st, r.pum, r.deal, r.wonAmt]) : [], heads: tb ? tb.tbl.cols.map((c) => c.h) : [] }; };
+const leads = () => { const el = new El('div'); draws['mks_leads'](el); const tb = el.children.filter((c) => c.tbl)[0]; return { chips: chipsNow(), note: el.children[0].textContent, rows: tb ? tb.tbl.rows.map((r) => [r.id, r.nm, r.cn, r.group, r.actName, r.owner, r.st, r.pum, r.deal, r.wonAmt]) : [], heads: tb ? tb.tbl.cols.map((c) => c.h) : [] }; };
 const lab = new El('div'); draws['mko_lab'](lab);
 const out = { lab: lab.dn.rows.map((r) => [r.label, r.v]), vol: tiles('mks_row1'), money: tiles('mks_row2'), ops1: tiles('mko_row1'), ops2: tiles('mko_row2') };
 const box = new El('div'); draws['mks_acts'](box);
@@ -285,7 +289,7 @@ params.lddrop = 'MQL:lost'; out.l_lost = leads(); params.lddrop = null;
 params.ldact = 'Events'; params.ldst = 'SQL'; out.l_both = leads(); params.ldact = null; params.ldst = null;
 params.ldlst = 'open'; out.l_open = leads(); params.ldlst = 'noowner'; out.l_noowner = leads(); params.ldlst = null;
 out.ops = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('div'); draws['tbl_act_' + k](c); out.ops[k] = c.tbl ? dump(c.tbl) : null; });
-out.opsLeads = (() => { const el = new El('div'); draws['mko_leads'](el); return el.children[1].textContent; })();
+out.opsLeads = (() => { const el = new El('div'); draws['mko_leads'](el); return el.children[0].textContent; })();
 const ctb = new El('div'); draws['mko_ct'](ctb); out.ct = dump(ctb.tbl); out.ctPill = ctb.tbl.rows.map((r) => ctb.tbl.cols[1].pill(r)); out.ctCls = ctb.tbl.rows.map((r) => ctb.tbl.cols[1].pillCls(r)); out.ctColor = ['Event', 'Email', 'Email Marketing', 'Webinar', 'Website', 'Sales/Customer Success', 'Direct Meeting Link', 'Referrals', 'Paid Media', 'Import', 'Other', 'Direct Traffic'].map((n) => [n, ctb.tbl.cols[1].pillCls({ ch: n })]);
 const runF = (o) => { Object.assign(params, o); const r = leads(); Object.keys(o).forEach((k) => { params[k] = null; }); return { note: r.note, ids: r.rows.map((x) => x[0]).sort(), chips: r.chips }; };
 out.f = { role: runF({ mkrole: 'Practice Manager' }), grp: runF({ mkattr: 'Marketing sourced' }), src: runF({ mksrc: 'L:Event' }), ct: runF({ mkct: 'L:Event \u00B7 L:Best Practice' }), ch: runF({ mkch: 'L:Event' }), lab: runF({ mklab: 'Hot' }), open: runF({ ldlst: 'open' }), open30: runF({ ldlst: 'open30' }), noowner: runF({ ldlst: 'noowner' }),
@@ -386,15 +390,15 @@ def test_marketing_summary_and_operational_draws_agree_on_synthetic_data():
     F = out["f"]
     assert F["role"]["ids"] == ["1", "2", "9"] and F["role"]["note"] == "3 leads · Practice Manager" and F["grp"]["ids"] == ["1", "2", "4", "9"] and F["src"]["ids"] == ["1", "2"] and F["ct"]["ids"] == ["1"] and F["ch"]["ids"] == ["1", "2"]
     assert F["lab"]["ids"] == ["1", "2"] and F["lab"]["note"] == "2 leads · Hot" and F["open"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["note"] == "4 leads · Open MQL leads over 30 days" and F["noowner"]["ids"] == ["10", "9"]
-    assert F["combo"]["ids"] == ["1", "2"] and F["combo"]["note"] == "2 leads · Marketing sourced · Hot" and F["combo2"]["note"] == "2 leads · Practice Manager · Hot" and F["openRole"]["ids"] == ["10"] and "Reset" in F["combo"]["chips"] and F["combo"]["chips"].count("✕") == 2
+    assert F["combo"]["ids"] == ["1", "2"] and F["combo"]["note"] == "2 leads · Marketing sourced · Hot" and F["combo2"]["note"] == "2 leads · Practice Manager · Hot" and F["openRole"]["ids"] == ["10"] and F["combo"]["chips"] == ""
     # the lead list and its filters
     H = ["Lead", "Company", "Created", "Activity type", "Activity", "Owner", "Stage now", "PuM", "Deal", "Won value"]
-    assert out["l0"]["heads"] == H and out["l0"]["chips"] == "No filters" and out["l0"]["note"] == "5 MQL leads created in the period" and [r[0] for r in out["l0"]["rows"]] == ["10", "9", "4", "2", "1"]
+    assert out["l0"]["heads"] == H and out["l0"]["chips"] == "" and out["l0"]["note"] == "5 MQL leads created in the period" and [r[0] for r in out["l0"]["rows"]] == ["10", "9", "4", "2", "1"]
     assert out["l0"]["rows"][4] == ["1", "Lead One", "Co A", "Events", "Expo", "Pat Owner", "Connected", 100, "2 (1 won)", 1000] and out["l0"]["rows"][0][5] == "No owner" and out["l0"]["rows"][0][4] == "No campaign recorded"
     assert out["l_events"]["note"] == "4 leads · Events" and sorted(r[0] for r in out["l_events"]["rows"]) == ["1", "2", "3", "8"] and out["chip_events"] == "Events" and out["cleared"] is None      # all pipelines; a second click clears
     assert out["l_other"]["note"] == "3 leads · Other sources" and sorted(r[0] for r in out["l_other"]["rows"]) == ["10", "11", "12"]
     assert out["l_sql"]["note"] == "3 leads · reached SQL" and out["l_lost"]["note"] == "1 lead · stopped at MQL: lost / disqualified" and [r[0] for r in out["l_lost"]["rows"]] == ["4"]
-    assert out["l_both"]["note"] == "2 leads · Events · reached SQL" and sorted(r[0] for r in out["l_both"]["rows"]) == ["1", "2"] and out["l_both"]["chips"].count("✕") == 2 and "Reset" in out["l_both"]["chips"]
+    assert out["l_both"]["note"] == "2 leads · Events · reached SQL" and sorted(r[0] for r in out["l_both"]["rows"]) == ["1", "2"] and out["l_both"]["chips"] == "Events | SQL"
     assert out["l_open"]["note"] == "4 leads · Open MQL leads" and sorted(r[0] for r in out["l_open"]["rows"]) == ["1", "10", "2", "9"] and out["l_noowner"]["note"] == "2 leads · Open MQL leads with no owner" and out["opsLeads"] == "5 MQL leads created in the period"
     # Operational tiles
     o1 = {t[0].replace("Today", "").replace("Period", "").replace("\u00a0", " "): t for t in out["ops1"]}
