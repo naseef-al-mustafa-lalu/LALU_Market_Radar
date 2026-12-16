@@ -772,7 +772,9 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
               '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4rem,16%) minmax(1.5rem,1fr) auto repeat(5,auto)!important;column-gap:8px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:anywhere}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:wrap;justify-content:center;gap:2px 6px}'
-              '[data-page="mkt"] #ch-mkprog .lx-hb{grid-template-columns:minmax(4.5rem,14%) minmax(2rem,1fr) auto repeat(5,minmax(4.5rem,auto))!important;column-gap:8px}[data-page="mkt"] #ch-mkprog .lx-hb-head *{min-width:0;white-space:normal;overflow-wrap:normal;text-align:center}</style>\n')
+              '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-cap thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
+              '.lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}.lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}.lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}.lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
+              '.lx-srcpill.mkch4{background:#f1e9fb!important;color:#6b2fb0!important}.lx-srcpill.mkch5{background:#e3f4f7!important;color:#0b6a7a!important}.lx-srcpill.mkch6{background:#f7eee0!important;color:#7a5412!important}.lx-srcpill.mkch7{background:#eceff3!important;color:#3c4a5c!important}</style>\n')
 CAP_OLD_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }]"
 CAP_NEW_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }, { h: 'Per month' }]"
 CAP_OLD_ROW = "x: [nd === null ? '\\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\\u2013'] })"
@@ -842,6 +844,7 @@ def apply_v10(page):
         body = html[a:b]
         c = {k: _card(body, v) for k, v in {"stage": "tbl-mkstage", "fun": "ch-mkstage", "grp": "ch-mkgroup", "form": "ch-mkform", "role": "ch-mkrolec", "chan": "ch-mkchan", "life": "ch-mklife"}.items()}
         mql = _card_nav(body, "tbl-mkmql")
+        c["form"] = c["form"].replace('data-draw="ch_mkct"', 'data-draw="mko_ct"')
         fill = lambda x: re.sub(r'class="lx-card[^"]*"', 'class="lx-card fillh"', x, count=1)   # noqa: E731
         chan = c["chan"].replace("<h3>Channel performance (contacts)", "<h3>Contacts by source", 1)
         src = "act_events mkt_activity lead_attr deal_lead"
@@ -861,7 +864,7 @@ def apply_v10(page):
                     + '<h2>Contact Detail</h2>\n<div class="lx-grid">\n%s\n</div>\n' % mql)
         html = html[:a] + new_body + html[b:]
     for cid in ("ch-mkacts", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform", "ch-mkrolec"):
-        html = re.sub(r'<div class="lx-ch(?: mk-fit)?(?: mk-leads)?" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (" mk-leads" if cid.startswith("tbl-mklead") else "", cid), html)
+        html = re.sub(r'<div class="lx-ch(?: mk-fit)?(?: mk-leads)?(?: mk-cap)?" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (" mk-leads" if cid.startswith("tbl-mklead") else " mk-cap" if cid in ("ch-mkform", "ch-mkrolec") else "", cid), html)
     # Lead progression: one subtitle line under the card title, as on Origination
     sub = '<p class="note">MQL leads created in the period: how many reached each stage, how many moved on, and where the rest stopped. Click a number to list those leads.</p>'
     m = re.search(r'<h3>Lead progression[^<]*(?:<span[^>]*></span>)?</h3>', html)
@@ -1013,6 +1016,21 @@ def live(apply_it, dashboard="sales", expect_version=None):
     rest.upsert("kv_state", [{"key": f"page_backup_{dashboard}_" + now.strftime("%Y%m%dT%H%M%SZ"), "value": old}], "key")
     rest.upsert("dashboard_datasets", [{"dashboard": dashboard, "name": "_page", "version": version + 1, "payload": new, "updated_at": now.isoformat()}], "dashboard,name")
     print("page_attribution: the live page is patched (version %d -> %d); the old page is kept in Atlas" % (version, version + 1))
+    print("page_attribution: %d older page backups removed (the last %d for %s are kept)" % (prune_backups(rest, dashboard), KEEP_BACKUPS, dashboard))
+
+
+KEEP_BACKUPS = 5
+
+
+def prune_backups(rest, dashboard, keep=KEEP_BACKUPS):
+    """Remove the oldest timestamped page backups of `dashboard` (kv_state 'page_backup_<dashboard>_<utc time>'), keeping the newest `keep`. The newest is the backup of the page the one just written replaced,
+    that is the predecessor of the page that is live now, so it is always kept. Named backups (a suffix after the time, e.g. '_before_rollback') and the other dashboard's backups are never touched. Returns how many were removed."""
+    pat = re.compile(r"^page_backup_%s_\d{8}T\d{6}Z$" % re.escape(dashboard))
+    keys = sorted(r["key"] for r in rest.select_all("kv_state", "key", order="key", params={"key": f"like.page_backup_{dashboard}_*"}) if pat.match(r["key"]))
+    old = keys[:-keep] if keep > 0 else keys
+    if old:
+        rest.delete_in("kv_state", "key", old)
+    return len(old)
 
 
 def compare(dashboard="sales_shadow", base="sales"):
@@ -1088,6 +1106,7 @@ const L = { hbars: (box, rows, o) => { box.hb = { rows, o }; }, donut: (box, row
   rows: (n) => data[n], n: (x) => Number(x).toLocaleString('en-GB'), pct: (x) => Math.round(x * 100) + '%', shift: (m, k) => { const t = +m.slice(0, 4) * 12 + +m.slice(5, 7) - 1 + k; return String(Math.floor(t / 12)) + '-' + String(t % 12 + 1).padStart(2, '0'); }, hs: () => '' };
 const today0 = new Date().toISOString().slice(0, 10), ATA = () => data.lead_attr, actKey = (c) => String(c || '').trim().toLowerCase(), ukd = () => today0;
 const actEv = () => ((data.act_events || {}).events || []), optLbl = () => '', atLbl = (f, v) => (v ? (((ATA().labels || {})[f] || {})[v] || v) : '');
+const LAT = (id) => (((ATA().leads) || {})[String(id)] || {}), ctTxt = (a) => (a && a.ct ? atLbl('ct', a.ct) + (a.ctd ? ' \u00B7 ' + atLbl('ctd', a.ctd) : '') : '\u2013');
 const codeName = (c) => { const e = actEv().find((x) => x.slug === c); return e ? e.name : c; };
 const FY0 = (+today0.slice(5, 7) >= 10 ? today0.slice(0, 4) : String(+today0.slice(0, 4) - 1)) + '-10-01';
 const mkWin = () => ({ from0: FY0, upto: today0, got0: 'g0', got: 'g', full: 'f', to: '2027-09-30' });
@@ -1106,8 +1125,17 @@ const st = mkStageCounts(lo, hi); out.funnel = { reached: st.n, drops: st.drop, 
 out.lead_list_counts = { default_mql: cnt({}), events: cnt({ act: 'Events' }), webinars: cnt({ act: 'Webinars' }), campaigns: cnt({ act: 'Campaigns' }), other_sources: cnt({ act: 'Other sources' }), reached_sql: cnt({ fst: 'SQL' }), reached_opp: cnt({ fst: 'Opportunity' }), reached_won: cnt({ fst: 'Won' }),
   drop_mql_still: cnt({ fdrop: 'MQL:still' }), drop_mql_lost: cnt({ fdrop: 'MQL:lost' }), drop_sql_still: cnt({ fdrop: 'SQL:still' }), drop_sql_lost: cnt({ fdrop: 'SQL:lost' }), drop_opp_still: cnt({ fdrop: 'Opportunity:still' }), drop_opp_lost: cnt({ fdrop: 'Opportunity:lost' }), open_mql: cnt({ lst: 'open' }), no_owner: cnt({ lst: 'noowner' }) };
 out.cards = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('d'); draws['tbl_act_' + k](c); const t = c.tbl; out.cards[k] = t ? { rows: t.rows.length, total: [t.o.foot.leads, t.o.foot.mqls, t.o.foot.deals, t.o.foot.won, Math.round(t.o.foot.wonAmt), Math.round(t.o.foot.pipe), Math.round(t.o.foot.cost)] } : null; });
-const pg = new El('p'); draws['mks_prog'](pg); const hb = pg.children.filter((c) => c.hb)[0]; out.stage_table = hb ? hb.hb.rows.map((r) => [r.key, r.v, r.pct, ...r.x.map((x) => (x && x.t) || x)]) : null;
+const pg = new El('p'); draws['mks_prog'](pg); const stT = pg.children.filter((c) => c.tbl)[0]; const cellv = (c, r) => c.f(r) + (c.f2 && c.f2(r) ? ' / ' + c.f2(r) : ''); out.stage_table = stT ? [stT.tbl.cols.map((c) => c.h)].concat(stT.tbl.rows.map((r) => stT.tbl.cols.map((c) => cellv(c, r)))) : null;
+const jrs = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).filter((r) => r.created >= lo && r.created <= hi).forEach((r) => jrs.set(r.jr || 'No job role', (jrs.get(r.jr || 'No job role') || 0) + 1));
+const pm = [...jrs.keys()].filter((k) => /practice/i.test(k) && /manager/i.test(k)), LDa = (ATA().leads) || {}, bp = new Set(Object.values(LDa).filter((a) => a.ctd && /best practice/i.test(atLbl('ctd', a.ctd))).map((a) => ctTxt(a)));
+const hot = 'Hot', c2 = (f) => cnt(f);
+out.filter_counts = { job_roles: Object.fromEntries(pm.map((k) => [k, c2({ role: k })])), source_Event: c2({ src: 'Event' }), groups: Object.fromEntries([...new Set(Object.values(LDa).map((a) => (a.c ? (((ATA().labels || {}).group || {})[a.c] || 'Other') : 'Unknown')))].map((g) => [g, c2({ grp: g })])),
+  best_practice: Object.fromEntries([...bp].map((k) => [k, c2({ ct: k })])), label_Hot: c2({ lab: hot }), label_Warm: c2({ lab: 'Warm' }), label_Cold: c2({ lab: 'Cold' }), label_none: c2({ lab: 'No label' }), open: c2({ lst: 'open' }), open_over_30: c2({ lst: 'open30' }), no_owner: c2({ lst: 'noowner' }), Event_and_Hot: c2({ src: 'Event', lab: hot }), channel_Event: c2({ ch: 'Event' }) };
 const lab = new El('p'); draws['mko_lab'](lab); out.lead_label_donut = lab.dn ? lab.dn.rows.map((r) => [r.label, r.v]) : null;
+const ctb = new El('p'); draws['mko_ct'](ctb); out.converting_activity = ctb.tbl ? ctb.tbl.rows.map((r) => [r.ch, r.act, r.v]) : null;
+const cidm = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).forEach((l) => { if (l.cid && !cidm.has(String(l.cid))) cidm.set(String(l.cid), l.id); });
+const mqlc = (data.mkt_mql || []).filter((r) => r.mql && r.mql >= lo && r.mql <= hi), srcOf = (r) => { const a = LAT(cidm.get(String(r.id)) || ''); return a.c ? atLbl('c', a.c) : 'Not recorded'; }, stg = (r) => ({ 'Marketing Qualified Lead': 'MQL', 'Sales Qualified Lead': 'SQL' })[r.st] || r.st;
+out.mql_contacts_table = { all: mqlc.length, source_Event: mqlc.filter((r) => srcOf(r) === 'Event').length, stage_MQL: mqlc.filter((r) => stg(r) === 'MQL').length, stage_SQL: mqlc.filter((r) => stg(r) === 'SQL').length };
 out.series_rows = A.groups.Webinars.filter((r) => r.series).length;
 console.log(JSON.stringify(out, null, 1));
 """

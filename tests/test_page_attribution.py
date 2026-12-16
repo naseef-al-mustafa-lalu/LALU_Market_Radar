@@ -184,8 +184,8 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert "{ h: 'Per month' }" in s2 and "Needed per month (rest of FY)" not in s2 and "Engaged % of New" in s2 and "mkMonthsLeft" in s2 and "'Hot | Warm | Cold'" in s2
     assert 'class="note">MQL leads created in the period: how many reached each stage' in sv
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
-    assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:wrap" in mk and "#ch-mkprog .lx-hb-head" in mk and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
-    assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit" id="ch-mkrolec"', ov)
+    assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:wrap" in mk and ".mk-fit.mk-cap .lx-scroll{max-height:22rem" in mk and ".lx-srcpill.mkch0" in mk and 'data-draw="mko_ct"' in ov and 'data-draw="ch_mkct"' not in ov and re.search(r'mk-fit mk-cap" id="ch-mkform"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkrolec"', ov) and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
+    assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit mk-cap" id="ch-mkrolec"', ov)
     assert PA.apply(out) == out
 
 
@@ -244,6 +244,7 @@ const atLbl = (f, v) => (v ? 'L:' + v : '');
 const drawFunnel = (el, cols, o) => { el.funnel = { cols: cols.map((c) => [c.label, c.n, c.sub, c.conv]), o }; };
 const lt = {}; L.table = (box, cols, rows, o) => { (lt[box.id || 'x'] = lt[box.id || 'x'] || []).push({ cols, rows, o }); box.tbl = { cols, rows, o }; };
 const mkCoh = () => ({}); document.getElementById = () => null;
+const LAT = (id) => (((ATA().leads) || {})[String(id)] || {}), ctTxt = (a) => (a && a.ct ? atLbl('ct', a.ct) + (a.ctd ? ' \u00B7 ' + atLbl('ctd', a.ctd) : '') : '\u2013');
 const fdays = (x) => Math.round(x) + ' days'; d3.mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
 L.hbars = (box, rows, o) => { box.hb = { rows, o }; }; L.donut = (box, rows, o) => { box.dn = { rows, o }; };
 %JS%
@@ -260,13 +261,18 @@ out.l0 = leads();
 params.ldact = null; box.children[1].tbl.o.onRow(sumRows[0]); out.l_events = leads(); out.chip_events = params.ldact;
 const box2 = new El('div'); draws['mks_acts'](box2); box2.children[1].tbl.o.onRow(sumRows[0]); out.cleared = params.ldact;   /* redrawn with the filter set: the same click clears it */
 const box3 = new El('div'); draws['mks_acts'](box3); box3.children[1].tbl.o.onRow(sumRows[3]); out.l_other = leads(); params.ldact = null;
-const pg = new El('div'); draws['mks_prog'](pg); out.fun = pg.funnel.cols; out.funOpts = Object.keys(pg.funnel.o); out.stages = pg.children.filter((c) => c.hb)[0].hb.rows.map((r) => [r.key, r.v, r.pct, ...r.x.map((x) => (x && x.t) || x)]); out.stageHead = pg.children.filter((c) => c.hb)[0].hb.o.xcols.map((x) => x.h); out.nTextLines = pg.children.filter((c) => !c.hb && c.textContent).length;
+const pg = new El('div'); draws['mks_prog'](pg); out.fun = pg.funnel.cols; out.funOpts = Object.keys(pg.funnel.o); const stT = pg.children.filter((c) => c.tbl)[0]; out.stageTbl = dump(stT.tbl); out.nTextLines = pg.children.filter((c) => !c.tbl && c.textContent).length; out.stageSort = stT.tbl.cols.map((c) => !!c.s); stT.tbl.o.onRow(stT.tbl.rows[1]); out.l_stagerow = leads(); params.ldst = null;
 pg.funnel.o.onClick(1); out.l_sql = leads(); params.ldst = null;
 params.lddrop = 'MQL:lost'; out.l_lost = leads(); params.lddrop = null;
 params.ldact = 'Events'; params.ldst = 'SQL'; out.l_both = leads(); params.ldact = null; params.ldst = null;
 params.ldlst = 'open'; out.l_open = leads(); params.ldlst = 'noowner'; out.l_noowner = leads(); params.ldlst = null;
 out.ops = {}; ['events', 'webinars', 'campaigns', 'other'].forEach((k) => { const c = new El('div'); draws['tbl_act_' + k](c); out.ops[k] = c.tbl ? dump(c.tbl) : null; });
 out.opsLeads = (() => { const el = new El('div'); draws['mko_leads'](el); return el.children[1].textContent; })();
+const ctb = new El('div'); draws['mko_ct'](ctb); out.ct = dump(ctb.tbl); out.ctPill = ctb.tbl.rows.map((r) => ctb.tbl.cols[0].pill(r)); out.ctCls = ctb.tbl.rows.map((r) => ctb.tbl.cols[0].pillCls(r));
+const runF = (o) => { Object.assign(params, o); const r = leads(); Object.keys(o).forEach((k) => { params[k] = null; }); return { note: r.note, ids: r.rows.map((x) => x[0]).sort(), chips: r.chips }; };
+out.f = { role: runF({ mkrole: 'Practice Manager' }), grp: runF({ mkattr: 'Marketing sourced' }), src: runF({ mksrc: 'L:Event' }), ct: runF({ mkct: 'L:Event \u00B7 L:Best Practice' }), ch: runF({ mkch: 'L:Event' }), lab: runF({ mklab: 'Hot' }), open: runF({ ldlst: 'open' }), open30: runF({ ldlst: 'open30' }), noowner: runF({ ldlst: 'noowner' }),
+  combo: runF({ mkattr: 'Marketing sourced', mklab: 'Hot' }), combo2: runF({ mkrole: 'Practice Manager', mklab: 'Hot' }), openRole: runF({ ldlst: 'open', mkrole: 'Owner' }) };
+const t2 = new El('section'); draws['mko_row2'](t2); out.openItem = t2.children[0].children.length;
 const cp = new El('div'); out.rows = mkActRows('2026-10-01', '2026-12-15').acts.map((r) => [r.id, r.group, r.detail, r.leads]);
 console.log(JSON.stringify(out));
 """
@@ -303,7 +309,12 @@ def _mks_data():
                  "5": dict(nm="Lead Five", st="Attempting"), "6": dict(nm="Lead Six", st="Attempting"), "7": dict(st="Qualified"), "8": dict(nm="Lead Eight", st="Prospecting"), "9": dict(nm="Lead Nine", st="Attempting"),
                  "10": dict(nm="Lead Ten", st="Connected"), "11": dict(nm="Lead Eleven", st="Re-engage"), "12": dict(nm="Lead Twelve", st="Awaiting Outreach")}.items():
         leads[k].update(v)
-    return {"lead_attr": {"labels": {"ow": {"o1": "Pat Owner"}}, "leads": leads}, "deal_lead": {"deals": deals},
+    for k, v in {"1": ("Event", "Best Practice"), "2": ("Event", "Operational Burden"), "4": ("Email", "Form"), "9": ("Webinar", "Form"), "10": ("Website", "Form")}.items():
+        leads[k].update(ct=v[0], ctd=v[1])
+    mq = lambda i, jr, cr: {"id": i, "created": cr, "jr": jr}  # noqa: E731
+    return {"lead_attr": {"labels": {"ow": {"o1": "Pat Owner"}, "group": {"Event": "Marketing sourced", "Email Marketing": "Marketing sourced", "Paid Media": "Marketing sourced", "Webinar": "Marketing sourced", "Direct Traffic": "Other"}}, "leads": leads}, "deal_lead": {"deals": deals},
+            "mql_leads_a": [mq("1", "Practice Manager", "2026-10-10"), mq("2", "Practice Manager", "2026-10-11"), mq("4", "Owner", "2026-11-05")], "mql_leads_b": [mq("9", "Practice Manager", "2026-11-09"), mq("10", "Owner", "2026-11-10")],
+            "lead_labels": {"1": "H", "2": "H", "4": "C", "9": "W"},
             "mkt_mql": [{"st": "Marketing Qualified Lead", "mql": "2026-10-01"}, {"st": "Marketing Qualified Lead", "mql": "2026-12-10"}, {"st": "Other", "mql": "2026-12-10"}],
             "act_events": {"events": [{"slug": "code-x", "name": "Event | Industry Event | Expo", "start": "2026-10-07", "end": "2026-10-08"}, {"slug": "future-1", "name": "Event | Industry Event | The Future Show", "start": "2027-05-04", "end": "2027-05-05"},
                                       {"slug": "web-1-aaaaaaaa", "name": "Series W", "series": "Series W", "start": "2026-11-08", "end": "2026-11-08", "regs": 11, "att": 5, "web": 1}]},
@@ -340,10 +351,21 @@ def test_marketing_summary_and_operational_draws_agree_on_synthetic_data():
     assert "Future Show" not in str(out["rows"]) and all("Detail" not in h for k in ops for h in ops[k]["heads"])
     # Lead progression: stages with counts, conversion between them, drop-offs split, the same definitions as the list
     assert [c[:2] for c in out["fun"]] == [["MQL 5", 5], ["SQL 3", 3], ["Opportunity 3", 3], ["Won 2", 2]] and out["fun"][0][3] == 0.6 and "onClick" in out["funOpts"]
-    assert out["stageHead"] == ["Moved on", "Still in stage", "Lost / disqualified", "Avg days in stage", "Over 30 days"] and out["nTextLines"] == 0
-    assert [r[:3] for r in out["stages"]] == [["MQL", 5, "100%"], ["SQL", 3, "60%"], ["Opportunity", 3, "60%"], ["Won", 2, "40%"]] and out["stages"][0][3].startswith("3 (60%)") and out["stages"][0][4] == "1" and out["stages"][0][5] == "1"
-    assert out["stages"][2][3].startswith("2 (67%)") and out["stages"][2][4] == "1" and out["stages"][3][3:] == ["", "", "", "", ""]
+    st = out["stageTbl"]
+    assert st["heads"] == ["Stage", "Reached", "Moved on", "Still in stage", "Lost / disqualified", "Avg days in stage", "Over 30 days"] and out["nTextLines"] == 0 and all(out["stageSort"])
+    assert [r[0] for r in st["rows"]] == ["MQL", "SQL", "Opportunity", "Won"] and st["rows"][0][1:] == ["5 / 100%", "3 / 60%", "1", "1", st["rows"][0][5], st["rows"][0][6]]
+    assert st["rows"][1][2] == "2 / 67%" or st["rows"][2][2].startswith("2 / 67%")
+    assert st["rows"][3][2:5] == ["", "", ""] and st["rows"][3][1] == "2 / 40%" and out["l_stagerow"]["note"] == "3 leads · reached SQL"
     assert sum(v for _, v in out["lab"]) == 5   # every MQL lead created in the period, including No label
+    # MQLs by converting activity: Channel pill, activity, MQL leads, share, Total; a fixed colour per channel
+    ctd = out["ct"]
+    assert ctd["heads"] == ["Channel", "Converting activity", "MQL leads", "Share"] and sorted(r[0] for r in ctd["rows"]) == ["L:Email", "L:Event", "L:Event", "L:Webinar", "L:Website"] and ctd["foot"][1] == "Total (5 activities)" and ctd["foot"][2] == "5"
+    assert all(out["ctPill"]) and out["ctCls"][[r[0] for r in ctd["rows"]].index("L:Event")] == out["ctCls"][len(out["ctCls"]) - 1 - [r[0] for r in reversed(ctd["rows"])].index("L:Event")] and all(c.startswith("mkch") for c in out["ctCls"])
+    # cross-filters: every block's click filters the lead list; the count line names every filter; filters combine
+    F = out["f"]
+    assert F["role"]["ids"] == ["1", "2", "9"] and F["role"]["note"] == "3 leads · Practice Manager" and F["grp"]["ids"] == ["1", "2", "4", "9"] and F["src"]["ids"] == ["1", "2"] and F["ct"]["ids"] == ["1"] and F["ch"]["ids"] == ["1", "2"]
+    assert F["lab"]["ids"] == ["1", "2"] and F["lab"]["note"] == "2 leads · Hot" and F["open"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["ids"] == ["1", "10", "2", "9"] and F["open30"]["note"] == "4 leads · Open MQL leads over 30 days" and F["noowner"]["ids"] == ["10", "9"]
+    assert F["combo"]["ids"] == ["1", "2"] and F["combo"]["note"] == "2 leads · Marketing sourced · Hot" and F["combo2"]["note"] == "2 leads · Practice Manager · Hot" and F["openRole"]["ids"] == ["10"] and "Reset" in F["combo"]["chips"] and F["combo"]["chips"].count("✕") == 2
     # the lead list and its filters
     H = ["Lead", "Company", "Created", "Activity type", "Activity", "Owner", "Stage now", "PuM", "Deal", "Won value"]
     assert out["l0"]["heads"] == H and out["l0"]["chips"] == "No filters" and out["l0"]["note"] == "5 MQL leads created in the period" and [r[0] for r in out["l0"]["rows"]] == ["10", "9", "4", "2", "1"]
@@ -370,3 +392,22 @@ def test_cost_ratios_use_costed_activities_only():
     assert rows["Campaigns"][8:] == ["£275", "no leads", "no deals", "–"] and rows["Events"][8:] == ["–", "–", "–", "–"]
     money = {t[0]: t for t in out["money"]}
     assert money["Spend vs return"][1] == "£275 Spent | £0 Won | – ROI"              # (the page prints a true minus sign) the return is the won value of the costed activities; ROI % = (Won − Spent) ÷ Spent
+
+
+def test_prune_backups_keeps_the_last_five_per_dashboard_and_never_named_ones():
+    keys = ["page_backup_sales_2026121%dT000000Z" % i for i in range(1, 9)] + ["page_backup_sales_20261215T172500Z_before_rollback", "page_backup_sales_shadow_20261201T000000Z", "other"]
+
+    class Rest:
+        def __init__(self):
+            self.deleted = []
+
+        def select_all(self, table, columns="*", order="id", params=None, page=1000):
+            return [{"key": k} for k in keys]
+
+        def delete_in(self, table, column, values, **kw):
+            self.deleted += list(values)
+    r = Rest()
+    assert PA.prune_backups(r, "sales") == 3 and r.deleted == keys[:3]          # the 3 oldest of 8; the newest (the predecessor of the page now live) stays
+    assert "page_backup_sales_20261215T172500Z_before_rollback" not in r.deleted and "page_backup_sales_shadow_20261201T000000Z" not in r.deleted
+    r2 = Rest()
+    assert PA.prune_backups(r2, "sales_shadow") == 0 and r2.deleted == []
