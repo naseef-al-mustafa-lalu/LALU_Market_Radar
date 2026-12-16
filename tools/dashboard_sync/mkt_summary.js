@@ -87,7 +87,7 @@ const mkGbp = (v) => '£' + L.n(Math.round(v));
 const mkGbp2 = (v) => '£' + L.n(Math.round(v * 100) / 100);
 /* display rules: a dash means no cost recorded and nothing else; cost but no MQLs says so; cost and nothing won is 0× */
 const mkPerMql = (r) => (!r.cost ? '–' : r.mqls ? mkGbp2(r.cost / r.mqls) : 'no MQLs');
-const mkRoi = (r) => (!r.cost ? '–' : (Math.round(r.cw / r.cost * 10) / 10) + '×');   /* Won value of the costed activities ÷ their Cost */
+const mkRoi = (r) => (!r.cost || !r.cw ? '–' : (Math.round(r.cw / r.cost * 10) / 10) + '×');   /* Won value of the costed activities ÷ their Cost; a dash until there is both spend and won value */
 const mkSqlPct = (r) => (r.mqls ? L.pct(r.sql / r.mqls) : 'no MQLs');
 const mkSel = (c, chan) => (chan ? c.rows.find((r) => r.name === chan) || mkNewRow(chan) : c.tot);
 const mkRange = () => { const w = mkWin(); return { w, lo: w.from0, hi: w.upto }; };
@@ -107,9 +107,9 @@ const mkTileEl = (parent, label, v, small, tip, o = {}) => {
   t.children[2].textContent = small;
   if (o.delta) mkDeltaEl(t.children[2], o.delta[0], o.delta[1]);
   const filtered = !!dash.params().chan;   /* the pill shows only while a channel filter is set; without one the note is in the tooltip */
-  if (o.pill) { const b = document.createElement('span'); b.className = 'lx-at pill-live'; b.textContent = o.pill; b.title = 'Today, whatever the selected period'; t.children[0].appendChild(b); }
+  if (o.pill) { const b = document.createElement('span'); b.className = 'lx-at ' + (o.pill === 'Today' ? 'pill-live' : 'pill-period'); b.textContent = o.pill; b.title = o.pill === 'Today' ? 'Today, whatever the selected period' : 'The selected period'; t.children[0].appendChild(b); }
   if (o.badge && filtered) { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.textContent = o.badge; b.title = 'Ignores the channel filter'; t.children[0].appendChild(b); }
-  if (tip) t.title = tip + (o.badge && !filtered ? ' Ignores a channel filter when one is set.' : '');
+  if (tip) { t.dataset.tip = tip + (o.badge && !filtered ? ' Ignores a channel filter when one is set.' : ''); t.title = t.dataset.tip; }   /* the page's note for this tile reads data-tip */
   if (o.onClick) { t.style.cursor = 'pointer'; t.addEventListener('click', o.onClick); }
   parent.appendChild(t); if (window.LXN) LXN.tile(t);
 };
@@ -137,10 +137,12 @@ const MK_PK = { act: 'ldact', fst: 'ldst', fdrop: 'lddrop', lst: 'ldlst' };   /*
 const mkFilters = () => { const p = dash.params(); return { act: p[MK_PK.act] || null, fst: p[MK_PK.fst] || null, fdrop: p[MK_PK.fdrop] || null, lst: p[MK_PK.lst] || null }; };
 const mkSet = (o) => dash.setParams(Object.fromEntries(Object.keys(o).map((k) => [MK_PK[k], o[k]])));
 const mkResetAll = () => mkSet({ act: null, fst: null, fdrop: null, lst: null });
-const mkDropWord = (stage, kind) => (kind === 'lost' ? (stage === 'Opportunity' ? 'all deals lost' : 'lost / disqualified') : 'still ' + (stage === 'Opportunity' ? 'open' : 'in ' + stage));
+const mkDropWord = (stage, kind) => (kind === 'lost' ? (stage === 'Opportunity' ? 'all deals lost' : 'lost / disqualified') : kind === 'over30' ? 'still in stage over 30 days' : 'still ' + (stage === 'Opportunity' ? 'open' : 'in ' + stage));
+/* when each lead entered its current stage (the Origination Leads by stage calculation): the stage date of the lead lists, else the day it was created */
+const mkSinceMap = () => { const m = new Map(); [].concat(L.rows('lead_rows_a') || [], L.rows('lead_rows_b') || [], L.rows('prosp_leads') || [], L.rows('strat_leads') || []).forEach((r) => { if (r.since) m.set(String(r.id), r.since); }); return m; };
 /* the leads behind the numbers: every lead created in the period (all pipelines); by default the MQL leads. An activity row shows all of its leads; a funnel stage or drop-off narrows to the MQL leads that reached or stopped there. */
 const mkLeadList = (lo, hi, f) => {
-  const LD = (ATA().leads) || {}, A = mkActRows(lo, hi), today = ukd(new Date().toISOString()), out = [];
+  const LD = (ATA().leads) || {}, A = mkActRows(lo, hi), today = ukd(new Date().toISOString()), out = [], since = mkSinceMap();
   const inRow = (id) => { const r = A.lead.get(id); if (!r) return false; if (MK_GROUPS.concat(['Other sources']).includes(f.act)) return r.group === f.act; if (f.act === '~other') return r.group === 'Other sources'; if (f.act.indexOf('series:') === 0) { const s = A.groups.Webinars.find((x) => x.id === f.act); return !!s && s.codes.includes(r.code); } return r.id === f.act; };
   Object.keys(LD).forEach((id) => {
     const a = LD[id], ds = A.dealsBy.get(id) || [];
@@ -148,7 +150,7 @@ const mkLeadList = (lo, hi, f) => {
     else {
       if (!a.cr || a.cr < lo || a.cr > hi) return;
       if (f.act && !inRow(id)) return;
-      if (f.fst || f.fdrop) { if (!a.mq) return; const r = mkReach(a, ds); if (f.fst === 'SQL' && !r.sql) return; if (f.fst === 'Opportunity' && !r.opp) return; if (f.fst === 'Won' && !r.won) return; if (f.fdrop) { const d = mkDrop(a, ds); if (!d || d[0] + ':' + d[1] !== f.fdrop) return; } }
+      if (f.fst || f.fdrop) { if (!a.mq) return; const r = mkReach(a, ds); if (f.fst === 'SQL' && !r.sql) return; if (f.fst === 'Opportunity' && !r.opp) return; if (f.fst === 'Won' && !r.won) return; if (f.fdrop) { const d = mkDrop(a, ds), [fs, fk] = f.fdrop.split(':'); if (!d || d[0] !== fs) return; if (fk === 'over30') { if (d[1] !== 'still' || mkDays(since.get(id) || a.cr, today) <= 30) return; } else if (d[1] !== fk) return; } }
       else if (!f.act && !a.mq) return;
     }
     const leaf = A.lead.get(id), won = ds.filter((d) => d.st === 'won');
@@ -194,24 +196,25 @@ const mkGoOps = (group) => {
   setTimeout(() => { const e = document.getElementById({ Events: 'tbl-act-events', Webinars: 'tbl-act-webinars', Campaigns: 'tbl-act-campaigns', 'Other sources': 'tbl-act-other' }[group]); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' }); }, 400);
 };
 const mkActCols = (first, o = {}) => {
-  const num = (h, f, f2, s) => ({ h, num: 1, f, f2, s });
-  return [Object.assign({ h: first, w: o.w || 220, min: 140, f: (r) => r.name, s: (r) => r.name }, o.name || {}), ...(o.detail ? [{ h: o.detail, w: 150, f: (r) => (r.foot ? '' : r.detail || '–'), s: (r) => r.detail || '' }] : []),
-    ...(o.count ? [num('Activities', (r) => (r.n === null || r.n === undefined ? '–' : L.n(r.n)), null, (r) => (r.n === null || r.n === undefined ? -1 : r.n))] : []),
-    num('Leads', (r) => L.n(r.leads), null, (r) => r.leads), num('MQLs', (r) => L.n(r.mqls), (r) => L.n(mkOrgSum(r.pumM)) + ' PuM', (r) => r.mqls), num('Deals', (r) => L.n(r.deals), null, (r) => r.deals), num('Won', (r) => L.n(r.won), null, (r) => r.won),
-    num('Won value', (r) => mkGbp(r.wonAmt), (r) => L.n(mkOrgSum(r.pumW)) + ' PuM', (r) => r.wonAmt), num('Open pipeline', (r) => mkGbp(r.pipe), null, (r) => r.pipe), num('Cost', (r) => (r.cost ? mkGbp(r.cost) : '–'), null, (r) => r.cost),
-    num('Cost per lead', mkPerLead, null, (r) => (r.cost && r.cl ? r.cost / r.cl : -1)), num('Cost per deal', mkPerDeal, null, (r) => (r.cost && r.cd ? r.cost / r.cd : -1)), num('ROI', mkRoi, null, (r) => (r.cost ? r.cw / r.cost : -1))];
+  const num = (h, f, f2, s, w) => ({ h, num: 1, f, f2, s, w, min: 44 });
+  return [Object.assign({ h: first, w: o.w || 150, min: 90, f: (r) => r.name, s: (r) => r.name }, o.name || {}), ...(o.detail ? [{ h: o.detail, w: 110, min: 70, f: (r) => (r.foot ? '' : r.detail || '–'), s: (r) => r.detail || '' }] : []),
+    ...(o.count ? [num('Activities', (r) => (r.n === null || r.n === undefined ? '–' : L.n(r.n)), null, (r) => (r.n === null || r.n === undefined ? -1 : r.n), 62)] : []),
+    num('Leads', (r) => L.n(r.leads), null, (r) => r.leads, 54), num('MQLs', (r) => L.n(r.mqls), (r) => L.n(mkOrgSum(r.pumM)) + ' PuM', (r) => r.mqls, 66), num('Deals', (r) => L.n(r.deals), null, (r) => r.deals, 54), num('Won', (r) => L.n(r.won), null, (r) => r.won, 50),
+    num('Won value', (r) => mkGbp(r.wonAmt), (r) => L.n(mkOrgSum(r.pumW)) + ' PuM', (r) => r.wonAmt, 92), num('Open pipeline', (r) => mkGbp(r.pipe), null, (r) => r.pipe, 88), num('Cost', (r) => (r.cost ? mkGbp(r.cost) : '–'), null, (r) => r.cost, 62),
+    num('Cost per lead', mkPerLead, null, (r) => (r.cost && r.cl ? r.cost / r.cl : -1), 68), num('Cost per deal', mkPerDeal, null, (r) => (r.cost && r.cd ? r.cost / r.cd : -1), 68), num('ROI', mkRoi, null, (r) => (r.cost && r.cw ? r.cw / r.cost : -1), 52)];
 };
+const mkRoiTitle = (box) => { if (box.querySelectorAll) box.querySelectorAll('th').forEach((th) => { if (/^ROI/.test(th.textContent)) th.title = 'Shown once there is both spend and won value.'; }); };   /* the ROI column's tooltip */
 /* Spend vs return, the same figures on the Summary and on Operational: Spent | Won | ROI %, costed activities only (ROI % = (Won − Spent) ÷ Spent) */
-const mkSpendTile = (el, cur) => {
+const mkSpendTile = (el, cur, pill) => {
   const costed = cur.rows.filter((r) => r.cost > 0), spend = d3.sum(costed, (r) => r.cost), ret = d3.sum(costed, (r) => r.cw);
-  mkTileEl(el, 'Spend vs return', spend ? [['Spent', mkGbp(spend)], ['Won', mkGbp(ret)], ['ROI', L.pct((ret - spend) / spend)]] : 'No spend in period', spend ? 'Channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
-    'monday Cost on items with Status Approved or Done, placed in the period of the item’s monday Start Date and matched to activities by campaign code. Won is the won value of the same activities; ROI % = (Won − Spent) ÷ Spent. A cost with no Start Date is shown as undated and left out.');
+  mkTileEl(el, 'Spend vs return', spend ? [['Spent', mkGbp(spend)], ['Won', mkGbp(ret)], ['ROI', ret ? L.pct((ret - spend) / spend) : '–']] : 'No spend in period', spend ? 'Channels with a cost only' : (cur.undated ? mkGbp(cur.undated) + ' undated' : ''),
+    'monday Cost on items with Status Approved or Done, placed in the period of the item’s monday Start Date and matched to activities by campaign code. Won is the won value of the same activities; ROI % = (Won − Spent) ÷ Spent, shown once there is both spend and won value. A cost with no Start Date is shown as undated and left out.', pill ? { pill } : {});
 };
 
 const mkDays = (a, b) => Math.max(0, Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5));
 /* the MQL leads created in the period by stage reached, and where the rest stopped (the same definitions as the lead lists) */
 const mkStageCounts = (lo, hi) => {
-  const LD = (ATA().leads) || {}, A = mkActRows(lo, hi), n = [0, 0, 0, 0], drop = { MQL: { still: 0, lost: 0 }, SQL: { still: 0, lost: 0 }, Opportunity: { still: 0, lost: 0 } };
+  const LD = (ATA().leads) || {}, A = mkActRows(lo, hi), n = [0, 0, 0, 0], drop = { MQL: { still: 0, lost: 0 }, SQL: { still: 0, lost: 0 }, Opportunity: { still: 0, lost: 0 } }, ages = { MQL: [], SQL: [], Opportunity: [] }, since = mkSinceMap(), today = ukd(new Date().toISOString());
   let nd = 0, nw = 0;
   Object.keys(LD).forEach((id) => {
     const a = LD[id];
@@ -219,9 +222,9 @@ const mkStageCounts = (lo, hi) => {
     const ds = A.dealsBy.get(id) || [], won = ds.filter((d) => d.st === 'won');
     if (!a.mq) { nd += ds.length; nw += won.length; return; }   /* deals on non-MQL leads: in the tiles and tables, not in this funnel */
     const r = mkReach(a, ds); n[0] += 1; if (r.sql) n[1] += 1; if (r.opp) n[2] += 1; if (r.won) n[3] += 1;
-    const d = mkDrop(a, ds); if (d) drop[d[0]][d[1]] += 1;
+    const d = mkDrop(a, ds); if (d) { drop[d[0]][d[1]] += 1; if (d[1] === 'still') ages[d[0]].push(mkDays(since.get(id) || a.cr, today)); }   /* days in the current stage of the leads still in the stage */
   });
-  return { n, drop, nonMql: { deals: nd, won: nw } };
+  return { n, drop, ages, nonMql: { deals: nd, won: nw } };
 };
 const mkDeltaTxt = (cur, prev) => { if (!prev || prev < 50) return '–'; const p = Math.round((cur - prev) / prev * 100); return (p > 0 ? '▲ ' : p < 0 ? '▼ ' : '') + Math.abs(p) + '%'; };
 D('mks_row1', ['mkt_daily', 'lead_attr', 'deal_lead', 'act_events', 'mkt_activity', 'mql_leads_a', 'mql_leads_b'], (el) => {
@@ -259,6 +262,7 @@ D('mks_acts', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
   const cols = mkActCols('Activity type', { count: true });
   cols[0].f2 = (r) => (r.foot ? '' : 'Open in Operational →');
   L.table(box, cols, rows, { foot: Object.assign({}, cur.tot, { name: 'Total', foot: true, n: cur.tot.n }), sel: (r) => !r.foot && r.group === sel, onRow: (r) => { if (r.group) mkSet({ act: sel === r.group ? null : r.group }); } });
+  mkRoiTitle(box);
   if (box.querySelectorAll) box.querySelectorAll('tbody tr').forEach((tr, i) => {   /* the small line under a row's name is the link to its Operational card */
     const sm = tr.cells && tr.cells[0] && tr.cells[0].querySelector('small'), r = rows[i];
     if (!sm || !r) return;
@@ -272,27 +276,31 @@ D('mks_acts', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => 
   el.appendChild(u);
 }, true);
 
-/* Lead progression: MQL → SQL → Opportunity → Won for the MQL leads created in the period, in the page's own funnel component. A stage names its count; between stages the share that moved on; under the funnel, where the rest stopped
-   (still in the stage, or lost / disqualified). A click on a stage, or on a drop-off count, filters the lead list. */
-D('mks_prog', ['lead_attr', 'deal_lead'], (el) => {
-  const { lo, hi } = mkRange(), g = mkStageCounts(lo, hi), f = mkFilters(), pf = (v) => L.pct(v);
+/* Lead progression: the page's funnel, and under it the page's Leads by stage table (hbars): per stage the leads reached, the share that moved on, where the rest stopped (still in the stage, or lost / disqualified), the average days the
+   still-in-stage leads have been in their stage and how many of them are over 30 days. A click on a stage, or on a number in Still in stage, Lost / disqualified or Over 30 days, filters the lead list. */
+D('mks_prog', ['lead_attr', 'deal_lead', 'lead_rows_a', 'lead_rows_b', 'prosp_leads', 'strat_leads'], (el) => {
+  const { lo, hi } = mkRange(), g = mkStageCounts(lo, hi), f = mkFilters(), pf = (v) => L.pct(v), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
   const cols = MK_STAGES.map((nm, i) => ({ i, label: nm + ' ' + L.n(g.n[i]), full: nm, n: g.n[i], days: null, conv: i < 3 && g.n[i] ? g.n[i + 1] / g.n[i] : null, lost: null }));
-  drawFunnel(el, cols, { nodays: true, sqrt: true, lost: false, rateFmt: pf, aria: 'Lead progression from MQL to Won', empty: 'No MQL leads created in this period', onClick: (i) => mkSet({ fst: f.fst === MK_STAGES[i] ? null : MK_STAGES[i], fdrop: null }), selected: (i) => f.fst === MK_STAGES[i] });
-  const chips = el.querySelector && el.querySelector('.lx-fkey'); if (chips) chips.remove();   /* the chip legend gives way to a plain one */
+  const pick = (i) => mkSet({ fst: f.fst === MK_STAGES[i] ? null : MK_STAGES[i], fdrop: null });
+  drawFunnel(el, cols, { nodays: true, sqrt: true, lost: false, rateFmt: pf, aria: 'Lead progression from MQL to Won', empty: 'No MQL leads created in this period', onClick: pick, selected: (i) => f.fst === MK_STAGES[i] });
+  const chips = el.querySelector && el.querySelector('.lx-fkey'); if (chips) chips.remove();   /* the funnel's chip legend is not used here */
   if (!g.n[0]) return;
-  const leg = document.createElement('p'); leg.className = 'note'; leg.id = 'mks-legend';
-  leg.textContent = 'Each stage shows the MQL leads created in the period that reached it. The percentage between stages is the share that moved on. Click a stage, or a count below, to list those leads.';
-  el.appendChild(leg);
-  for (let i = 0; i < 3; i += 1) {
-    const dr = g.drop[MK_STAGES[i]], lostN = dr.still + dr.lost, p = document.createElement('p'); p.className = 'note'; p.id = 'mks-drop-' + i;
-    const link = (txt, key) => { const s = document.createElement('a'); s.href = '#'; s.textContent = txt; if (f.fdrop === key) s.style.fontWeight = '700'; s.addEventListener('click', (e) => { e.preventDefault(); mkSet({ fdrop: f.fdrop === key ? null : key, fst: null }); }); return s; };
-    p.appendChild(document.createTextNode(MK_STAGES[i] + ' → ' + MK_STAGES[i + 1] + ': ' + (g.n[i] ? pf(g.n[i + 1] / g.n[i]) : '–') + ' moved on · ' + L.n(lostN) + ' didn’t: '));
-    p.appendChild(link(L.n(dr.still) + ' ' + mkDropWord(MK_STAGES[i], 'still'), MK_STAGES[i] + ':still')); p.appendChild(document.createTextNode(', ')); p.appendChild(link(L.n(dr.lost) + ' ' + mkDropWord(MK_STAGES[i], 'lost'), MK_STAGES[i] + ':lost'));
-    el.appendChild(p);
-  }
-  const nm = g.nonMql, note = document.createElement('p'); note.className = 'note'; note.id = 'mks-nonmql';
-  note.textContent = nm.deals ? 'Tiles and table also include ' + L.n(nm.deals) + ' deal' + (nm.deals === 1 ? '' : 's') + ' (' + L.n(nm.won) + ' won) from non-MQL leads.' : 'No deals from non-MQL leads in this period.';
-  el.appendChild(note);
+  const rows = MK_STAGES.map((nm, i) => {
+    if (i === 3) return { key: nm, label: nm, v: g.n[i], pct: pf(g.n[i] / g.n[0]), x: ['', '', '', '', ''] };
+    const dr = g.drop[nm], ag = g.ages[nm], over = ag.filter((x) => x > 30).length;
+    return { key: nm, label: nm, v: g.n[i], pct: pf(g.n[i] / g.n[0]), x: [g.n[i] ? L.n(g.n[i + 1]) + ' (' + pf(g.n[i + 1] / g.n[i]) + ')' : '–', L.n(dr.still), L.n(dr.lost), ag.length ? fdays(mean(ag)) : '–', over ? { t: L.n(over), warn: true } : '–'] };
+  });
+  const box = document.createElement('div'); el.appendChild(box);
+  L.hbars(box, rows, { fmt: L.n, pill: true, name: 'Leads', nameHead: 'Stage', valHead: 'Leads reached', xcols: [{ h: 'Moved on' }, { h: 'Still in stage' }, { h: 'Lost / disqualified' }, { h: 'Avg days in stage' }, { h: 'Over 30 days' }], aria: 'Lead progression stages', onClick: (k) => pick(MK_STAGES.indexOf(k)), selected: f.fst });
+  if (box.querySelectorAll) box.querySelectorAll('.lx-hb-row').forEach((row, i) => {   /* a number in Still in stage, Lost / disqualified or Over 30 days lists those leads */
+    if (i > 2) return;
+    [[4, 'still'], [5, 'lost'], [7, 'over30']].forEach(([ci, kind]) => {
+      const c = row.children[ci]; if (!c || /^[–0]?$/.test(c.textContent.trim()) || c.textContent.trim() === '0') return;
+      const key = MK_STAGES[i] + ':' + kind;
+      c.style.cursor = 'pointer'; c.style.textDecoration = 'underline'; c.title = 'List these leads';
+      c.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); mkSet({ fdrop: f.fdrop === key ? null : key, fst: null }); });
+    });
+  });
 });
 D('mks_leads', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity', 'mql_leads_a', 'mql_leads_b'], mkLeadsCard, true);
 
@@ -302,19 +310,19 @@ D('mko_row1', ['mkt_daily', 'mkt_mql', 'lead_attr'], (el) => {
   const { w, lo, hi } = mkRange(), LD = (ATA().leads) || {}, lo2 = mkAddM(lo, -12), hi2 = mkAddM(hi, -12), ms2 = mkMsDays(lo2, hi2), today = ukd(new Date().toISOString()), c = { m: 0, p: 0, s: 0 };
   Object.keys(LD).forEach((id) => { const a = LD[id]; if (!a.cr || a.cr < lo || a.cr > hi) return; const op = a.op || a.cu; if (op === MK_PROSP) c.p += 1; else if (op === MK_STRAT) c.s += 1; else c.m += 1; });   /* by the pipeline a lead started in */
   const en = mkSum('engaged', w.got0), ml = mkSum('mql', w.got0), now = (L.rows('mkt_mql') || []).filter((r) => r.st === 'Marketing Qualified Lead'), old30 = now.filter((r) => mkDays(r.mql, today) > 30).length;
-  mkTileEl(el, 'Leads created', [['MQL', L.n(c.m)], ['Prospecting', L.n(c.p)], ['Strategic', L.n(c.s)]], 'Period', 'Leads created in the selected period, by the pipeline each started in (an MQL here is a lead that started in the MQL pipeline; a lead that moved in later is counted where it started).');
-  mkTileEl(el, 'Engaged contacts', [['Engaged', L.n(en)], ['vs last FY', mkDeltaTxt(en, mkSum('engaged', ms2))]], 'Period', 'Contacts that entered Engaged in the selected period, and the change on the same number of days into the previous financial year; a dash means last year’s figure is under 50.');
-  mkTileEl(el, 'Contacts entered MQL', [['Entered MQL', L.n(ml)], ['of Engaged', en ? L.pct(ml / en) : '–']], 'Period', 'Contacts that entered MQL in the selected period, and that number as a share of the contacts that entered Engaged in it.');
-  mkTileEl(el, 'Contacts in MQL', [['In MQL', L.n(now.length)], ['over 30 days', L.n(old30)]], 'Today', 'Contacts whose lifecycle stage is MQL today, and how many have been in it for more than 30 days.', { pill: 'Today' });
+  mkTileEl(el, 'Leads\u00A0created', [['MQL', L.n(c.m)], ['Prospecting', L.n(c.p)], ['Strategic', L.n(c.s)]], '', 'Leads created in the selected period, by the pipeline each started in (an MQL here is a lead that started in the MQL pipeline; a lead that moved in later is counted where it started).', { pill: 'Period' });   /* the non-breaking space keeps the page from turning this tile's figures into coloured blocks */
+  mkTileEl(el, 'Engaged contacts', [['Engaged', L.n(en)], ['vs last FY', mkDeltaTxt(en, mkSum('engaged', ms2))]], '', 'Contacts that entered Engaged in the selected period, and the change on the same number of days into the previous financial year; a dash means last year’s figure is under 50.', { pill: 'Period' });
+  mkTileEl(el, 'Contacts entered MQL', [['Entered MQL', L.n(ml)], ['of Engaged', en ? L.pct(ml / en) : '–']], '', 'Contacts that entered MQL in the selected period, and that number as a share of the contacts that entered Engaged in it.', { pill: 'Period' });
+  mkTileEl(el, 'Contacts in MQL', [['In MQL', L.n(now.length)], ['over 30 days', L.n(old30)]], '', 'Contacts whose lifecycle stage is MQL today, and how many have been in it for more than 30 days.', { pill: 'Today' });
 });
 D('mko_row2', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity'], (el) => {
   el.replaceChildren();
   const { lo, hi } = mkRange(), LD = (ATA().leads) || {}, cur = mkCohort(lo, hi), f = mkFilters(), today = ukd(new Date().toISOString());
   const open = Object.keys(LD).filter((id) => mkIsOpen(LD[id])), over = open.filter((id) => LD[id].cr && mkDays(LD[id].cr, today) > 30).length, noOwner = open.filter((id) => !LD[id].ow).length;
-  mkTileEl(el, 'Open MQL leads', [['open', L.n(open.length)], ['over 30 days', L.n(over)]], 'Today', 'MQL leads in an open stage today (not Qualified, Disqualified or Re-engage); over 30 days is more than 30 days since the lead was created. Click to list them.', { pill: 'Today', onClick: () => mkSet({ lst: f.lst === 'open' ? null : 'open', act: null, fst: null, fdrop: null }) });
+  mkTileEl(el, 'Open MQL leads', [['open', L.n(open.length)], ['over 30 days', L.n(over)]], '', 'MQL leads in an open stage today (not Qualified, Disqualified or Re-engage); over 30 days is more than 30 days since the lead was created. Click to list them.', { pill: 'Today', onClick: () => mkSet({ lst: f.lst === 'open' ? null : 'open', act: null, fst: null, fdrop: null }) });
   mkTileEl(el, 'No owner', L.n(noOwner), 'Open MQL leads with no owner', 'Open MQL leads whose HubSpot lead owner is empty. Click to list them.', { pill: 'Today', onClick: () => mkSet({ lst: f.lst === 'noowner' ? null : 'noowner', act: null, fst: null, fdrop: null }) });
-  mkTileEl(el, 'Activities run', [['Events', L.n(cur.groups.Events.length)], ['Webinars', L.n(cur.groups.Webinars.length)], ['Campaigns', L.n(cur.groups.Campaigns.length)]], 'Period', 'Events held, webinars (a series counts once) and campaigns that brought in leads, deals or cost in the selected period; future events are not counted until they are held.');
-  mkSpendTile(el, cur);
+  mkTileEl(el, 'Activities run', [['Events', L.n(cur.groups.Events.length)], ['Webinars', L.n(cur.groups.Webinars.length)], ['Campaigns', L.n(cur.groups.Campaigns.length)]], '', 'Events held, webinars (a series counts once) and campaigns that brought in leads, deals or cost in the selected period; future events are not counted until they are held.', { pill: 'Period' });
+  mkSpendTile(el, cur, 'Period');
 });
 /* the four activity cards: the same twelve columns; a row lists its leads in the lead list below; a webinar series and Other sources open to their rows */
 const MK_DETAIL = { Events: 'Date', Webinars: 'Attended', Campaigns: 'Type', 'Other sources': 'Lead source' };
@@ -329,6 +337,7 @@ const mkActCard = (el, group) => {
   cols[0].f = (r) => (r.foot ? r.name : r.sess ? '↳ ' + r.name : (r.series ? (actOpen.has(r.id) ? '▾ ' : '▸ ') : '') + r.name);
   const tot = Object.assign({}, cur.rows.find((x) => x.group === group), { name: other ? 'Total' : 'Total (' + L.n(top.length) + ')', foot: true });
   L.table(el, cols, rows, { foot: tot, sel: (r) => !r.foot && r.id === sel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } mkSet({ act: sel === r.id ? null : r.id, lst: null, fst: null, fdrop: null }); } });
+  mkRoiTitle(el);
 };
 const MK_CARD_SRC = ['act_events', 'mkt_activity', 'lead_attr', 'deal_lead'];
 D('tbl_act_events', MK_CARD_SRC, (el) => mkActCard(el, 'Events'), true);
@@ -336,3 +345,9 @@ D('tbl_act_webinars', MK_CARD_SRC, (el) => mkActCard(el, 'Webinars'), true);
 D('tbl_act_campaigns', MK_CARD_SRC, (el) => mkActCard(el, 'Campaigns'), true);
 D('tbl_act_other', MK_CARD_SRC, (el) => mkActCard(el, 'Other sources'), true);
 D('mko_leads', ['lead_attr', 'deal_lead', 'act_events', 'mkt_activity', 'mql_leads_a', 'mql_leads_b'], mkLeadsCard, true);
+/* Lead label: the MQL leads created in the period by their own HubSpot lead label (Hot, Warm, Cold, or No label): every MQL lead is in exactly one slice */
+D('mko_lab', ['lead_attr', 'lead_labels'], (el) => {
+  const { lo, hi } = mkRange(), LD = (ATA().leads) || {}, LB = L.rows('lead_labels') || {}, m = new Map();
+  Object.keys(LD).forEach((id) => { const a = LD[id]; if (!a.mq || !a.cr || a.cr < lo || a.cr > hi) return; const k = { H: 'Hot', W: 'Warm', C: 'Cold' }[LB[id]] || 'No label'; m.set(k, (m.get(k) || 0) + 1); });
+  L.donut(el, ['Hot', 'Warm', 'Cold', 'No label'].filter((k) => m.get(k)).map((k) => ({ key: k, label: k, v: m.get(k) })), { fmt: L.n, name: 'MQL leads', centre: 'MQL leads', aria: 'Lead label of the MQL leads created in the period' });
+}, true);

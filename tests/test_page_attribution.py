@@ -146,7 +146,7 @@ PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actu
 def test_the_whole_switch_over_applies_and_is_idempotent():
     out = PA.apply(PAGE)
     h, s0, s1, s2 = out["html"], out["scripts"][0], out["scripts"][1], out["scripts"][2]
-    assert "tbl_camp" not in h and 'data-draw="tbl_act_events"' in h and 'data-draw="tbl_activity"' not in h and "<h2>Contact Detail" not in h
+    assert "tbl_camp" not in h and 'data-draw="tbl_act_events"' in h and 'data-draw="tbl_activity"' not in h
     assert '"activity-performance"' in s1 and '"lead-source-group"' in s1 and s1.count('"a-note"') == 1
     assert "D('tbl_act_events'" in s2 and "otherwise the contact" not in s2 and "campName(LA(r).d2)" in s2
     assert "(sample *)" not in h and 'data-draw="pr2_tiles"' in h and 'data-draw="tbl_prcamp"' in h and "As of today" in h and "tbl-prcamp-s" in h
@@ -174,19 +174,16 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert sv.index("ch-mkmqlt") < sv.index("ch-mkacts") < sv.index("ch-mkprog") < sv.index("ch-mkcap") < sv.index("tbl-mkleadsum") and sv.count("lx-tiles six r4w mid") == 2
     assert "mks_asof" not in h and "As of" not in mk and 'id="ch-mkcapx"' not in h and 'data-draw="mks_cap"' not in h and 'data-draw="mks_leads"' in sv
     assert all(x not in sv for x in ("tbl-mkleads-l", "ch-mkrolecl", 'id="ch-mkchan"', "ch-mklife", "ch-mklab", "Stage Movement"))
-    # Operational: the agreed order; four cards; one lead list; three equal charts; one lead label chart; the contact section collapsed with pairs
+    # Operational: the agreed order; four cards; section c as on live v22 with the new Lead label; contact blocks as on live v22 (no wrapper, no expander)
     ov = mk[mk.index('<div data-v-ops>'):]
-    assert re.findall(r"<h2[^>]*>([^<]*)", ov) == ["What came in, and what needs doing?", "Which activities worked? ", "Which leads are behind these numbers?", "Where did leads come from, and how good are they?", "Who are we reaching?"]
-    assert ov.index("mko_row1") < ov.index("mko_row2") < ov.index("tbl_act_events") < ov.index("tbl_act_webinars") < ov.index("tbl_act_campaigns") < ov.index("tbl_act_other") < ov.index("mko_leads") < ov.index("mko-three") < ov.index("<details")
-    assert ov.count('id="ch-mklab"') == 1 and "Lead label of current MQLs" not in h and "ch-mkllab" not in h and "tbl-mkleads\"" not in h and 'data-draw="mk_tiles"' not in h and 'data-draw="tbl_activity"' not in h and "Detail" not in "".join(re.findall(r"<h3>[^<]*", ov))
-    three = ov[ov.index("mko-three"):ov.index("<h2>Who are we reaching?")]
-    assert three.count('class="lx-card"') == 3 and all(x in three for x in ("ch-mkgroup", "ch-mkform", "ch-mklab"))
-    fold = ov[ov.index("<details"):]
-    assert 'class="lx-card wide lx-cfold"' in fold and " open" not in fold.split(">")[0] and fold.count('class="mkr-pair"') == 3
-    order = [m for m in re.findall(r'id="(ch-mklife|ch-mkchan|tbl-mkstage|ch-mkstage|ch-mkrolec|tbl-mkmql)"', fold)]
-    assert order == ["ch-mklife", "ch-mkchan", "tbl-mkstage", "ch-mkstage", "ch-mkrolec", "tbl-mkmql"] and "Contacts by source" in fold and "Contacts entered MQL" in fold and "Job role" in fold and "Contact funnel (contacts)" in fold
-    assert "Needed per month (rest of FY)" in s2 and "Engaged % of New" in s2 and "mkMonthsLeft" in s2 and "'Hot | Warm | Cold'" in s2
-    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and "#ch-mkacts .lx-scroll{max-height:none}" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
+    assert re.findall(r"<h2[^>]*>([^<]*)", ov) == ["What came in, and what needs doing?", "Which activities worked? ", "Where did leads come from, and how good are they?", "Which leads are behind these numbers?", "Contact Detail"]
+    assert ov.index("mko_row1") < ov.index("mko_row2") < ov.index("tbl_act_events") < ov.index("tbl_act_webinars") < ov.index("tbl_act_campaigns") < ov.index("tbl_act_other") < ov.index("ch-mklab") < ov.index("ch-mkgroup") < ov.index("ch-mkform") < ov.index("ch-mkrolec") < ov.index("mko_leads") < ov.index("tbl-mkstage") < ov.index("ch-mkstage") < ov.index("ch-mklife") < ov.index("ch-mkchan") < ov.index("tbl-mkmql")
+    assert ov.count('id="ch-mklab"') == 1 and 'data-draw="mko_lab"' in ov and "Lead label of current MQLs" not in h and "ch-mkllab" not in h and "<details" not in ov and "mko-three" not in h and "mkr-pair" not in h and "Who are we reaching?" not in h
+    assert "<h3>Contacts by stage (contact-level)" in ov and "<h3>Conversion funnel" in ov and "<h3>Contacts entering each stage" in ov and "<h3>Contacts by source" in ov and "<h3>Who is being reached, by job role (contact-level)" in ov and "<h3>MQL contacts (contact-level)" in ov
+    assert ov.count("mk-fit") >= 7 and "mk-fit" in sv
+    assert "{ h: 'Per month' }" in s2 and "Needed per month (rest of FY)" not in s2 and "Engaged % of New" in s2 and "mkMonthsLeft" in s2 and "'Hot | Warm | Cold'" in s2
+    assert 'class="note">MQL leads created in the period: how many reached each stage' in sv
+    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
     assert PA.apply(out) == out
 
 
@@ -210,7 +207,7 @@ def test_nothing_is_written_when_an_old_text_is_missing():
 NODE_MKS = r"""
 const data = %DATA%;
 class El {
-  constructor(tag) { this.tag = tag; this.children = []; this._t = ''; this.style = {}; this.className = ''; this.id = ''; this.title = ''; this.handlers = {}; }
+  constructor(tag) { this.tag = tag; this.children = []; this._t = ''; this.style = {}; this.className = ''; this.id = ''; this.title = ''; this.handlers = {}; this.dataset = {}; }
   set textContent(v) { this._t = String(v); this.children = []; }
   get textContent() { return this._t + this.children.map((c) => c.textContent).join(''); }
   set innerHTML(v) { this.children = (String(v).match(/<(span|b)\b/g) || []).map(() => new El('span')); }
@@ -245,12 +242,15 @@ const atLbl = (f, v) => (v ? 'L:' + v : '');
 const drawFunnel = (el, cols, o) => { el.funnel = { cols: cols.map((c) => [c.label, c.n, c.sub, c.conv]), o }; };
 const lt = {}; L.table = (box, cols, rows, o) => { (lt[box.id || 'x'] = lt[box.id || 'x'] || []).push({ cols, rows, o }); box.tbl = { cols, rows, o }; };
 const mkCoh = () => ({}); document.getElementById = () => null;
+const fdays = (x) => Math.round(x) + ' days'; d3.mean = (a) => a.reduce((s, x) => s + x, 0) / a.length;
+L.hbars = (box, rows, o) => { box.hb = { rows, o }; }; L.donut = (box, rows, o) => { box.dn = { rows, o }; };
 %JS%
 const tiles = (name) => { const el = new El('section'); draws[name](el); return el.children.map((t) => [t.children[0].textContent, t.children[1].children.length ? t.children[1].children[0].children.map((k) => k.children[0].textContent + ' ' + k.children[1].textContent).join(' | ') : t.children[1].textContent, t.children[2].textContent, t.title]); };
 const cell = (c, r) => c.f(r) + (c.f2 && c.f2(r) ? ' / ' + c.f2(r) : '');
 const dump = (t) => ({ heads: t.cols.map((c) => c.h), rows: t.rows.map((r) => t.cols.map((c) => cell(c, r))), foot: t.o.foot ? t.cols.map((c) => cell(c, t.o.foot)) : null });
 const leads = () => { const el = new El('div'); draws['mks_leads'](el); const tb = el.children.filter((c) => c.tbl)[0]; return { chips: el.children[0].textContent, note: el.children[1].textContent, rows: tb ? tb.tbl.rows.map((r) => [r.id, r.nm, r.cn, r.group, r.actName, r.owner, r.st, r.pum, r.deal, r.wonAmt]) : [], heads: tb ? tb.tbl.cols.map((c) => c.h) : [] }; };
-const out = { vol: tiles('mks_row1'), money: tiles('mks_row2'), ops1: tiles('mko_row1'), ops2: tiles('mko_row2') };
+const lab = new El('div'); draws['mko_lab'](lab);
+const out = { lab: lab.dn.rows.map((r) => [r.label, r.v]), vol: tiles('mks_row1'), money: tiles('mks_row2'), ops1: tiles('mko_row1'), ops2: tiles('mko_row2') };
 const box = new El('div'); draws['mks_acts'](box);
 out.top = box.children[0].textContent; out.outside = box.children[box.children.length - 1].textContent; out.summary = dump(box.children[1].tbl); out.openLink = box.children[1].tbl.cols[0].f2(box.children[1].tbl.rows[0]);
 const sumRows = box.children[1].tbl.rows;
@@ -258,7 +258,7 @@ out.l0 = leads();
 params.ldact = null; box.children[1].tbl.o.onRow(sumRows[0]); out.l_events = leads(); out.chip_events = params.ldact;
 const box2 = new El('div'); draws['mks_acts'](box2); box2.children[1].tbl.o.onRow(sumRows[0]); out.cleared = params.ldact;   /* redrawn with the filter set: the same click clears it */
 const box3 = new El('div'); draws['mks_acts'](box3); box3.children[1].tbl.o.onRow(sumRows[3]); out.l_other = leads(); params.ldact = null;
-const pg = new El('div'); draws['mks_prog'](pg); out.fun = pg.funnel.cols; out.funOpts = Object.keys(pg.funnel.o); out.drops = pg.children.filter((c) => /^MQL|^SQL|^Opportunity/.test(c.textContent)).map((c) => c.textContent); out.nonmql = pg.children[pg.children.length - 1].textContent;
+const pg = new El('div'); draws['mks_prog'](pg); out.fun = pg.funnel.cols; out.funOpts = Object.keys(pg.funnel.o); out.stages = pg.children.filter((c) => c.hb)[0].hb.rows.map((r) => [r.key, r.v, r.pct, ...r.x.map((x) => (x && x.t) || x)]); out.stageHead = pg.children.filter((c) => c.hb)[0].hb.o.xcols.map((x) => x.h); out.nTextLines = pg.children.filter((c) => !c.hb && c.textContent).length;
 pg.funnel.o.onClick(1); out.l_sql = leads(); params.ldst = null;
 params.lddrop = 'MQL:lost'; out.l_lost = leads(); params.lddrop = null;
 params.ldact = 'Events'; params.ldst = 'SQL'; out.l_both = leads(); params.ldact = null; params.ldst = null;
@@ -338,8 +338,10 @@ def test_marketing_summary_and_operational_draws_agree_on_synthetic_data():
     assert "Future Show" not in str(out["rows"]) and all("Detail" not in h for k in ops for h in ops[k]["heads"])
     # Lead progression: stages with counts, conversion between them, drop-offs split, the same definitions as the list
     assert [c[:2] for c in out["fun"]] == [["MQL 5", 5], ["SQL 3", 3], ["Opportunity 3", 3], ["Won 2", 2]] and out["fun"][0][3] == 0.6 and "onClick" in out["funOpts"]
-    assert out["drops"][0].startswith("MQL → SQL: 60% moved on · 2 didn’t: 1 still in MQL, 1 lost / disqualified") and out["drops"][2].startswith("Opportunity → Won: 67% moved on · 1 didn’t: 1 still open, 0 all deals lost")
-    assert out["nonmql"] == "Tiles and table also include 1 deal (1 won) from non-MQL leads."
+    assert out["stageHead"] == ["Moved on", "Still in stage", "Lost / disqualified", "Avg days in stage", "Over 30 days"] and out["nTextLines"] == 0
+    assert [r[:3] for r in out["stages"]] == [["MQL", 5, "100%"], ["SQL", 3, "60%"], ["Opportunity", 3, "60%"], ["Won", 2, "40%"]] and out["stages"][0][3].startswith("3 (60%)") and out["stages"][0][4] == "1" and out["stages"][0][5] == "1"
+    assert out["stages"][2][3].startswith("2 (67%)") and out["stages"][2][4] == "1" and out["stages"][3][3:] == ["", "", "", "", ""]
+    assert sum(v for _, v in out["lab"]) == 5   # every MQL lead created in the period, including No label
     # the lead list and its filters
     H = ["Lead", "Company", "Created", "Activity type", "Activity", "Owner", "Stage now", "PuM", "Deal", "Won value"]
     assert out["l0"]["heads"] == H and out["l0"]["chips"] == "No filters" and out["l0"]["note"] == "5 MQL leads created in the period" and [r[0] for r in out["l0"]["rows"]] == ["10", "9", "4", "2", "1"]
@@ -350,9 +352,9 @@ def test_marketing_summary_and_operational_draws_agree_on_synthetic_data():
     assert out["l_both"]["note"] == "2 leads · Events · reached SQL" and sorted(r[0] for r in out["l_both"]["rows"]) == ["1", "2"] and out["l_both"]["chips"].count("✕") == 2 and "Reset" in out["l_both"]["chips"]
     assert out["l_open"]["note"] == "4 leads · Open MQL leads" and sorted(r[0] for r in out["l_open"]["rows"]) == ["1", "10", "2", "9"] and out["l_noowner"]["note"] == "2 leads · Open MQL leads with no owner" and out["opsLeads"] == "5 MQL leads created in the period"
     # Operational tiles
-    o1 = {t[0].replace("Today", ""): t for t in out["ops1"]}
+    o1 = {t[0].replace("Today", "").replace("Period", "").replace("\u00a0", " "): t for t in out["ops1"]}
     assert o1["Leads created"][1] == "6 MQL | 3 Prospecting | 2 Strategic" and o1["Engaged contacts"][1] == "752 Engaged | – vs last FY" and o1["Contacts entered MQL"][1] == "150 Entered MQL | 20% of Engaged" and o1["Contacts in MQL"][1] == "2 In MQL | 1 over 30 days"
-    o2 = {t[0].replace("Today", ""): t for t in out["ops2"]}
+    o2 = {t[0].replace("Today", "").replace("Period", ""): t for t in out["ops2"]}
     assert o2["Open MQL leads"][1] == "4 open | 4 over 30 days" and o2["No owner"][1] == "2" and o2["No owner"][2] == "Open MQL leads with no owner" and o2["Activities run"][1] == "1 Events | 1 Webinars | 2 Campaigns" and o2["Spend vs return"][1] == money["Spend vs return"][1]
 
 
@@ -362,7 +364,7 @@ def test_cost_ratios_use_costed_activities_only():
     data["mkt_activity"] = {"items": [{"code": "wessex-webinar", "cost": 275, "date": "2026-11-15"}]}      # a cost on an activity with no leads in the period
     out = _run_mks(data)
     rows = {r[0].split(" /")[0]: r for r in out["summary"]["rows"]}
-    assert out["summary"]["foot"][8:] == ["£275", "no leads", "no deals", "0×"]           # not £275 divided by every lead, deal and £ won
-    assert rows["Campaigns"][8:] == ["£275", "no leads", "no deals", "0×"] and rows["Events"][8:] == ["–", "–", "–", "–"]
+    assert out["summary"]["foot"][8:] == ["£275", "no leads", "no deals", "–"]           # not £275 divided by every lead, deal and £ won
+    assert rows["Campaigns"][8:] == ["£275", "no leads", "no deals", "–"] and rows["Events"][8:] == ["–", "–", "–", "–"]
     money = {t[0]: t for t in out["money"]}
-    assert money["Spend vs return"][1] == "£275 Spent | £0 Won | -100% ROI"              # (the page prints a true minus sign) the return is the won value of the costed activities; ROI % = (Won − Spent) ÷ Spent
+    assert money["Spend vs return"][1] == "£275 Spent | £0 Won | – ROI"              # (the page prints a true minus sign) the return is the won value of the costed activities; ROI % = (Won − Spent) ÷ Spent

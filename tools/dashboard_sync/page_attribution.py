@@ -741,9 +741,10 @@ def apply_v9(page):
 # ---- tenth pass (Marketing page, refinements): the Summary's SQLs, Spend vs return and Best channel tiles, Contacts needed without the two large figures, Lead progression with drop-offs, a lead list that the Activity summary and
 # the funnel filter; Operational rebuilt in the agreed order (eight tiles, four activity cards, the lead list, three charts, the collapsed contact section); the code is mkt_summary.js
 MARK_MKS3 = "/*ATTR-MKS3*/"
-NOTE_PROGRESSION3 = [["Shows", "the MQL leads created in the selected period as they move MQL → SQL → Opportunity → Won. Between stages: the share that moved on. Under the funnel: those that did not, split into still in that stage and lost / disqualified."],
-                     ["Definitions", "SQL means a call has been scheduled (Discovery Call Scheduled, Completed or Qualified) or the lead has a Sales Pipeline deal. Opportunity is a lead with a Sales Pipeline deal whose primary lead it is; Won a lead with a won deal. Lost / disqualified: the lead is Disqualified, Unqualified or Lost; at Opportunity, every deal is lost. The tiles and the Activity summary count deals, and also include deals from non-MQL leads; the line under the funnel gives the difference."],
-                     ["Click", "a stage, or a count under the funnel, to list those leads in Which leads are behind these numbers?"]]
+NOTE_PROGRESSION3 = [["Shows", "the MQL leads created in the selected period as they move MQL → SQL → Opportunity → Won: how many reached each stage, how many moved on, and where the rest stopped."],
+                     ["Definitions", "Still in stage: the lead is still open in that stage. Lost / disqualified: the lead is Disqualified, Unqualified or Lost; at Opportunity, every deal is lost. Avg days in stage and Over 30 days: how long the leads still in the stage have been in their current stage, as on Origination, Leads by stage."],
+                     ["Note", "The tiles and the Activity summary count every deal credited to a lead created in the period, so they also include deals from non-MQL leads, which this funnel does not."],
+                     ["Click", "a number in Still in stage, Lost / disqualified or Over 30 days, or a stage name, to list those leads under Which leads are behind these numbers?"]]
 NOTE_ACTS3 = [["Shows", "Events, Webinars and Campaigns (every campaign code, Lead Source Detail 2, on a lead created in the selected period in any pipeline, or with cost in it), and Other sources: leads with no event, webinar or campaign (website, outbound, referrals). The Total equals the tiles and the four Operational activity cards. Calculated by Atlas from HubSpot; monday gives Cost only."],
               NOTE_ACTS[1], NOTE_ACTS[2],
               ["Click", "a row to list its leads in Which leads are behind these numbers? (click it again to clear); Open in Operational opens its card. Headings sort."]]
@@ -757,11 +758,12 @@ NOTE_CARDS = {"ops-events": NOTE_CARD("Events: HubSpot marketing events held in 
               "ops-campaigns": NOTE_CARD("Campaigns: every other campaign code that brought in leads, deals or cost in the period.", "Type is the lead source category."),
               "ops-other-sources": NOTE_CARD("Other sources (no campaign recorded): leads with no campaign code, in one row for each lead source category, collapsed to one row. It is the Summary’s Other sources row.", "Lead source is the lead source category.")}
 NOTE_OPS_LEADS = [["Shows", "the MQL leads created in the selected period; click an activity row (all pipelines), Open MQL leads or No owner to list those instead. Filters combine; Reset clears them. The same list as on the Summary."]]
-MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin-bottom:0}#ch-mkacts .lx-scroll{max-height:none}#ch-mkcap{min-height:0}'
-              '.mko-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 12px}.mko-three>.lx-card{min-height:360px;margin:0}@media (max-width:1099px){.mko-three{grid-template-columns:minmax(0,1fr)}}'
-              '.mkr-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 12px}.mkr-pair>.lx-card{height:100%;margin:0}#mko-reach .lx-scroll{max-height:none}@media (max-width:899px){.mkr-pair{grid-template-columns:minmax(0,1fr)}}</style>\n')
+MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin-bottom:0}#ch-mkcap{min-height:0}'
+              '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
+              '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
+              '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}</style>\n')
 CAP_OLD_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }]"
-CAP_NEW_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }, { h: 'Needed per month (rest of FY)' }]"
+CAP_NEW_X = "xcols: [{ h: 'Needed' }, { h: 'Cover' }, { h: 'Per month' }]"
 CAP_OLD_ROW = "x: [nd === null ? '\\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\\u2013'] })"
 CAP_NEW_ROW = "x: [nd === null ? '\\u2013' : L.n(Math.ceil(nd)), nd ? L.pct(v / nd) : '\\u2013', nd === null ? '\\u2013' : L.n(Math.ceil(nd / mkMonthsLeft()))] })"
 CHAN_OLD_ROW = "x: [L.n(e.get(k) || 0), L.n(q.get(k) || 0), n.get(k) ? L.pct((q.get(k) || 0) / n.get(k)) : '\\u2013', { t: a.join(' \\u00B7 '), hwc: [['Hot', a[0]], ['Warm', a[1]], ['Cold', a[2]]] }] }; }).filter((r) => r.v || r.x[1] !== '0')"
@@ -798,7 +800,7 @@ def apply_v10(page):
     s2 = s2[:a] + MKT_SUMMARY_JS + s2[b:]
     if "const mkMonthsLeft" not in s2:
         s2 = _once(s2, "const mkCapCalc = ", MONTHS_LEFT_JS + "const mkCapCalc = ", "the contacts-needed calculation")
-    if "Needed per month (rest of FY)" not in s2:
+    if "{ h: 'Per month' }" not in s2:
         s2 = _once(s2, CAP_OLD_X, CAP_NEW_X, "the contacts-needed columns")
         s2 = _once(s2, CAP_OLD_ROW, CAP_NEW_ROW, "the contacts-needed rows")
     if "Engaged % of New" not in s2:
@@ -827,28 +829,38 @@ def apply_v10(page):
         a = html.index("<h2>Marketing Performance ", ops)
         b = html.index("</div>\n</div>\n", html.index('id="tbl-mkmql"', a)) + len("</div>\n</div>\n")
         body = html[a:b]
-        c = {k: _card(body, v) for k, v in {"stage": "tbl-mkstage", "fun": "ch-mkstage", "grp": "ch-mkgroup", "form": "ch-mkform", "role": "ch-mkrolec", "chan": "ch-mkchan", "life": "ch-mklife", "lab": "ch-mklab"}.items()}
+        c = {k: _card(body, v) for k, v in {"stage": "tbl-mkstage", "fun": "ch-mkstage", "grp": "ch-mkgroup", "form": "ch-mkform", "role": "ch-mkrolec", "chan": "ch-mkchan", "life": "ch-mklife"}.items()}
         mql = _card_nav(body, "tbl-mkmql")
-        plain = lambda x: re.sub(r'class="lx-card[^"]*"', 'class="lx-card"', x, count=1)   # noqa: E731
-        fun = c["fun"].replace("<h3>Conversion funnel", "<h3>Contact funnel (contacts)", 1)
-        role = c["role"].replace("<h3>Who is being reached, by job role (contact-level)", "<h3>Job role", 1)
-        mql = mql.replace("<h3>MQL contacts (contact-level)", "<h3>Contacts entered MQL", 1)
+        fill = lambda x: re.sub(r'class="lx-card[^"]*"', 'class="lx-card fillh"', x, count=1)   # noqa: E731
         chan = c["chan"].replace("<h3>Channel performance (contacts)", "<h3>Contacts by source", 1)
         src = "act_events mkt_activity lead_attr deal_lead"
         card = lambda title, note, cid, draw: ('<div class="lx-grid">\n<div class="lx-card wide"><h3>%s <span class="lx-i" data-note="%s"></span></h3><div class="lx-ch" id="%s" data-draw="%s" data-source="%s"></div></div>\n</div>\n' % (title, note, cid, draw, src))   # noqa: E731
-        pair = lambda x, y: '<div class="mkr-pair">\n%s\n%s\n</div>\n' % (plain(x), plain(y))   # noqa: E731
+        lab = ('<div class="lx-card"><h3>Lead label: MQL leads created in the period <span class="lx-i" data-note="lead-label-mql-leads"></span></h3>'
+               '<div class="lx-ch" id="ch-mklab" data-draw="mko_lab" data-source="lead_attr lead_labels"></div></div>')
         new_body = ('<h2>What came in, and what needs doing?</h2>\n'
                     '<section class="lx-tiles six r4w mid" aria-label="Leads and contacts" data-draw="mko_row1" data-source="mkt_daily mkt_mql lead_attr"></section>\n'
                     '<section class="lx-tiles six r4w mid" aria-label="Open leads and activities" data-draw="mko_row2" data-source="lead_attr deal_lead act_events mkt_activity"></section>\n'
                     '<h2 id="sec-camp">Which activities worked? <span class="lx-i" data-note="activity-performance"></span></h2>\n'
                     + card("Events", "ops-events", "tbl-act-events", "tbl_act_events") + card("Webinars", "ops-webinars", "tbl-act-webinars", "tbl_act_webinars")
                     + card("Campaigns", "ops-campaigns", "tbl-act-campaigns", "tbl_act_campaigns") + card("Other sources (no campaign recorded)", "ops-other-sources", "tbl-act-other", "tbl_act_other")
+                    + '<h2>Where did leads come from, and how good are they?</h2>\n<div class="lx-grid two">\n%s\n%s\n</div>\n<div class="lx-grid two">\n%s\n%s\n</div>\n' % (lab, c["grp"], c["form"], c["role"])
                     + '<h2>Which leads are behind these numbers?</h2>\n<div class="lx-grid">\n<div class="lx-card wide"><h3>Leads <span class="lx-i" data-note="ops-leads"></span></h3>'
                       '<div class="lx-ch" id="tbl-mkleadops" data-draw="mko_leads" data-source="lead_attr deal_lead act_events mkt_activity mql_leads_a mql_leads_b"></div></div>\n</div>\n'
-                    + '<h2>Where did leads come from, and how good are they?</h2>\n<div class="mko-three">\n%s\n%s\n%s\n</div>\n' % (plain(c["grp"]), plain(c["form"]), plain(c["lab"]))
-                    + '<h2>Who are we reaching?</h2>\n<details class="lx-card wide lx-cfold" id="mko-reach"><summary><b>Contact-level figures</b> <span class="lx-ctxp">stages, funnel, sources and job role</span></summary>\n'
-                    + pair(c["life"], chan) + pair(c["stage"], fun) + pair(role, mql) + '</details>\n')
+                    + '<div class="lx-grid">\n%s %s\n</div>\n<div class="lx-grid two">\n%s\n%s\n</div>\n' % (c["stage"], c["fun"], fill(c["life"]), fill(chan))
+                    + '<h2>Contact Detail</h2>\n<div class="lx-grid">\n%s\n</div>\n' % mql)
         html = html[:a] + new_body + html[b:]
+    for cid in ("ch-mkacts", "tbl-mkleadsum", "tbl-mkleadops", "tbl-act-events", "tbl-act-webinars", "tbl-act-campaigns", "tbl-act-other", "ch-mkgroup", "ch-mkform"):
+        html = re.sub(r'<div class="lx-ch(?: mk-fit)?(?: mk-leads)?" id="%s"' % re.escape(cid), '<div class="lx-ch mk-fit%s" id="%s"' % (" mk-leads" if cid.startswith("tbl-mklead") else "", cid), html)
+    # Lead progression: one subtitle line under the card title, as on Origination
+    sub = '<p class="note">MQL leads created in the period: how many reached each stage, how many moved on, and where the rest stopped. Click a number to list those leads.</p>'
+    m = re.search(r'<h3>Lead progression[^<]*(?:<span[^>]*></span>)?</h3>', html)
+    if m and sub not in html:
+        html = html[:m.end()] + sub + html[m.end():]
+    pm = '["Per month", "the contacts needed for the rest of the financial year divided by the months left in it, this one included."]'
+    mm = re.search(r'"contacts-needed-to-hit-the-mql-target": \[\[.*?\]\](?=,)', s1, re.S)
+    if mm and "Per month" not in mm.group(0):
+        s1 = s1[:mm.end() - 1] + "," + pm + "]" + s1[mm.end():]
+    s1 = _set_note(s1, "lead-label-mql-leads", [["Shows", "the MQL leads created in the period by their lead label (Hot, Warm, Cold or No label) as set in HubSpot today. Every MQL lead is counted, so the total equals the MQL leads created figure."]])
     scripts[n1], scripts[n2] = s1, s2
     return dict(page, html=html, scripts=scripts)
 
