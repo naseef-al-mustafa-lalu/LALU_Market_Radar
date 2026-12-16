@@ -377,7 +377,7 @@ const mkActCard = (el, group) => {
   const nm = (r) => (group === 'Campaigns' ? String(r.name).replace(/^Email\s*-\s*/i, '') : r.name);   /* the Type column already says Email */
   cols[0].f = (r) => (r.foot ? r.name : r.sess ? '↳ ' + nm(r) : (r.series ? (actOpen.has(r.id) ? '▾ ' : '▸ ') : '') + nm(r));
   const tot = Object.assign({}, cur.rows.find((x) => x.group === group), { name: other ? 'Total' : 'Total (' + L.n(top.length) + ')', foot: true });
-  L.table(el, cols, rows, { foot: tot, sel: (r) => !r.foot && r.id === sel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); } mkSet({ act: sel === r.id ? null : r.id, lst: null, fst: null, fdrop: null }); } });
+  L.table(el, cols, rows, { foot: tot, sel: (r) => !r.foot && r.id === sel, onRow: (r) => { if (r.foot) return; if (r.series) { if (actOpen.has(r.id)) actOpen.delete(r.id); else actOpen.add(r.id); if (group === 'Webinars') { mkActCard(el, group); return; } } mkSet({ act: sel === r.id ? null : r.id, lst: null, fst: null, fdrop: null }); } });
   mkRoiTitle(el);
 };
 const MK_CARD_SRC = ['act_events', 'mkt_activity', 'lead_attr', 'deal_lead'];
