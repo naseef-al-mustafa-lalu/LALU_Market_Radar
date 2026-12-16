@@ -19,7 +19,7 @@ def test_portfolio_tiles_get_the_year():
     pages = {"Portfolio": {"script": PORTFOLIO}}
     cs_bind.yearly_portfolio(pages)
     s = pages["Portfolio"]["script"]
-    for what in ("yTxt(yS(P.tot))", "yTxt(yS(P.comp))", "yTxt(yS(P.rej))", "yTxt(yFee + '%')", "Math.round(yS(P.gross))"):
+    for what in ("yTxt(yS(P.tot))", "yTxt(yS(P.comp))", "yTxt(yS(P.rej))", "yTxt(yFee + '%')", "yS(P.gross) + yS(P.credit)", "tile('Net revenue'"):
         assert what in s, what
     with pytest.raises(AssertionError):
         cs_bind.yearly_portfolio({"Portfolio": {"script": "nothing here"}})

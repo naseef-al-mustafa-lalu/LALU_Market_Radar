@@ -100,3 +100,10 @@ def test_the_stage_comparison_counts_added_removed_renamed_and_trimmed():
     assert summary["dq_added"] == 1 and summary["not_in_commercial_issues"] == 1 and summary["not_in_commercial_report_deals"] == 7 and summary["figures_changed"]["overview"] == 2
     assert out["profile_keys"]["changed_only_by_trimming_or_case"] == ["p_ B3", "p_a1"] and summary["profile_keys_trim_only"] == 2
     assert all("name" not in summary and "company" not in str(summary) for _ in [0])
+
+
+def test_a_practice_amount_is_net_of_credit_notes_and_rounds_once(monkeypatch):
+    from src.cs import datasets, figures
+    c = pd.DataFrame({"Deal ID": ["1", "2", "2", "3"], "practice": ["A1", "A1", "A1", "A2"], "month": ["2026-10", "2026-10", "2026-10", "2026-11"], "amount": [-100.0, -50.5, -50.5, 20.0]})
+    monkeypatch.setattr(figures, "credit_notes", lambda d, settings: c)
+    assert datasets.credit_by_practice(None, {}) == {("A1", "2026-10"): -150.5}      # a deal counted once; only negative Amounts offset revenue

@@ -285,13 +285,14 @@ def monthly(d, s, P, settings):
     months = sorted({m for m in rep["month"] if m and first <= m <= today[:7]})
     ty_names = [("Health Assessment" if g == "DWP – Health Assessment" else g) for g in TYPE_ORDER]
     out = {}
+    credits = credit_by_practice(d, settings)
     for i, m in enumerate(months):
         prev = months[i - 1] if i and months[i - 1] == (pd.Timestamp(m + "-01") - pd.DateOffset(months=1)).strftime("%Y-%m") else None
-        out[m] = _month(d, s, rep, m, prev, today, settings, partial=(m == today[:7]), ty_names=ty_names)
+        out[m] = _month(d, s, rep, m, prev, today, settings, partial=(m == today[:7]), ty_names=ty_names, credits=credits)
     return {"months": months, "tyNames": ty_names, "by": out}
 
 
-def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
+def _month(d, s, rep, m, prev, today, settings, partial, ty_names, credits=None):
     a = figures.activity(d, m, today, settings)
     ap = figures.activity(d, prev, today, settings) if prev else None
     sv = figures.services(s, today, m)
@@ -320,10 +321,11 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names):
     prev_type = rep[rep["month"] == prev].drop_duplicates("Deal ID")["type_group"].value_counts() if prev else pd.Series(dtype=int)
     types = sorted([[g, *a["type_fee"].get(g, [0, 0, 0]), int(prev_type.get(g, 0)), a["type_revenue"].get(g, 0)] for g in TYPE_ORDER if g in a["type_fee"] or g in prev_type],
                    key=lambda r: -(r[1] + r[2] + r[3]))
+    credits = credits if credits is not None else credit_by_practice(d, settings)
     byp = rep[(rep["month"] == m) & (rep["practice"] != "")].drop_duplicates(["Deal ID", "practice"])
     pm = {}
     for c, g in byp.groupby("practice"):
-        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum())), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER}), int((g["fee"] == "Yes").sum()), round(float(g["amount"][g["amount"] >= 0].sum()), 2)]   # [6]: the exact amount, so a year adds exact figures and rounds once
+        row = [len(g), pct(int((g["fee"] == "Yes").sum()), len(g)), figures.avg_tat(g), half_up(float(g["amount"][g["amount"] >= 0].sum()) + credits.get((c, m), 0.0)), sorted({TYPE_ORDER.index(x) for x in g["type_group"] if x in TYPE_ORDER}), int((g["fee"] == "Yes").sum()), round(float(g["amount"][g["amount"] >= 0].sum()) + credits.get((c, m), 0.0), 2)]   # [6]: the exact amount, so a year adds exact figures and rounds once
         pm[c] = row
     return {"meta": {"monthLabel": f"{name} {year}" + to_date, "monthName": name, "prevShort": pshort, "prevName": MONTH_NAME[int(prev[5:]) - 1] if prev else "", "selShort": short, "partial": partial, "prev": prev},
             "kpis": kpis, "reportKpis": report_kpis, "types": types,
@@ -432,6 +434,16 @@ def dq_link(portals, obj, rid, issue):
     return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
 
 
+def credit_by_practice(d, settings):
+    """{(practice, month): the credit notes (negative Amounts) raised for the practice in the month}: they offset its revenue, so every practice amount is net, as the Overview's Net revenue is."""
+    c = figures.credit_notes(d, settings)
+    if not len(c):
+        return {}
+    c = c[c["practice"] != ""].drop_duplicates(["Deal ID", "practice"])
+    c = c[c["amount"] < 0]
+    return {k: float(v) for k, v in c.groupby(["practice", "month"])["amount"].sum().items()}
+
+
 def _nm(code, fallback):
     """The practice's one name (names.name_of): Commercial, else NHS; the fallback only when the code has neither."""
     return names.name_of(code, practice.clean_name(fallback))
@@ -468,13 +480,14 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows):
     churn_of = {c: (g["Churn Reason"].iloc[-1] if g["Churn Reason"].iloc[-1] != NV else "Not recorded") for c, g in chs.groupby("GP ODS Code")}
     byp = rep[rep["practice"].isin(codes)].drop_duplicates(["Deal ID", "practice"])
     ops_names = byp[~byp["Company name"].isin(["", NV])].groupby("practice")["Company name"].agg(lambda x: x.value_counts().index[0])
+    credits = credit_by_practice(d, settings)
     out = []
     for c in sorted(codes):
         r = byp[byp["practice"] == c]
         m = r[r["month"] == month]
         sv = cur.get(c)
         nm = practice_label(c, ops_names, sv)
-        row = {"n": nm, "c": c, "o": len(m), "s": int((r["month"] == prev).sum()), "op": int((r["bucket"] == "in_progress").sum()), "a": half_up(float(m["amount"][m["amount"] >= 0].sum()))}
+        row = {"n": nm, "c": c, "o": len(m), "s": int((r["month"] == prev).sum()), "op": int((r["bucket"] == "in_progress").sum()), "a": half_up(float(m["amount"][m["amount"] >= 0].sum()) + credits.get((c, month), 0.0))}   # net of credit notes
         if len(m):
             row["f"] = pct(int((m["fee"] == "Yes").sum()), len(m))
             row["ty"] = sorted({("Health Assessment" if g == "DWP – Health Assessment" else g) for g in m["type_group"]})

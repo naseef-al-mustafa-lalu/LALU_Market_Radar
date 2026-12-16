@@ -635,6 +635,8 @@ def cover_empty_state(tpl, script):
 
 
 YEARLY_PORTFOLIO = [
+    ("tile('Gross revenue', gbp(P.gross[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1], 2) + ' (' + sgn(chg(P.gross[o], P.gross[o - 1])) + '%)'",
+     "tile('Net revenue', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2) + ' (' + sgn(chg(P.gross[o] + P.credit[o], P.gross[o - 1] + P.credit[o - 1])) + '%)'"),
     ("var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;",
      "var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;\n"
      "  var YMS = CSM.months || [], YRL = (YMS[o] || '').slice(0, 4);\n"
@@ -645,7 +647,7 @@ YEARLY_PORTFOLIO = [
     ("+ ' ' + P.comp[o - 1]), tile('In progress'", "+ ' ' + P.comp[o - 1] + yTxt(yS(P.comp))), tile('In progress'"),
     ("+ ' ' + P.rej[o - 1])];", "+ ' ' + P.rej[o - 1] + yTxt(yS(P.rej)))];"),
     ("+ '%)'), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%'), tatT",
-     "+ '%)' + yTxt('\\u00a3' + Math.round(yS(P.gross)).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT"),
+     "+ '%)' + yTxt('\\u00a3' + Math.floor(yS(P.gross) + yS(P.credit) + 0.5 + 1e-9).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT"),
 ]
 
 
@@ -667,10 +669,10 @@ _YEAR_BLOCK = r"""
 
 YEARLY_PRACTICES = [
     ("['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],",
-     "['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],['yr','Reports (' + YR + ')','right'],['yf','Fee paying (' + YR + ')','right'],['ya','Amount (' + YR + ')','right'],"),
+     "['a','Net (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],['yr','Reports (' + YR + ')','right'],['yf','Fee paying (' + YR + ')','right'],['ya','Net (' + YR + ')','right'],"),
     ("aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013',",
      "aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013', yrL: (r.yr || 0).toLocaleString('en-GB'), yfL: r.yf === undefined ? '\\u2013' : r.yf + '%', yaL: r.ya ? '\\u00a3' + r.ya.toLocaleString('en-GB') : '\\u2013',"),
-    ("'Open now', 'Amount (' + month + ')', 'Commercial model'", "'Open now', 'Amount (' + month + ')', 'Reports (' + YR + ')', 'Fee paying % (' + YR + ')', 'Amount (' + YR + ')', 'Commercial model'"),
+    ("'Open now', 'Amount (' + month + ')', 'Commercial model'", "'Open now', 'Net (' + month + ')', 'Reports (' + YR + ')', 'Fee paying % (' + YR + ')', 'Net (' + YR + ')', 'Commercial model'"),
     ("r.op, r.a, r.m, r.st", "r.op, r.a, r.yr, r.yf === undefined ? '' : r.yf, r.ya, r.m, r.st"),
 ]
 _AL_CELL = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.aL}}</td>\n'
