@@ -771,7 +771,7 @@ MKS_STYLE3 = ('<style>[data-page="mkt"] [data-v-live]>.lx-grid:last-child{margin
               '[data-page="mkt"] .mk-fit .lx-scroll{max-height:none!important;overflow:visible!important}[data-page="mkt"] .mk-fit table{width:100%!important;table-layout:auto!important}[data-page="mkt"] .mk-fit col{width:auto!important}'
               '[data-page="mkt"] .mk-fit th,[data-page="mkt"] .mk-fit td{white-space:normal!important;overflow-wrap:anywhere}[data-page="mkt"] .mk-fit th.n,[data-page="mkt"] .mk-fit td.n{white-space:nowrap!important;overflow-wrap:normal}'
               '[data-page="mkt"] .mk-fit .lx-rzh{display:none}[data-page="mkt"] .mk-leads .lx-scroll{max-height:36rem!important;overflow-y:auto!important}[data-page="mkt"] .mk-leads th:nth-child(3),[data-page="mkt"] .mk-leads td:nth-child(3){white-space:nowrap!important}'
-              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(4.5rem,1fr) minmax(1.5rem,0.5fr) auto repeat(5,max-content)!important;column-gap:12px}[data-page="mkt"] #ch-mkchan .lx-hb-x,[data-page="mkt"] #ch-mkchan .lx-hb-head *{min-width:0;white-space:nowrap}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:center;gap:2px 6px}'
+              '[data-page="mkt"] .lx-card{min-width:0;max-width:100%}[data-page="mkt"] #ch-mkchan{overflow-x:auto}[data-page="mkt"] #ch-mkchan .lx-hb{grid-template-columns:minmax(5rem,1fr) minmax(1rem,0.4fr) max-content minmax(3.6rem,max-content) minmax(3rem,max-content) minmax(3rem,max-content) minmax(3rem,max-content) minmax(9.5rem,max-content)!important;column-gap:6px;min-width:37.5rem}[data-page="mkt"] #ch-mkchan .lx-hb-head span{white-space:nowrap;min-width:0;contain:none;text-align:right}[data-page="mkt"] #ch-mkchan .lx-hb-head span:nth-child(-n+2){text-align:left}[data-page="mkt"] #ch-mkchan .lx-hb-x{min-width:0;white-space:nowrap;text-align:right}[data-page="mkt"] #ch-mkchan .lx-hwc{flex-wrap:nowrap;justify-content:flex-end;gap:2px 6px}'
               '[data-page="mkt"] .mk-fit.mk-cap .lx-scroll{height:22rem!important;max-height:22rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] .mk-fit.mk-fix .lx-scroll{height:22.5rem!important;max-height:22.5rem!important;overflow-y:auto!important;overflow-x:hidden!important}[data-page="mkt"] #tbl-act-events td:nth-child(2),[data-page="mkt"] #tbl-act-events td:nth-child(3),[data-page="mkt"] #tbl-act-events th:nth-child(2),[data-page="mkt"] #tbl-act-events th:nth-child(3){white-space:nowrap!important;overflow-wrap:normal!important}'
               '[data-page="mkt"] .mk-cap thead th,[data-page="mkt"] .mk-fix thead th{position:sticky;top:0;z-index:2}[data-page="mkt"] .mk-cap tfoot td,[data-page="mkt"] .mk-fix tfoot td{position:sticky;bottom:0;z-index:2;background:var(--color-bg)}'
               '[data-page="mkt"] td .lx-srcpill.mkch0{background:#e8effc!important;color:#1f4fb8!important}[data-page="mkt"] td .lx-srcpill.mkch1{background:#e7f5ee!important;color:#0f7a4b!important}[data-page="mkt"] td .lx-srcpill.mkch2{background:#fff4e5!important;color:#8a3b00!important}[data-page="mkt"] td .lx-srcpill.mkch3{background:#fdecec!important;color:#b42318!important}'
@@ -818,7 +818,7 @@ def apply_v10(page):
     if "{ h: 'Per month' }" not in s2:
         s2 = _once(s2, CAP_OLD_X, CAP_NEW_X, "the contacts-needed columns")
         s2 = _once(s2, CAP_OLD_ROW, CAP_NEW_ROW, "the contacts-needed rows")
-    if "Engaged % of New" not in s2:
+    if "Engaged % of New" not in s2 and "{ h: 'Eng %' }" not in s2:
         s2 = _once(s2, CHAN_OLD_X, CHAN_NEW_X, "the contacts-by-source columns")
         s2 = _once(s2, CHAN_OLD_ROW, CHAN_NEW_ROW, "the contacts-by-source rows")
     for key, note in (("lead-progression", NOTE_PROGRESSION3), ("activity-summary", NOTE_ACTS3), ("summary-leads", NOTE_LEADS), ("activity-performance", NOTE_OPS_PERF3), ("ops-leads", NOTE_OPS_LEADS), ("activity-table", NOTE_OPS_TABLE)):
@@ -946,6 +946,48 @@ def apply_v13(page):
     return dict(page, html=html.replace(tag, tag + "\n" + css, 1))
 
 
+def apply_v14(page):
+    """Every lead-list filter shows as a chip in the top filter bar (Activity / Activity type, Reached stage, Stopped at, Open leads, Converting activity, Channel); the filtered MQL series of Contacts entering each stage
+    counts the MQL contacts by their own source, the basis Contacts by source uses."""
+    html, scripts = page["html"], list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if 'data-clear="ldact"' not in html:
+        reset = '<button type="button" class="lx-reset">Reset filters</button>'
+        if html.count(reset) != 1:
+            raise SystemExit("page_attribution: the Reset filters button was not found once")
+        chip = lambda k, label, lab_draw=None: '<button class="chip" data-clear="%s" hidden>%s <b data-draw="chip_%s">\u2014</b> \u00d7</button>\n' % (k, ('<span data-draw="chip_%s_k">%s</span>' % (k, label)) if lab_draw else label, k)   # noqa: E731
+        chips = (chip("ldact", "Activity", True) + chip("ldst", "Reached stage") + chip("lddrop", "Stopped at") + chip("ldlst", "Open leads") + chip("mkct", "Converting activity") + chip("mkch", "Channel"))
+        html = html.replace(reset, chips + reset, 1)
+    if "(r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))" not in s2:
+        s2 = _once(s2, "filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from))",
+                   "filter((r) => r.mql && mkPass(r, 'mksrc') && (r.src || 'Other') === (dash.params().mksrc || (r.src || 'Other'))).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key, from))", "the filtered MQL series")
+    scripts[n2] = s2
+    return dict(page, html=html, scripts=scripts)
+
+
+def apply_v15(page):
+    """Contacts by source (Operational): short column labels (the full meaning is in the info note); the header and the rows share one grid (the CSS gives every column a width that fits its header)."""
+    scripts = list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    n1 = next(i for i, x in enumerate(scripts) if '"activity-performance"' in x)
+    s2, s1 = scripts[n2], scripts[n1]
+    old = "valHead: 'New and share', xcols: [{ h: 'Engaged' }, { h: 'Engaged % of New' }, { h: 'MQL' }, { h: 'MQL % of Engaged' }, { h: 'Hot | Warm | Cold' }]"
+    if old in s2:
+        s2 = s2.replace(old, "valHead: 'New', xcols: [{ h: 'Engaged' }, { h: 'Eng %' }, { h: 'MQL' }, { h: 'MQL %' }, { h: 'Label' }]", 1)
+        pat = re.compile(r'"channel-performance":\s*\[\[.*?\]\](?=,)', re.S)
+        m = pat.search(s1)
+        if not m:
+            raise SystemExit("page_attribution: the Contacts by source note was not found")
+        note = [["Shows", "contacts and MQLs by source."],
+                ["Columns", "New: contacts that entered New. Engaged: contacts that entered Engaged. Eng %: Engaged ÷ New. MQL: MQL contacts. MQL %: MQL ÷ Engaged. Label: Hot | Warm | Cold, the lead label of each source’s MQLs today, not at the moment of MQL."],
+                ["Applies to", "the Period, in whole months (exact days for This week). New and Engaged follow a source or job role filter, not the other filters."],
+                ["Click", "a source to filter the page."]]
+        s1 = s1[:m.start()] + '"channel-performance": ' + json.dumps(note, ensure_ascii=False) + s1[m.end():]
+    scripts[n2], scripts[n1] = s2, s1
+    return dict(page, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -1044,7 +1086,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))
+    return apply_v15(apply_v14(apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):
@@ -1181,7 +1223,7 @@ class El { constructor(t) { this.tag = t; this.children = []; this._t = ''; this
   appendChild(c) { this.children.push(c); return c; } prepend(...n) { this.children.unshift(...n); } replaceChildren() { this.children = []; this._t = ''; } addEventListener() {}
   insertRow() { const r = new El('tr'); this.children.push(r); return r; } }
 const document = { createElement: (t) => new El(t), createTextNode: (t) => { const e = new El('#t'); e.textContent = t; return e; }, getElementById: () => null };
-const window = {}, draws = {}, D = (n, i, f) => { draws[n] = f; }, params = {}, dash = { params: () => params, setParams: (o) => Object.assign(params, o) };
+const window = {}, draws = {}, D = (n, i, f) => { draws[n] = f; }, params = {}, dash = { params: () => params, setParams: (o) => Object.assign(params, o), draw: () => {} };
 const d3 = { sum: (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0), max: (a, f) => a.reduce((m, x) => Math.max(m, f ? f(x) : x), -Infinity), mean: (a) => a.reduce((s, x) => s + x, 0) / a.length };
 const fdays = (x) => Math.round(x) + ' days';
 const L = { hbars: (box, rows, o) => { box.hb = { rows, o }; }, donut: (box, rows, o) => { box.dn = { rows, o }; }, dual: (el, ...it) => { el.replaceChildren(); const w = new El('span'); it.forEach(([cap, v]) => { const k = new El('span'), n = new El('span'), c = new El('span'); n.textContent = v; c.textContent = cap; k.appendChild(n); k.appendChild(c); w.appendChild(k); }); el.appendChild(w); },
@@ -1218,7 +1260,11 @@ const ctb = new El('p'); draws['mko_ct'](ctb); out.converting_activity = ctb.tbl
 const cidm = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).forEach((l) => { if (l.cid && !cidm.has(String(l.cid))) cidm.set(String(l.cid), l.id); });
 const mqlc = (data.mkt_mql || []).filter((r) => r.mql && r.mql >= lo && r.mql <= hi), srcOf = (r) => { const a = LAT(cidm.get(String(r.id)) || ''); return a.c ? atLbl('c', a.c) : 'Not recorded'; }, stg = (r) => ({ 'Marketing Qualified Lead': 'MQL', 'Sales Qualified Lead': 'SQL' })[r.st] || r.st;
 const keysSeen = new Set(((data.mkt_chan || {}).new || []).map((r) => r[1]).concat(((data.mkt_chan_d || {}).new || []).map((r) => r[1])));
-out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0); const r = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => srcOf(x) === sname).length }; params.mksrc = null; return [sname, r]; }));
+const months = []; for (let m = lo.slice(0, 7); m <= hi.slice(0, 7); m = L.shift(m, 1)) months.push(m);
+out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k, lo) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0);
+  const chart = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => (x.src || 'Other') === sname).length }; params.mksrc = null;
+  const mon = (k) => ((data.mkt_chan || {})[k] || []).filter(([m, s]) => s === sname && months.includes(m)).reduce((a, [, , n]) => a + n, 0);
+  return [sname, { chart, table: { New: mon('new'), Engaged: mon('engaged'), MQL: mqlc.filter((x) => (x.src || 'Other') === sname).length } }]; }));
 out.source_keys = [...keysSeen].sort();
 out.mql_contacts_table = { all: mqlc.length, source_Event: mqlc.filter((r) => srcOf(r) === 'Event').length, stage_MQL: mqlc.filter((r) => stg(r) === 'MQL').length, stage_SQL: mqlc.filter((r) => stg(r) === 'SQL').length };
 out.series_rows = A.groups.Webinars.filter((r) => r.series).length;

@@ -138,7 +138,6 @@ const MK_STAGES = ['MQL', 'SQL', 'Opportunity', 'Won'];
 const MK_PK = { act: 'ldact', fst: 'ldst', fdrop: 'lddrop', lst: 'ldlst', role: 'mkrole', grp: 'mkattr', src: 'mksrc', lab: 'mklab', ct: 'mkct', ch: 'mkch' };   /* the page parameters behind the lead-list filters; the last six are the ones the Operational blocks (and the MQL contacts table) already use, plus mkct / mkch for the converting touch and its channel */
 const mkFilters = () => { const p = dash.params(), o = {}; Object.keys(MK_PK).forEach((k) => { o[k] = p[MK_PK[k]] || null; }); return o; };
 const mkSet = (o) => dash.setParams(Object.fromEntries(Object.keys(o).map((k) => [MK_PK[k], o[k]])));
-const mkResetAll = () => mkSet({ act: null, fst: null, fdrop: null, lst: null, role: null, grp: null, src: null, lab: null, ct: null, ch: null });
 const mkPickX = (k) => (v) => { if (v === undefined || v === null || /^All other /.test(v)) return; mkSet({ [k]: dash.params()[MK_PK[k]] === v ? null : v }); };   /* a click on a chart row or slice: set it, a second click clears it */
 const MK_LABN = { H: 'Hot', W: 'Warm', C: 'Cold' };
 const mkDropWord = (stage, kind) => (kind === 'lost' ? (stage === 'Opportunity' ? 'all deals lost' : 'lost / disqualified') : kind === 'over30' ? 'still in stage over 30 days' : 'still ' + (stage === 'Opportunity' ? 'open' : 'in ' + stage));
@@ -184,20 +183,20 @@ const mkFilterText = (f, lo, hi) => {
   ['role', 'grp', 'src', 'ct', 'ch', 'lab'].forEach((k) => { if (f[k]) t.push(f[k]); });
   return t;
 };
-/* the filter chips and Reset above a lead list, in the page's own pill style */
-const mkChipsEl = (f) => {
-  const row = document.createElement('p'); row.className = 'note'; row.id = 'mk-chips';
-  const keys = [['lst', 'Open'], ['act', 'Activity'], ['fst', 'Stage'], ['fdrop', 'Drop-off'], ['role', 'Job role'], ['grp', 'Group'], ['src', 'Source'], ['ct', 'Converting activity'], ['ch', 'Channel'], ['lab', 'Label']].filter(([k]) => f[k]);
-  if (!keys.length) { row.textContent = 'No filters'; return row; }
-  keys.forEach(([k]) => { const b = document.createElement('span'); b.className = 'lx-at pill-fixed'; b.style.cursor = 'pointer'; b.style.marginRight = '6px'; const lab = mkFilterText({ [k]: f[k] })[0]; b.textContent = lab + ' ✕'; b.title = 'Remove this filter'; b.addEventListener('click', () => mkSet({ [k]: null })); row.appendChild(b); });
-  const r = document.createElement('button'); r.type = 'button'; r.textContent = 'Reset'; r.className = 'lx-at pill-fixed'; r.style.cursor = 'pointer'; r.addEventListener('click', mkResetAll); row.appendChild(r);
-  return row;
-};
+/* the lead-list filters show as chips in the page's top filter bar (.lx-bar: hidden until their parameter is set, the x clears it, Reset filters clears them all); nothing is drawn inside the card */
+const MK_ACTGROUPS = MK_GROUPS.concat(['Other sources']);
+const MK_LSTWORD = { open: 'MQL leads', noowner: 'No owner', open30: 'Over 30 days' };
+dash.draw('chip_ldact_k', (el) => { el.textContent = MK_ACTGROUPS.includes(dash.params()[MK_PK.act]) ? 'Activity type' : 'Activity'; });
+dash.draw('chip_ldact', (el) => { const v = dash.params()[MK_PK.act]; el.textContent = v ? mkFilterText({ act: v })[0] : '\u2014'; });
+dash.draw('chip_ldst', (el) => { el.textContent = dash.params()[MK_PK.fst] || '\u2014'; });
+dash.draw('chip_lddrop', (el) => { const v = dash.params()[MK_PK.fdrop]; if (!v) { el.textContent = '\u2014'; return; } const [st, k] = v.split(':'); el.textContent = st + ': ' + mkDropWord(st, k); });
+dash.draw('chip_ldlst', (el) => { el.textContent = MK_LSTWORD[dash.params()[MK_PK.lst]] || '\u2014'; });
+dash.draw('chip_mkct', (el) => { el.textContent = dash.params()[MK_PK.ct] || '\u2014'; });
+dash.draw('chip_mkch', (el) => { el.textContent = dash.params()[MK_PK.ch] || '\u2014'; });
 /* the lead list: the page's own table component; used by the Summary and by Operational (the same columns and the same filters) */
 const mkLeadsCard = (el) => {
   el.replaceChildren();
   const { lo, hi } = mkRange(), f = mkFilters(), rows = mkLeadList(lo, hi, f), tx = mkFilterText(f, lo, hi);
-  el.appendChild(mkChipsEl(f));
   const nn = document.createElement('p'); nn.className = 'note'; nn.id = 'mk-leads-count';
   nn.textContent = L.n(rows.length) + (tx.length ? (rows.length === 1 ? ' lead · ' : ' leads · ') + tx.join(' · ') : ' MQL leads created in the period');
   el.appendChild(nn);
