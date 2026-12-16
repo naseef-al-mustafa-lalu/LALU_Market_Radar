@@ -4,7 +4,7 @@ Two kinds of release: the **whole Atlas** (code, migrations, edge functions) and
 
 ## 1. Whole Atlas release
 
-1. `scripts/release/backup_live.sh <version>`: needs `SUPABASE_DB_URL`, the Supabase CLI and `pg_dump`. Creates `backups/<stamp>/` (not in git), the tag `pre-v<version>-<stamp>` (it prints whether it is signed) and the branch `backup/pre-v<version>`. It stops if that branch already exists.
+1. `scripts/release/backup_live.sh <version>`: needs `SUPABASE_DB_URL`, the Supabase CLI and `pg_dump`. Creates `backups/<stamp>/` (not in git) and, last, after every dump and check has succeeded, the tag `pre-v<version>-<stamp>` and the branch `backup/pre-v<version>`. It stops if that branch already exists; a failed dump leaves no tag or branch, so re-run it. It prints whether the tag is signed: check the first real tag with `git verify-tag <tag>` (a signing helper in a sandbox can report "signed" without a key you control).
 2. Migrations are applied by hand, in file order, as one script each (the SQL editor or `psql`); `supabase db push` is not used in this project. For a release that changes data or rules, write `supabase/rollback/<number>_down.sql` first and test it on a scratch database (see `supabase/rollback/test_168_down.sh`).
 3. Edge functions: deploy only the changed ones, with the flag in the table below.
 4. Update `VERSION` and `CHANGELOG.md` in the same PR.
