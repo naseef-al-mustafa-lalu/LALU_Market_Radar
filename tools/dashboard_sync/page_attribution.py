@@ -934,6 +934,18 @@ def apply_v12(page):
     return dict(page, scripts=scripts)
 
 
+def apply_v13(page):
+    """Origination, Operational view: the KPI tiles (MQL cycle figures) are two rows of four, not six and two. A rule scoped to that view, stronger than the page's own tile rules."""
+    html = page["html"]
+    if "/*ORIG-TILES*/" in html:
+        return page
+    tag = '<div data-page="mql">'
+    if tag not in html:
+        return page
+    css = ('<style>/*ORIG-TILES*/@media (min-width:761px){.lx [data-page="mql"] [data-v-ops] section.lx-tiles.six.r4{grid-template-columns:repeat(4,minmax(0,1fr))!important}}</style>\n')
+    return dict(page, html=html.replace(tag, tag + "\n" + css, 1))
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -1032,7 +1044,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))))
+    return apply_v13(apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):

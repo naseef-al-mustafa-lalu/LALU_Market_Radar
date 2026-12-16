@@ -59,7 +59,8 @@ D('sb_tiles_s', SBS, (el) => { const add = sbIn(sbAll()), open = sbOpen(), ages 
 y = (L.rows('strat_leads') || []).filter((r) => inWin(r) && okSrc(srcOf(r))).length;
 document.querySelectorAll('[data-seg=tsrc] button').forEach((b) => b.classList.toggle('on', (p.tsrc || 'last') === b.dataset.v));
 """
-HTML = ("""<h2>Before</h2>
+HTML = ("""<div data-page="mql"><div data-v-ops><section class="lx-tiles six r4 big" aria-label="MQL cycle figures"></section></div></div>
+<h2>Before</h2>
 <div data-draw="tbl_mkleads" data-source="mql_leads_a mql_leads_b mkt_mql"></div>
 <section class="lx-tiles" aria-label="Prospecting figures" data-draw="pr_tiles" data-source="mql_rows_a"></section><p>(sample *)</p>
 <div class="lx-zone"><b>As of today</b><span class="lx-i" data-note="live-prospects"></span></div>
@@ -202,6 +203,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:nowrap" in mk and ".mk-fit.mk-cap .lx-scroll{height:22rem" in mk and ".mk-fit.mk-fix .lx-scroll{height:22.5rem" in mk and "#tbl-act-events td:nth-child(3)" in mk and "td .lx-srcpill.mkch9" in mk and 'data-draw="mko_ct"' in ov and 'data-draw="ch_mkct"' not in ov and re.search(r'mk-fit mk-cap" id="ch-mkform"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkgroup"', ov) and all(re.search(r'mk-fit mk-fix" id="tbl-act-%s"' % k, ov) for k in ("events", "webinars", "campaigns")) and re.search(r'mk-fit" id="tbl-act-other"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkrolec"', ov) and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
     assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit mk-cap" id="ch-mkrolec"', ov)
     assert "first touch" not in s2.split("D('ch_mklife'")[1] and "(key !== 'mql' && mkNEpts(key, from)) ||" in s2 and "mkNEpts(key) ? ' (filtered)'" in s2 and "if (scope) el.insertBefore(note, el.firstChild); }" in s2
+    assert h.count("/*ORIG-TILES*/") == 1 and '[data-page="mql"] [data-v-ops] section.lx-tiles.six.r4{grid-template-columns:repeat(4' in h
     assert PA.apply(out) == out
 
 
