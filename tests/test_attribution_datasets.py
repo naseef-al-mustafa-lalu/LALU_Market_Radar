@@ -349,3 +349,12 @@ def test_a_cost_counts_only_on_an_approved_or_done_item_and_the_rest_are_listed(
     assert out["excluded"] == [{"code": "c", "cost": 300, "status": "Declined"}, {"code": "d", "cost": 400, "status": "Under Review"}, {"code": "e", "cost": 500, "status": "(blank)"}, {"code": "g", "cost": 50, "status": "Pipeline"}]   # an item with no Cost is not listed
     n = ACT.cohort_notes({"deals": {}}, {"leads": {}}, {"events": []}, out, __import__("datetime").date(2099, 12, 15))
     assert any(x == "cost: £1,250 of monday Cost on 4 items is not counted because the Status is not Approved or Done: c (Declined), d (Under Review), e ((blank)), g (Pipeline)" for x in n)
+
+
+def test_lead_attr_carries_the_lead_name_stage_now_and_company_name_for_the_lead_lists():
+    s = snap()
+    s["lead"]["13"]["_assoc"] = {"companies": ["900"]}
+    s["company"] = {"900": {"name": " Test Surgery Ltd "}}
+    row = SB.lead_attr(s, LABELS)["leads"]["13"]
+    assert row["nm"] == "Test Practice A" and row["st"] == "Attempting" and row["cn"] == "Test Surgery Ltd" and row["co"] == "900"
+    assert "nm" not in SB.lead_attr(snap(), LABELS)["leads"]["10"] and "cn" not in SB.lead_attr(snap(), LABELS)["leads"]["13"]      # nothing recorded: not filled in
