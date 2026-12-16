@@ -84,7 +84,8 @@ HTML = ("""<h2>Before</h2><h2 id="sec-camp">Campaigns and Events <span></span></
 <div><dt>First and latest touch</dt><dd>First touch is the source that first brought the contact in. Latest touch is the most recent source recorded on the contact today, not at the moment of MQL.</dd></div>
 <dd>MQL tiles, source, job role and the MQL table count MQL pipeline leads by created date. y. Deal source is Latest Touch Source copied from the primary contact, not Latest Traffic Source, and updates when HubSpot refreshes it.</dd>""")
 HTML += """
-<div data-page="mkt"><div data-v-live>
+<div data-page="mkt">
+<div data-v-live>
 <h2>Marketing Performance</h2>
 <p class="note" data-draw="mkl_ctx" data-source="mkt_daily"></p>
 <section class="lx-tiles six r5" aria-label="Marketing scorecard" data-draw="mkl_tiles" data-source="mkt_daily mkt_cohort"></section>
@@ -146,7 +147,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert sv.index("ch-mkmqlt") < sv.index("ch-mkacts") < sv.index("ch-mkprog") < sv.index("ch-mkcap") and sv.count("lx-tiles six r4w mid") == 2 and 'data-draw="mks_asof"' in h
     assert all(x not in sv for x in ("tbl-mkleads-l", "ch-mkrolecl", 'id="ch-mkchan"', "ch-mklife", "ch-mklab", "Stage Movement")) and 'id="ch-mkcapx"' in sv and 'data-draw="mks_cap"' in sv
     assert all(x in h for x in ('id="ch-mkchan"', 'id="ch-mklife"', 'id="ch-mklab"', "Channel performance (contacts)", "Lead label: MQL leads created in period")) and h.index('id="ch-mkchan"') < h.index("<h2>Contact Detail</h2>")
-    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS2*/" in s2 and "#ch-mkacts .lx-scroll{max-height:none}" in h and "#ch-mkcapx{min-height:0}" in h and '"activity-summary"' in s1 and '"lead-progression"' in s1
+    assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS2*/" in s2 and "#ch-mkacts .lx-scroll{max-height:none}" in h.split('<div data-page="pipe">')[0].split('<div data-page="mkt">')[1] and "#ch-mkcapx{min-height:0}" in h and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1
     assert PA.apply(out) == out
 
 
