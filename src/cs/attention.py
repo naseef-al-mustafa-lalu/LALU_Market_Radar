@@ -74,13 +74,13 @@ def renewal_leftovers(live):
 
 
 def practice_like(rows, s):
-    """Which report-deal rows come from a company that should have a GP practice code: one that is a customer (its ODS code or name is on a Service) or a Modality site.
+    """Which report-deal rows come from a company that should have a GP practice code: one that is a customer (its resolved practice code, or its name, is on a Service) or a Modality site.
     The rest of the companies that send reports (patients, insurers, PIP assessors, DWP, solicitors) are not practices and never have one."""
     from .work import _norm_practice
     codes = set(s.loc[~s["GP ODS Code"].isin(["", NV]), "GP ODS Code"])
     names = {_norm_practice(x) for x in s["Company"] if x not in ("", NV)} - {""}
     nm = rows["Company name"].map(_norm_practice)
-    return rows["ODS code"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
+    return rows["practice"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
 
 
 def data_quality(d, s, companies, today, year):

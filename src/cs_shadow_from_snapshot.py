@@ -1,0 +1,74 @@
+"""Customer Success: build the datasets from the LIVE snapshot (no HubSpot read at all), publish them to the shadow dashboard cs_shadow only, and compare them with the live datasets.
+
+    python -m src.cs_shadow_from_snapshot        (GitHub: Dashboard sync with from_snapshot = 1; needs only the Supabase settings)
+
+The comparison holds names (practices, services), so the full result goes to one private row (kv_state 'cs_stage_compare', read in Atlas / by the owner) and the log gets counts only.
+Nothing is written to dashboard 'cs'."""
+import json
+import os
+import sys
+
+from . import cs_sync
+from .common import Rest, need_env
+
+
+def _leaves(x, path=""):
+    """Every number in a JSON-like value with its path, for the per-dataset change count (booleans and text are left out)."""
+    if isinstance(x, bool):
+        return
+    if isinstance(x, (int, float)):
+        yield path, x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from _leaves(v, f"{path}/{k}")
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            yield from _leaves(v, f"{path}[{i}]")
+
+
+def compare(live, new, new_by_service_rule=None, moved=None):
+    """live, new: {dataset name: payload}. -> the private comparison dict and its counts-only summary."""
+    lp, np_ = {r["c"]: r for r in (live.get("practices") or [])}, {r["c"]: r for r in (new.get("practices") or [])}
+    added, removed = sorted(set(np_) - set(lp)), sorted(set(lp) - set(np_))
+    renamed = [{"code": c, "was": lp[c]["n"], "now": np_[c]["n"]} for c in sorted(set(lp) & set(np_)) if lp[c]["n"] != np_[c]["n"]]
+    out = {"practices": {"added": [{"code": c, "name": np_[c]["n"]} for c in added], "removed": [{"code": c, "name": lp[c]["n"]} for c in removed], "renamed": renamed}}
+    keys = lambda d: {k for k in d if k.startswith("p_")}   # noqa: E731
+    ak, rk = sorted(keys(new) - keys(live)), sorted(keys(live) - keys(new))
+    trim = [k for k in rk if ("p_" + k[2:].strip().upper()) in ak]
+    out["profile_keys"] = {"added": ak, "removed": rk, "changed_only_by_trimming_or_case": trim}
+    dq = lambda d: {(r["i"], r["a"]) for r in ((d.get("overview") or {}).get("dq") or [])}   # noqa: E731
+    out["dq"] = {"added": sorted(dq(new) - dq(live)), "removed": sorted(dq(live) - dq(new))}
+    tot = {}
+    for name in ("overview", "conversion", "monthly", "expansion", "meta"):
+        a, b = dict(_leaves(live.get(name))), dict(_leaves(new.get(name)))
+        tot[name] = {"changed": sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))[:200], "n_changed": sum(1 for k in set(a) | set(b) if a.get(k) != b.get(k))}
+    out["totals_per_dataset"] = tot
+    if new_by_service_rule is not None:
+        ns = {r["c"]: r["n"] for r in (new_by_service_rule.get("practices") or [])}
+        out["names_under_service_rule"] = {"changed": [{"code": c, "ops_rule": np_[c]["n"], "service_rule": ns[c]} for c in sorted(np_) if c in ns and ns[c] != np_[c]["n"]]}
+    out["moved_services"] = moved or []
+    summary = {"practices_added": len(added), "practices_removed": len(removed), "practices_renamed": len(renamed), "profile_keys_added": len(ak), "profile_keys_removed": len(rk), "profile_keys_trim_only": len(trim),
+               "dq_added": len(out["dq"]["added"]), "dq_removed": len(out["dq"]["removed"]), "services_moved": len(out["moved_services"]),
+               "names_changing_under_service_rule": len(out.get("names_under_service_rule", {}).get("changed", [])), "figures_changed": {k: v["n_changed"] for k, v in tot.items()}}
+    return out, summary
+
+
+def main():
+    need_env("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY")
+    if os.environ.get("CS_SYNC_PUBLISH") == "1":
+        raise SystemExit("this build writes cs_shadow only; CS_SYNC_PUBLISH must not be 1")
+    rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    from .cs import datasets
+    built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, name_rule="ops")
+    other = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, name_rule="service")   # the proposed naming rule, for the comparison only
+    live = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{cs_sync.LIVE}"}, page=50)}
+    result, summary = compare(live, built["datasets"], other["datasets"], built.get("moved_services"))
+    agree = sum(1 for c in built["checks"] if c.get("agree"))
+    n = cs_sync.publish(built["datasets"], cs_sync.SHADOW, rest)   # cs_shadow only
+    rest.upsert("kv_state", [{"key": "cs_stage_compare", "value": result}], "key")
+    print(json.dumps({"checks": f"{agree} of {len(built['checks'])} agree", "datasets_written_to_cs_shadow": n, **summary}))
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

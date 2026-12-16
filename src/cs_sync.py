@@ -102,28 +102,32 @@ def checks(d, s, co, out, lab, controls):
     return c
 
 
-def build(rest, mode, dashboard, now=None):
+def build(rest, mode, dashboard, now=None, source=None, name_rule=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
-    d, s, co, lab, controls = tables(rest, dashboard)
+    d, s, co, lab, controls = tables(rest, source or dashboard)   # source: read another dashboard's snapshot (the shadow build from the live snapshot)
     today = now.astimezone(UK).strftime("%Y-%m-%d")
     # Expansion review reads the practice figures Atlas holds (NHS list size, signed size, contracted value) and the size tiers of the pricing settings, so both parts of Atlas agree
     atlas = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,practice_name,hubspot_commercial_model,hubspot_product,hubspot_signed_size,total_patients,hubspot_customer,hubspot_contracted_arr,hubspot_contract_terms,hubspot_list_size,hubspot_contract_start", order="ods_code", params={"hubspot_customer": "eq.true"})}
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)
+    rule = name_rule or os.environ.get("CS_PRACTICE_NAME_RULE") or "ops"   # how a practice is named: ops (the current rule) or service (proposed); see datasets.practice_label
+    if rule not in datasets.NAME_RULES:
+        raise SystemExit(f"CS_PRACTICE_NAME_RULE must be one of {datasets.NAME_RULES}")
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, rule)
     from .cs import work
     synced = now.astimezone(UK).isoformat(timespec="seconds")
-    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, dashboard, "cs_task"), lab)])}
+    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, source or dashboard, "cs_task"), lab)])}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
     work.attach_practice_tasks(out, out["tasks"]["tasks"])   # each practice profile carries its own tasks
-    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, dashboard, "conv_deal"), lab))}
+    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab))}
     out["_settings"] = st
     ck = checks(d, s, co, out, lab, controls)
     out.pop("_settings")
-    return {"datasets": out, "checks": ck, "open": []}
+    moved = [{"service": r["Service ID"], "company": r["Company"], "recorded": r["GP ODS Code (as recorded)"], "resolved": r["GP ODS Code"]} for _, r in s.iterrows() if r["GP ODS Code (as recorded)"] != r["GP ODS Code"] and r["GP ODS Code"] != "(No value)"]
+    return {"datasets": out, "checks": ck, "open": [], "moved_services": moved}   # moved_services: for the private stage comparison only (never logged)
 
 
 def publish(datasets, target, rest):

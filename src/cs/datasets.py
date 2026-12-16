@@ -209,9 +209,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     dq = attention.data_quality(d, s, companies, today, year)
     if exp_gaps:
         dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
-    SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
-    url = lambda o, rid, issue: (f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}" if o == "Service"   # noqa: E731
-                                 else f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}")
+    url = lambda o, rid, issue: dq_link(portals, o, rid, issue)   # noqa: E731
     dq_rows = [{"a": acct if acct not in ("", NV, None) else "–", "i": issue, "d": det, "n": cnt, "u": url(obj, rid, issue), "o": obj, "s": sev}
                for issue, lst in dq.items() for rid, acct, det, cnt, obj, sev in lst]
     dq_rows.sort(key=lambda r: (r["s"], r["i"], r["a"]))
@@ -416,7 +414,31 @@ def attention_rows(d, s, attn, cur, P, settings):
     return rows
 
 
-def practice_rows(d, s, P, settings, attn, cur, conv_rows):
+SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
+
+
+def dq_link(portals, obj, rid, issue):
+    """The HubSpot record a Data quality row opens: a Service in the sales portal, a Company in the sales portal for the issues above, otherwise in the ops portal."""
+    if obj == "Service":
+        return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}"
+    return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
+
+
+NAME_RULES = ("ops", "service")
+
+
+def practice_label(code, names, sv, atlas, rule="ops"):
+    """A practice's display name. rule 'ops' (the current one): its most-used ops company name, else its current service's company, else the code.
+    rule 'service' (proposed, behind CS_PRACTICE_NAME_RULE): its current service's sales-portal company; otherwise the NHS name for the code (gp_practices); the ops company name last."""
+    ops = practice.clean_name(names[code]) if code in names else None
+    svc = practice.clean_name(sv["Company"]) if sv is not None else None
+    if rule == "service":
+        nhs = practice.clean_name(((atlas or {}).get(code) or {}).get("practice_name") or "")
+        return svc or nhs or ops or code
+    return ops if ops is not None else (svc if svc is not None else code)
+
+
+def practice_rows(d, s, P, settings, attn, cur, conv_rows, atlas=None, name_rule="ops"):
     """All practices: every practice with reports in the period or the month before, plus every practice with a service."""
     rep = figures.reports(d)
     month, prev = P["month"], P["prev"]
@@ -446,7 +468,7 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows):
         r = byp[byp["practice"] == c]
         m = r[r["month"] == month]
         sv = cur.get(c)
-        nm = practice.clean_name(names[c]) if c in names else (practice.clean_name(sv["Company"]) if sv is not None else c)
+        nm = practice_label(c, names, sv, atlas, name_rule)
         row = {"n": nm, "c": c, "o": len(m), "s": int((r["month"] == prev).sum()), "op": int((r["bucket"] == "in_progress").sum()), "a": half_up(float(m["amount"][m["amount"] >= 0].sum()))}
         if len(m):
             row["f"] = pct(int((m["fee"] == "Yes").sum()), len(m))
@@ -502,7 +524,7 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, name_rule="ops"):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -511,7 +533,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
-    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"])
+    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], atlas, name_rule)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
     out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models))
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}

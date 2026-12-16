@@ -74,3 +74,40 @@ def test_the_sync_reads_the_successor_map_from_atlas_closures_and_mergers():
     from src import cs_sync
     rest = FakeRest({"gp_practices": [{"ods_code": "A10001", "merged_into": "A10002"}, {"ods_code": "A10002", "merged_into": None}, {"ods_code": "A10003", "merged_into": "B20002"}]})
     assert cs_sync.successor_map(rest) == {"A10001": "A10002", "A10003": "B20002"}
+
+
+def test_a_practice_with_a_service_is_named_after_its_service_company_under_the_proposed_rule():
+    from src.cs import datasets
+    names = {"B81048": "Modality Hull – New Hall Surgery"}      # the most-used ops company name after the branch roll-up
+    sv = pd.Series({"Company": "Modality Partnership (Hull) (HU1 1AA)"})
+    atlas = {"B81048": {"practice_name": "Modality Partnership (Hull)"}, "Z00001": {"practice_name": "Nhs Only Surgery"}}
+    assert datasets.practice_label("B81048", names, sv, atlas, "ops") == "Modality Hull – New Hall Surgery"          # today
+    assert datasets.practice_label("B81048", names, sv, atlas, "service") == "Modality Partnership (Hull)"           # the service's company
+    assert datasets.practice_label("B81048", names, None, atlas, "service") == "Modality Partnership (Hull)"         # no service: the NHS name
+    assert datasets.practice_label("Z00001", {}, None, atlas, "service") == "Nhs Only Surgery" and datasets.practice_label("Z00001", {"Z00001": "Ops Name"}, None, {}, "service") == "Ops Name"
+    assert datasets.practice_label("Q1", {}, None, {}, "ops") == "Q1"
+
+
+def test_practice_like_compares_the_resolved_ops_code_with_the_resolved_service_codes():
+    s = pd.DataFrame({"GP ODS Code": ["B83033"], "Company": ["Alpha Surgery"]})
+    d = pd.DataFrame({"ODS code": ["B83033002", "", "Z9"], "practice": ["B83033", "", ""], "Company name": ["Branch", "Insurer", "Other"]})
+    assert list(attention.practice_like(d, s)) == [True, False, False]     # the branch's ODS code never equals the service code; its resolved practice does
+
+
+def test_data_quality_link_for_a_practice_code_conflict_is_the_ops_portal_company():
+    from src.cs import datasets
+    assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c9", "Practice code conflict") == "https://app.hubspot.com/contacts/6373960/record/0-2/c9"
+    assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Service", "s1", "No company linked") == "https://app.hubspot.com/contacts/111/record/0-162/s1"
+    assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c1", "Freemium inactive") == "https://app.hubspot.com/contacts/111/record/0-2/c1"
+
+
+def test_the_stage_comparison_counts_added_removed_renamed_moved_and_trimmed():
+    from src import cs_shadow_from_snapshot as sh
+    live = {"practices": [{"c": "A1", "n": "Old Name"}, {"c": "A2", "n": "Same"}, {"c": "A3", "n": "Gone"}], "p_a1": {}, "p_A2": {}, "p_ B3": {}, "overview": {"dq": [{"i": "X", "a": "acct"}], "n": 5}}
+    new = {"practices": [{"c": "A1", "n": "New Name"}, {"c": "A2", "n": "Same"}, {"c": "A4", "n": "Added"}], "p_A1": {}, "p_A2": {}, "p_B3": {}, "overview": {"dq": [{"i": "X", "a": "acct"}, {"i": "Y", "a": "acct2"}], "n": 7}}
+    alt = {"practices": [{"c": "A1", "n": "Service Name"}, {"c": "A2", "n": "Same"}, {"c": "A4", "n": "Added"}]}
+    out, summary = sh.compare(live, new, alt, [{"service": "1"}])
+    assert summary["practices_added"] == 1 and summary["practices_removed"] == 1 and summary["practices_renamed"] == 1 and summary["services_moved"] == 1
+    assert summary["dq_added"] == 1 and summary["dq_removed"] == 0 and summary["names_changing_under_service_rule"] == 1 and summary["figures_changed"]["overview"] == 1
+    assert out["profile_keys"]["changed_only_by_trimming_or_case"] == ["p_ B3", "p_a1"] and summary["profile_keys_trim_only"] == 2
+    assert all("name" not in summary and "company" not in str(summary) for _ in [0])       # the log summary is counts only
