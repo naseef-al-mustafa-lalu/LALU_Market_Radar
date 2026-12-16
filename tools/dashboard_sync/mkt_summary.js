@@ -222,8 +222,13 @@ const mkNEpts = (key) => {
   if (!(srcSel || roleSel || exIm)) return null;
   if (srcSel && roleSel) return [];
   const id = srcSel || exIm ? 'mkt_chan' : 'mkt_role', C = L.rows(id) || {}, Dd = L.rows(id + '_d') || {}, df = Dd.from || '9999-99-99', ok = (k) => (srcSel ? k === srcSel : roleSel ? k === roleSel : k !== 'Import'), out = [];
-  (Dd[key] || []).forEach(([d, k, n]) => { if (ok(k)) out.push([d, n]); });
-  (C[key] || []).forEach(([m, k, n]) => { if (ok(k) && m < df.slice(0, 7)) out.push([m + '-01', n]); });
+  const dm = df.slice(0, 7), inDm = new Map();
+  (Dd[key] || []).forEach(([d, k, n]) => { if (!ok(k)) return; out.push([d, n]); if (d.slice(0, 7) === dm) inDm.set(k, (inDm.get(k) || 0) + n); });   /* the daily rows, from the day the daily series starts */
+  (C[key] || []).forEach(([m, k, n]) => {   /* the monthly rows before it; in the month it starts, only what the daily rows do not already hold, so the total is the monthly one Contacts by stage uses */
+    if (!ok(k) || m > dm) return;
+    const left = m === dm ? n - (inDm.get(k) || 0) : n;
+    if (left > 0) out.push([m + '-01', left]);
+  });
   return out;
 };
 const mkActCols = (first, o = {}) => {

@@ -1150,7 +1150,7 @@ def figures(dashboard="sales_shadow"):
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     from src.common import Rest
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-    data = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "in.(lead_attr,lead_labels,lead_rows_a,lead_rows_b,deal_lead,act_events,mkt_activity,mkt_mql,mql_leads_a,mql_leads_b,prosp_leads,strat_leads)"})}
+    data = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{dashboard}", "name": "in.(lead_attr,mkt_chan,mkt_chan_d,lead_labels,lead_rows_a,lead_rows_b,deal_lead,act_events,mkt_activity,mkt_mql,mql_leads_a,mql_leads_b,prosp_leads,strat_leads)"})}
     web = re.search(r"const webBase.*?return \{ ser, slugs, baseOf \};\n\};", ACTIVITY_V7_JS, flags=re.S).group(0)
     prelude = FIGURES_NODE.replace("%DATA%", json.dumps(data)).replace("%WEB%", web)
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
@@ -1205,6 +1205,9 @@ const lab = new El('p'); draws['mko_lab'](lab); out.lead_label_donut = lab.dn ? 
 const ctb = new El('p'); draws['mko_ct'](ctb); out.converting_activity = ctb.tbl ? ctb.tbl.rows.map((r) => [r.ch, r.act, r.v]) : null;
 const cidm = new Map(); [].concat(data.mql_leads_a || [], data.mql_leads_b || []).forEach((l) => { if (l.cid && !cidm.has(String(l.cid))) cidm.set(String(l.cid), l.id); });
 const mqlc = (data.mkt_mql || []).filter((r) => r.mql && r.mql >= lo && r.mql <= hi), srcOf = (r) => { const a = LAT(cidm.get(String(r.id)) || ''); return a.c ? atLbl('c', a.c) : 'Not recorded'; }, stg = (r) => ({ 'Marketing Qualified Lead': 'MQL', 'Sales Qualified Lead': 'SQL' })[r.st] || r.st;
+const keysSeen = new Set(((data.mkt_chan || {}).new || []).map((r) => r[1]).concat(((data.mkt_chan_d || {}).new || []).map((r) => r[1])));
+out.source_totals = Object.fromEntries(['Event', 'Import', 'Webinar'].map((sname) => { params.mksrc = sname; const sum = (k) => (mkNEpts(k) || []).filter(([d]) => d >= lo && d <= hi).reduce((a, [, n]) => a + n, 0); const r = { New: sum('new'), Engaged: sum('engaged'), MQL: mqlc.filter((x) => srcOf(x) === sname).length }; params.mksrc = null; return [sname, r]; }));
+out.source_keys = [...keysSeen].sort();
 out.mql_contacts_table = { all: mqlc.length, source_Event: mqlc.filter((r) => srcOf(r) === 'Event').length, stage_MQL: mqlc.filter((r) => stg(r) === 'MQL').length, stage_SQL: mqlc.filter((r) => stg(r) === 'SQL').length };
 out.series_rows = A.groups.Webinars.filter((r) => r.series).length;
 console.log(JSON.stringify(out, null, 1));

@@ -456,11 +456,11 @@ def test_new_and_engaged_follow_a_source_or_role_filter():
     if not shutil.which("node"):
         pytest.skip("node is not installed")
     m = re.search(r"const mkNEpts = .*?\n};\n", PA.MKT_SUMMARY_JS, flags=re.S)
-    data = {"mkt_chan": {"new": [["2026-09", "Event", 7], ["2026-09", "Web", 3]], "engaged": []}, "mkt_chan_d": {"from": "2026-10-01", "new": [["2026-10-02", "Event", 4], ["2026-10-02", "Web", 5]], "engaged": [["2026-10-03", "Event", 2]]},
+    data = {"mkt_chan": {"new": [["2026-09", "Event", 7], ["2026-09", "Web", 3], ["2026-10", "Event", 40], ["2026-10", "Web", 5]], "engaged": []}, "mkt_chan_d": {"from": "2026-10-26", "new": [["2026-10-27", "Event", 4], ["2026-10-27", "Web", 5]], "engaged": [["2026-10-28", "Event", 2]]},
             "mkt_role": {"new": [["2026-09", "PM", 6]], "engaged": []}, "mkt_role_d": {"from": "2026-10-01", "new": [["2026-10-02", "PM", 1]], "engaged": []}}
     src = "const data = %s; let params = {}; const dash = { params: () => params }; const L = { rows: (n) => data[n] };\n%s\nconst o = {}; o.none = mkNEpts('new'); params = { mksrc: 'Event' }; o.src = [mkNEpts('new'), mkNEpts('engaged')]; params = { mkrole: 'PM' }; o.role = mkNEpts('new');\nparams = { mksrc: 'Event', mkrole: 'PM' }; o.both = mkNEpts('new'); params = { mkximp: 'on' }; o.exim = mkNEpts('new'); console.log(JSON.stringify(o));" % (json.dumps(data), m.group(0))
     r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr[-400:]
     o = json.loads(r.stdout)
-    assert o["none"] is None and sorted(o["src"][0]) == [["2026-09-01", 7], ["2026-10-02", 4]] and o["src"][1] == [["2026-10-03", 2]]      # one source: its daily rows, and the months before the daily series starts
-    assert sorted(o["role"]) == [["2026-09-01", 6], ["2026-10-02", 1]] and o["both"] == [] and sorted(o["exim"]) == [["2026-09-01", 3], ["2026-09-01", 7], ["2026-10-02", 4], ["2026-10-02", 5]]
+    assert o["none"] is None and sorted(o["src"][0]) == [["2026-09-01", 7], ["2026-10-01", 36], ["2026-10-27", 4]] and sum(n for _, n in o["src"][0]) == 47 and o["src"][1] == [["2026-10-28", 2]]      # one source: its daily rows, and the months before the daily series starts
+    assert sorted(o["role"]) == [["2026-09-01", 6], ["2026-10-02", 1]] and o["both"] == [] and sorted(o["exim"]) == [["2026-09-01", 3], ["2026-09-01", 7], ["2026-10-01", 36], ["2026-10-27", 4], ["2026-10-27", 5]]
