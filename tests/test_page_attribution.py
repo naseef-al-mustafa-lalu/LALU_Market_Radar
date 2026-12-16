@@ -1,6 +1,7 @@
 """page_attribution.py: the Sales page's attribution switch-over, on a made-up minimal page that carries every text the patch looks for (the real page is stored with the data,
 never in the repository). Also the field test."""
 import pathlib
+import json
 import re
 import sys
 
@@ -140,6 +141,17 @@ const mkCapChart = (el, k, none) => { const row = (k2, v, nd) => ({ key: k2, lab
 const mkChanChart = (el, B, o) => { const rows = [...n.keys()].map((k) => { return { key: k, label: k, v: n.get(k) || 0, x: [L.n(e.get(k) || 0), L.n(q.get(k) || 0), n.get(k) ? L.pct((q.get(k) || 0) / n.get(k)) : '\u2013', { t: a.join(' \u00B7 '), hwc: [['Hot', a[0]], ['Warm', a[1]], ['Cold', a[2]]] }] }; }).filter((r) => r.v || r.x[1] !== '0'); L.hbars(el, rows, { xcols: [{ h: 'Engaged' }, { h: 'MQL' }, { h: 'MQL \u00F7 New' }, { h: 'Hot \u00B7 warm \u00B7 cold' }] }); };
 '''
 S2 += "\nD('ch_mkstage', ['mkt_daily', 'mkt_cohort'], (el) => {});\nconst SERX = [['cumqt', MO ? 'Cumulative target' : 'Cumulative ' + QL + ' target', C[0], 'dash', 'k.mql.cumqt']];\n"
+S2 += """
+D('ch_mklife', MKS, (el) => { defs.forEach(([name, key, col]) => {
+const m = new Map(), mAll = new Map(), mc = new Map(), src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (D0[key] || []);
+hd.textContent = name + (key === 'mql' && F ? ' (filtered)' : '') + ' · ' + L.n(tot);
+}); }, true);
+D('ch_fun', ['mkt_daily'], (el) => { const scope = [exIm ? 'excluding imports' : null, srcSel ? 'first touch ' + srcSel : null, roleSel ? 'job role ' + roleSel : null].filter(Boolean).join(', ');
+note.textContent = (scope ? scope.charAt(0).toUpperCase() + scope.slice(1) + ': ' : '') + L.n(N) + ' entered New in the Period'; }, true);
+D('tbl_mkstage', ['mkt_stage'], (el) => {
+if (filtered) { const scope = [exIm ? 'excluding imports' : null, srcSel ? 'first touch ' + srcSel : null, roleSel ? 'job role ' + roleSel : null].filter(Boolean).join(', '), note = document.createElement('div'); note.className = 'note'; note.textContent = scope.charAt(0).toUpperCase() + scope.slice(1) + '.' + (roleSel && exIm ? ' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); el.insertBefore(note, el.firstChild); }
+}, true);
+"""
 PAGE = {"html": HTML, "scripts": [S0, 'const N = {"a-note":[["Shows","x"]],"actual-performance-and-pum-forecast":[["Shows","y"]]};', S2]}
 
 
@@ -189,6 +201,7 @@ def test_the_whole_switch_over_applies_and_is_idempotent():
     assert "Expected pace" in s2 and "'Cumulative target' :" not in s2 and "/*ATTR-MKS3*/" in s2 and ".mk-fit .lx-scroll{max-height:none" in mk and h.count(".lx-grid:last-child{margin-bottom:0}") == 1 and '"activity-summary"' in s1 and '"lead-progression"' in s1 and '"ops-events"' in s1 and '"summary-leads"' in s1
     assert all('"tile:%s@mkt"' % k in s1 for k in PA.TILE_NOTES) and "#ch-mkchan .lx-hwc{flex-wrap:wrap" in mk and ".mk-fit.mk-cap .lx-scroll{height:22rem" in mk and ".mk-fit.mk-fix .lx-scroll{height:15rem" in mk and "#tbl-act-events td:nth-child(3)" in mk and "td .lx-srcpill.mkch9" in mk and 'data-draw="mko_ct"' in ov and 'data-draw="ch_mkct"' not in ov and re.search(r'mk-fit mk-cap" id="ch-mkform"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkgroup"', ov) and all(re.search(r'mk-fit mk-fix" id="tbl-act-%s"' % k, ov) for k in ("events", "webinars", "campaigns")) and re.search(r'mk-fit" id="tbl-act-other"', ov) and re.search(r'mk-fit mk-cap" id="ch-mkrolec"', ov) and ".mk-leads td:nth-child(3){white-space:nowrap" in mk
     assert 'id="ch-mkrolec"' in ov and re.search(r'class="lx-ch mk-fit mk-cap" id="ch-mkrolec"', ov)
+    assert "first touch" not in s2.split("D('ch_mklife'")[1] and "(key !== 'mql' && mkNEpts(key)) ||" in s2 and "mkNEpts(key) ? ' (filtered)'" in s2 and "if (scope) el.insertBefore(note, el.firstChild); }" in s2
     assert PA.apply(out) == out
 
 
@@ -435,3 +448,19 @@ def test_a_live_release_protects_the_backup_it_takes_and_the_prune_never_lists_i
     gone = PA.backups_to_delete(rows, "sales")
     assert "page_backup_sales_20261202T100000Z" not in gone and "page_backup_sales_20261205T100000Z" not in gone      # protected (taken before a live release)
     assert all(k in set(r["key"] for r in rows) - set(gone) for k in ("page_backup_sales_20261214T100000Z", "page_backup_sales_20261210T100000Z"))   # the last five and the one-per-day for 7 days stay
+
+
+def test_new_and_engaged_follow_a_source_or_role_filter():
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    m = re.search(r"const mkNEpts = .*?\n};\n", PA.MKT_SUMMARY_JS, flags=re.S)
+    data = {"mkt_chan": {"new": [["2026-09", "Event", 7], ["2026-09", "Web", 3]], "engaged": []}, "mkt_chan_d": {"from": "2026-10-01", "new": [["2026-10-02", "Event", 4], ["2026-10-02", "Web", 5]], "engaged": [["2026-10-03", "Event", 2]]},
+            "mkt_role": {"new": [["2026-09", "PM", 6]], "engaged": []}, "mkt_role_d": {"from": "2026-10-01", "new": [["2026-10-02", "PM", 1]], "engaged": []}}
+    src = "const data = %s; let params = {}; const dash = { params: () => params }; const L = { rows: (n) => data[n] };\n%s\nconst o = {}; o.none = mkNEpts('new'); params = { mksrc: 'Event' }; o.src = [mkNEpts('new'), mkNEpts('engaged')]; params = { mkrole: 'PM' }; o.role = mkNEpts('new');\nparams = { mksrc: 'Event', mkrole: 'PM' }; o.both = mkNEpts('new'); params = { mkximp: 'on' }; o.exim = mkNEpts('new'); console.log(JSON.stringify(o));" % (json.dumps(data), m.group(0))
+    r = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr[-400:]
+    o = json.loads(r.stdout)
+    assert o["none"] is None and sorted(o["src"][0]) == [["2026-09-01", 7], ["2026-10-02", 4]] and o["src"][1] == [["2026-10-03", 2]]      # one source: its daily rows, and the months before the daily series starts
+    assert sorted(o["role"]) == [["2026-09-01", 6], ["2026-10-02", 1]] and o["both"] == [] and sorted(o["exim"]) == [["2026-09-01", 3], ["2026-09-01", 7], ["2026-10-02", 4], ["2026-10-02", 5]]

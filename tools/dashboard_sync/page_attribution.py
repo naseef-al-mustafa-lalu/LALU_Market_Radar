@@ -913,6 +913,27 @@ def apply_v11(page):
     return dict(page, html=out[:a1] + grid(stage) + out[a1:])
 
 
+def apply_v12(page):
+    """A contact source (or job role) filter reaches all three Contacts entering each stage charts (New and Engaged, not only MQL), each marked (filtered); the retired "First touch <source>" wording is
+    removed from Contacts by stage and the Conversion funnel (the filter chip says what is selected)."""
+    scripts = list(page["scripts"])
+    n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
+    s2 = scripts[n2]
+    if "mkNEpts(key)" in s2:
+        return page
+    s2 = _once(s2, "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (D0[key] || []);",
+               "src = key === 'mql' && F ? (L.rows('mkt_mql') || []).filter((r) => r.mql && mkPass(r)).map((r) => [r.mql.slice(0, 10), 1]) : (key !== 'mql' && mkNEpts(key)) || (D0[key] || []);", "the entering-each-stage series")
+    s2 = _once(s2, "hd.textContent = name + (key === 'mql' && F ? ' (filtered)' : '') + ' · '",
+               "hd.textContent = name + (key === 'mql' ? (F ? ' (filtered)' : '') : mkNEpts(key) ? ' (filtered)' : (F ? ' (not filtered)' : '')) + ' · '", "the entering-each-stage heading")
+    if s2.count("srcSel ? 'first touch ' + srcSel : null, ") != 2:
+        raise SystemExit("page_attribution: the First touch notes were not found twice")
+    s2 = s2.replace("srcSel ? 'first touch ' + srcSel : null, ", "")
+    s2 = _once(s2, "' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); el.insertBefore(note, el.firstChild); }",
+               "' Entered the stage in the Period is not stored for New and Engaged with a job role and Exclude imports together.' : ''); if (scope) el.insertBefore(note, el.firstChild); }", "the Contacts by stage note")
+    scripts[n2] = s2
+    return dict(page, scripts=scripts)
+
+
 def apply_v4(page):
     html, scripts = page["html"], list(page["scripts"])
     n2 = next(i for i, x in enumerate(scripts) if "const D = (name, ids, fn, chart)" in x)
@@ -1011,7 +1032,7 @@ def apply(page):
         html = _once(html, '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkform" data-source="mkt_mql"></div>', '<div class="lx-ch" id="ch-mkform" data-draw="ch_mkct" data-source="mql_leads_a mql_leads_b lead_attr"></div>', "the converting activity card")
         s1 = _once(s1, '"activity-performance":', json.dumps({"lead-source-group": NOTE_GROUP}, ensure_ascii=False)[1:-1] + ',"activity-performance":', "the notes list (group)")
     scripts[n2], scripts[n1] = s2, s1
-    return apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts)))))))))))
+    return apply_v12(apply_v11(apply_v10(apply_v9(apply_v8(apply_v7(apply_v6(apply_v5(apply_v4(apply_v3(apply_v2(dict(page, html=html, scripts=scripts))))))))))))
 
 
 def live(apply_it, dashboard="sales", expect_version=None):

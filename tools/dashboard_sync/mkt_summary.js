@@ -215,6 +215,17 @@ const mkGoOps = (group) => {
 /* the ten channel / type colours are fixed by name (the classes mkch0..mkch9 carry the colours): the same name has the same colour in every pill on the page */
 const MK_CHANNELS = ['Event', 'Email', 'Webinar', 'Website', 'Sales/Customer Success', 'Direct Meeting Link', 'Referrals', 'Paid Media', 'Import', 'Other'];
 const mkChanCls = (nm) => { const k = String(nm || '').trim().toLowerCase(); let i = 9; if (/^events?$/.test(k)) i = 0; else if (/^email/.test(k)) i = 1; else if (/^webinars?$/.test(k)) i = 2; else if (/^website/.test(k)) i = 3; else if (/^sales/.test(k)) i = 4; else if (/^direct meeting/.test(k)) i = 5; else if (/^referral/.test(k)) i = 6; else if (/^paid media/.test(k)) i = 7; else if (/^import/.test(k)) i = 8; return 'mkch' + i; };
+/* New / Engaged contacts narrowed by the source or job role filter: [[date, n]] from the same per-source / per-role series the Contacts by stage card uses (daily where stored, monthly before that);
+   null when no such filter is set (the page's own series is used); empty when a source and a role are both set (not stored together) */
+const mkNEpts = (key) => {
+  const p = dash.params(), srcSel = p.mksrc || null, roleSel = p.mkrole || null, exIm = p.mkximp === 'on' && !srcSel;
+  if (!(srcSel || roleSel || exIm)) return null;
+  if (srcSel && roleSel) return [];
+  const id = srcSel || exIm ? 'mkt_chan' : 'mkt_role', C = L.rows(id) || {}, Dd = L.rows(id + '_d') || {}, df = Dd.from || '9999-99-99', ok = (k) => (srcSel ? k === srcSel : roleSel ? k === roleSel : k !== 'Import'), out = [];
+  (Dd[key] || []).forEach(([d, k, n]) => { if (ok(k)) out.push([d, n]); });
+  (C[key] || []).forEach(([m, k, n]) => { if (ok(k) && m < df.slice(0, 7)) out.push([m + '-01', n]); });
+  return out;
+};
 const mkActCols = (first, o = {}) => {
   const num = (h, f, f2, s, w) => ({ h, num: 1, f, f2, s, w, min: 44 });
   return [Object.assign({ h: first, w: o.w || 150, min: 90, f: (r) => r.name, s: (r) => r.name }, o.name || {}), ...(o.dates ? [{ h: 'Start date', w: 84, min: 70, f: (r) => (r.foot ? '' : r.start || '–'), s: (r) => r.start || '' }, { h: 'End date', w: 84, min: 70, f: (r) => (r.foot ? '' : r.end || '–'), s: (r) => r.end || '' }] : []),
