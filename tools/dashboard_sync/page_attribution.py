@@ -1032,15 +1032,29 @@ def live(apply_it, dashboard="sales", expect_version=None):
 
 
 KEEP_BACKUPS = 5
+KEEP_DAYS = 7
 
 
-def prune_backups(rest, dashboard, keep=KEEP_BACKUPS):
-    """Remove the oldest timestamped page backups of `dashboard` (kv_state 'page_backup_<dashboard>_<utc time>'), keeping the newest `keep`. The newest is the backup of the page the one just written replaced,
-    that is the predecessor of the page that is live now, so it is always kept. Named backups (a suffix after the time, e.g. '_before_rollback') and the other dashboard's backups are never touched. Returns how many were removed."""
-    pat = re.compile(r"^page_backup_%s_\d{8}T\d{6}Z$" % re.escape(dashboard))
-    keys = sorted(r["key"] for r in rest.select_all("kv_state", "key", order="key", params={"key": f"like.page_backup_{dashboard}_*"}) if pat.match(r["key"]))
-    old = keys[:-keep] if keep > 0 else keys
+def backups_to_delete(rows, dashboard, keep=KEEP_BACKUPS, days=KEEP_DAYS):
+    """rows: [{'key', 'protected'}]. -> the timestamped page backups of `dashboard` ('page_backup_<dashboard>_<utc time>') that may go. Kept: the newest `keep`, the newest one of each of the last `days` days
+    that have backups, and every protected row. The newest backup is the predecessor of the page that is live now. Named backups (a suffix after the time) and the other dashboard's backups are never listed."""
+    pat = re.compile(r"^page_backup_%s_(\d{8})T\d{6}Z$" % re.escape(dashboard))
+    mine = sorted((r["key"], bool(r.get("protected"))) for r in rows if pat.match(r["key"]))
+    keep_keys = {k for k, prot in mine if prot} | {k for k, _ in mine[-keep:]} if keep > 0 else {k for k, prot in mine if prot}
+    newest_per_day = {}
+    for k, _ in mine:
+        newest_per_day[pat.match(k).group(1)] = k       # sorted ascending: the last of a day wins
+    keep_keys |= {newest_per_day[d] for d in sorted(newest_per_day)[-days:]}
+    return [k for k, _ in mine if k not in keep_keys]
+
+
+def prune_backups(rest, dashboard, keep=KEEP_BACKUPS, days=KEEP_DAYS):
+    """Remove old page backups of `dashboard` (see backups_to_delete). What will be deleted is printed and written to kv_protect_log first; a protected row is never deleted (the database refuses it too). Returns how many were removed."""
+    rows = rest.select_all("kv_state", "key,protected", order="key", params={"key": f"like.page_backup_{dashboard}_*"})
+    old = backups_to_delete(rows, dashboard, keep, days)
+    print("page_attribution: pruning %s: %d to delete, %d kept (%d protected): %s" % (dashboard, len(old), len(rows) - len(old), sum(1 for r in rows if r.get("protected")), ", ".join(old) or "none"))
     if old:
+        rest.upsert("kv_protect_log", [{"key": k, "action": "prune", "by_email": "page_attribution", "reason": "not protected; outside the last %d backups and the newest of each of the last %d days" % (keep, days)} for k in old], "id")   # logged before anything is deleted
         rest.delete_in("kv_state", "key", old)
     return len(old)
 

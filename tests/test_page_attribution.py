@@ -398,20 +398,31 @@ def test_cost_ratios_use_costed_activities_only():
     assert money["Spend vs return"][1] == "£275 Spent | £0 Won | – ROI"              # (the page prints a true minus sign) the return is the won value of the costed activities; ROI % = (Won − Spent) ÷ Spent
 
 
-def test_prune_backups_keeps_the_last_five_per_dashboard_and_never_named_ones():
-    keys = ["page_backup_sales_2026121%dT000000Z" % i for i in range(1, 9)] + ["page_backup_sales_20261215T172500Z_before_rollback", "page_backup_sales_shadow_20261201T000000Z", "other"]
+def test_prune_backups_keeps_last_five_one_per_day_and_every_protected_row():
+    day = lambda d, h: "page_backup_sales_202612%02dT%02d0000Z" % (d, h)  # noqa: E731
+    keys = [day(d, h) for d in range(1, 21) for h in (9, 15)] + ["page_backup_sales_20261215T172500Z_before_rollback", "page_backup_sales_shadow_20261201T000000Z", "other"]
+    rows = [{"key": k, "protected": k in (day(1, 9), day(3, 15))} for k in keys]
+    gone = PA.backups_to_delete(rows, "sales")
+    kept = set(k for k in keys if k.startswith("page_backup_sales_2")) - set(gone)
+    assert day(1, 9) not in gone and day(3, 15) not in gone                                   # protected rows are never listed
+    assert {day(20, 15), day(20, 9), day(19, 15), day(19, 9), day(18, 15)} <= kept            # the last five
+    assert all(day(d, 15) in kept for d in range(14, 21))                                     # the newest of each of the last 7 days
+    assert day(5, 15) in gone and day(10, 9) in gone and day(14, 9) in gone                   # older, unprotected, not the day's newest
+    assert "page_backup_sales_20261215T172500Z_before_rollback" not in gone and not any("shadow" in k or k == "other" for k in gone)
+    assert PA.backups_to_delete(rows, "sales_shadow") == []
 
     class Rest:
         def __init__(self):
-            self.deleted = []
+            self.deleted, self.logged = [], []
 
         def select_all(self, table, columns="*", order="id", params=None, page=1000):
-            return [{"key": k} for k in keys]
+            return rows
+
+        def upsert(self, table, rs, on_conflict, batch=500):
+            assert not self.deleted                                                            # the plan is logged before anything is deleted
+            self.logged += [r["key"] for r in rs]
 
         def delete_in(self, table, column, values, **kw):
             self.deleted += list(values)
     r = Rest()
-    assert PA.prune_backups(r, "sales") == 3 and r.deleted == keys[:3]          # the 3 oldest of 8; the newest (the predecessor of the page now live) stays
-    assert "page_backup_sales_20261215T172500Z_before_rollback" not in r.deleted and "page_backup_sales_shadow_20261201T000000Z" not in r.deleted
-    r2 = Rest()
-    assert PA.prune_backups(r2, "sales_shadow") == 0 and r2.deleted == []
+    assert PA.prune_backups(r, "sales") == len(gone) and r.deleted == gone and r.logged == gone
