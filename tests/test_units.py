@@ -243,6 +243,7 @@ def test_hubspot_sync_flags_and_contact_matching():
                 return [dict(ods_code=c, practice_name=c, hubspot_company_id=None, pcn_code={"A10002": "U00001", "A10003": "U99999"}.get(c)) for c in ("A10001", "A10002", "A10003")] + [dict(ods_code="A10004", practice_name="Old", hubspot_company_id="9")]
             return [dict(contact_urn=1, ods_code="A10001", email="Ann@x.nhs", hubspot_status="Not imported", hubspot_contact_id=None),
                     dict(contact_urn=2, ods_code="A10001", email="bob@x.nhs", hubspot_status="Imported", hubspot_contact_id="77")]
+        def upsert_changed(self, table, rows, on_conflict, **kw): self.upsert(table, rows, on_conflict); return len(rows)
         def upsert(self, table, rows, on_conflict, batch=500):
             self.up[table] = rows
         def insert(self, table, rows, **kw):
@@ -762,6 +763,7 @@ def test_oscar_contacts_without_an_email_are_counted_not_stored():
         def __init__(self, rows): self.rows, self.up, self.deleted = rows, {}, []
         def select_all(self, table, columns="*", order="id", params=None, page=1000): return self.rows if table == "contacts" else [dict(contact_urn=r["contact_urn"], reviewed_by=r["reviewed_by"]) for r in self.rows if r.get("reviewed_by")] if table == "contact_review" else []
         def upsert(self, table, rows, on_conflict, batch=500): self.up.setdefault(table, []).extend(rows)
+        def upsert_changed(self, table, rows, on_conflict, **kw): self.upsert(table, rows, on_conflict); return len(rows)
         def delete_in(self, table, col, vals, chunk=200, extra=None): self.deleted += list(vals)
     base = dict(ods_code="A1", seniority=None, phone=None, email_opt_out=False, is_primary=False, org_urn=None, title=None, quals=None, dept=None, categories=None, data_types=None, main_site=False, job_title="Nurse", first_name=None, last_name=None, full_name="N N")
     db = [dict(base, contact_urn=41, email=None, source="oscar", email_quality=None, held_reason="email is not a direct address (no_email)", reviewed_by=None), dict(base, contact_urn=42, email="n.n@nhs.net", source="oscar", email_quality="direct", held_reason=None, reviewed_by=None)]
@@ -2996,3 +2998,23 @@ def test_hubspot_calls_retry_a_dropped_connection_for_reads_only():
     with pytest.raises(requests.exceptions.ChunkedEncodingError):
         h.call("GET", "/crm/v3/owners")                                                                  # gives up after five drops
     assert calls["n"] == 6
+
+
+def test_upsert_changed_writes_only_rows_that_differ_and_refreshes_the_volatile_stamp_daily():
+    from datetime import datetime, timedelta, timezone
+    from src.common import Rest
+    now = datetime.now(timezone.utc)
+    stored = [{"k": "a", "v": 1, "seen": now.isoformat()}, {"k": "b", "v": 2, "seen": now.isoformat()}, {"k": "c", "v": 3, "seen": (now - timedelta(hours=30)).isoformat()}]
+
+    class R(Rest):
+        def __init__(self):
+            self.written = []
+        def select_all(self, table, columns="*", order="id", params=None, page=1000):
+            return [dict(r) for r in stored]
+        def upsert(self, table, rows, on_conflict, batch=500):
+            self.written += rows
+    r = R()
+    stamp = (now + timedelta(minutes=5)).isoformat()
+    n = r.upsert_changed("t", [{"k": "a", "v": 1, "seen": stamp}, {"k": "b", "v": 9, "seen": stamp}, {"k": "c", "v": 3, "seen": stamp}, {"k": "d", "v": 4, "seen": stamp}], "k", volatile="seen")
+    assert n == 3 and sorted(x["k"] for x in r.written) == ["b", "c", "d"]      # a: unchanged and fresh; b: changed; c: unchanged but its stamp is over a day old; d: new
+    assert r.upsert_changed("t", [], "k") == 0
