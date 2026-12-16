@@ -20,7 +20,7 @@ pg_dump "$SUPABASE_DB_URL" --schema=public --schema=private --no-owner --no-priv
 pg_dump "$SUPABASE_DB_URL" --schema-only --schema=public --schema=private --no-owner -f "$DIR/supabase_schema.sql"
 # Supabase user accounts (sign-in records in the auth schema). Kept so a full restore is possible.
 pg_dump "$SUPABASE_DB_URL" --schema=auth --data-only --no-owner --no-privileges -Fc -f "$DIR/supabase_auth_accounts.dump" \
-  || echo "auth dump failed (check the role has access); the daily Supabase backup still covers it" | tee "$DIR/auth_backup_note.txt"
+  || echo "auth dump failed (check the role has access); this project is on the free plan, which has no Supabase backup: the auth accounts are NOT backed up elsewhere" | tee "$DIR/auth_backup_note.txt"
 psql "$SUPABASE_DB_URL" -Atc "select pg_size_pretty(pg_database_size(current_database())) || ' (' || pg_database_size(current_database()) || ' bytes)'" > "$DIR/database_size.txt"
 psql "$SUPABASE_DB_URL" -Atc "select relname, n_live_tup from pg_stat_user_tables order by n_live_tup desc" > "$DIR/row_counts.txt"
 # The protected page backups: the rows themselves are in the dump above; this file lists them (names, reasons, who, when) so a restore can be checked against it. Needs migration 168.
