@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Storage: migration 169 drops the two unused private backup tables (`dashboard_datasets_backup`, `contact_candidates_backup`) and sets `autovacuum_vacuum_scale_factor = 0.05` on `dashboard_sync_snapshot`. The database went from 402 MB to 208 MB after the clean-up (VACUUM FULL of the snapshot and six small tables, backups emptied).
+
+## Unreleased
 - Customer Success › Conversion: the page header shows the same short sync line as Overview ("Synced 17 Dec, 13:50"), including the amber "Last sync failed" and "Sync overdue" states, on both the Conversion pipeline and Freemium conversion pages. Shell only; no sync or publish needed.
 
 ## Unreleased
