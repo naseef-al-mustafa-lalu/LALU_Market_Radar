@@ -89,7 +89,7 @@ function cpBars(rows, valueKey, fmt) {   // a simple ranked bar list
 
 function renderPipeline() {
   const body = document.getElementById("cp-body"); if (!body) return;
-  const fr = document.getElementById("cp-fresh"); if (fr) fr.textContent = CP.synced ? "Synced from HubSpot " + new Date(CP.synced).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" }) : CP.exported ? "From the HubSpot deal report of " + new Date(CP.exported).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  if (typeof csFresh === "function") csFresh();   // the page header's sync line is the same as Overview's (js/dashboards.js)
   if (CP.error) { body.innerHTML = '<div class="tk-card tk-empty">' + cpEsc(CP.error) + "</div>"; return; }
   if (!CP.loaded) return;
   const { won, lost, open, rows } = cpData(), owners = [...new Set(CP.all.map((d) => d.owner))].sort(), models = [...new Set(CP.all.map((d) => d.model))].sort();
