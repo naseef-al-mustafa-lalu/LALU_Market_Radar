@@ -74,16 +74,16 @@ def renewal_leftovers(live):
 
 
 def practice_like(rows, s):
-    """Which report-deal rows come from a company that should have a GP practice code: one that is a customer (its ODS code or name is on a Service) or a Modality site.
+    """Which report-deal rows come from a company that should have a GP practice code: one that is a customer (its resolved practice code, or its name, is on a Service) or a Modality site.
     The rest of the companies that send reports (patients, insurers, PIP assessors, DWP, solicitors) are not practices and never have one."""
     from .work import _norm_practice
     codes = set(s.loc[~s["GP ODS Code"].isin(["", NV]), "GP ODS Code"])
     names = {_norm_practice(x) for x in s["Company"] if x not in ("", NV)} - {""}
     nm = rows["Company name"].map(_norm_practice)
-    return rows["ODS code"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
+    return rows["practice"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
 
 
-def data_quality(d, s, companies, today, year):
+def data_quality(d, s, companies, today, year, merged_ids=frozenset()):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
     nocode = lambda x: x.isin(["", NV])   # noqa: E731
@@ -114,6 +114,15 @@ def data_quality(d, s, companies, today, year):
     nonhub = d[~d["bucket"].isin(["hub", "credit"])].drop_duplicates(["Deal ID", "Company ID"])
     pc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] == "") & ~nocode(nonhub["Company ID"]) & practice_like(nonhub, s)].groupby(["Company ID", "Company name"]).size()
     out["Practice code missing on company"] = [(k[0], k[1], "%d report deals in %d can’t be filtered to a practice" % (n, year), int(n), "Company", 1) for k, n in pc.items()]
+    from .codes import resolve   # a reporting practice (an ops company whose report deals carry a practice code) that has no company in the sales portal (Commercial) under that code
+    comm = {resolve(c) for c in companies["GP ODS Code"]} - {"", NV} if len(companies) else set()
+    nc = nonhub[(nonhub["created"].dt.year == year) & (nonhub["practice"] != "") & ~nonhub["practice"].isin(comm)].groupby(["Company ID", "Company name", "practice"]).size()
+    out["Reporting practice not in Commercial"] = [(k[0], k[1], "%d report deals in %d under practice code %s, which has no company in the Commercial (sales) portal, so its name comes from the NHS list" % (n, year, k[2]), int(n), "Company", 2)
+                                                   for k, n in nc.items()]
+    if merged_ids:
+        on = live[live["Company ID"].isin(set(merged_ids))]   # the company Atlas files the service under (its practice), not every company it is linked to
+        out["Live service on a Merged/Closed company"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "A live service (%s) is filed under a company whose lifecycle stage is Merged/Closed" % r["stage"], 1, "Service", 2)
+                                                          for _, r in on.iterrows()]   # a Ceased Contract service on such a company is expected: not live, so no row
     cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]
     free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()

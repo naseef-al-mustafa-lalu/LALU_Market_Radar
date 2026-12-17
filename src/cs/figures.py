@@ -198,7 +198,7 @@ def pilots(s, today, settings):
     e = s[~s[PILOT_ENTERED].isin(["", NV])] if PILOT_ENTERED in s else s.iloc[0:0]
     in60 = s[s["Pilot End Date _d"].between(t, t + pd.Timedelta(days=60))]
     status = p["Customer Health Score Status"].replace({NV: "Not scored", "": "Not scored"}).value_counts() if "Customer Health Score Status" in p else pd.Series(dtype=int)
-    return {"in_pilot": len(p), "health": {k: int(v) for k, v in status.items()}, "at_risk": int(risk.sum()), "overdue": int(overdue.sum()), "ending": int(ending.sum()), "no_sentiment": int(p["CSM Sentiment"].isin([NV, "", "Unknown"]).sum()),
+    return {"in_pilot": len(p), "sentiment": {k: int(v) for k, v in p["CSM Sentiment"].replace({NV: "Not recorded", "": "Not recorded"}).value_counts().items()}, "health": {k: int(v) for k, v in status.items()}, "at_risk": int(risk.sum()), "overdue": int(overdue.sum()), "ending": int(ending.sum()), "no_sentiment": int(p["CSM Sentiment"].isin([NV, "", "Unknown"]).sum()),
             "entered": len(e), "outcomes": {k: int(v) for k, v in e["stage"].value_counts().items()}, "at_risk_ids": p.loc[risk, "Service ID"].tolist(),
             "end_next_60": len(in60), "pcn_recorded": int((~s["PCN Pilot Status"].isin(["", NV])).sum()) if "PCN Pilot Status" in s else 0,
             "group_recorded": int((~s["Group Pilot"].isin(["", NV])).sum()) if "Group Pilot" in s else 0}

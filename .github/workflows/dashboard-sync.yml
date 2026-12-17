@@ -16,12 +16,20 @@ on:
         description: '1 = the Sales dashboard is built and checked but written only to the shadow copy (sales_shadow), whatever the repository variable says; empty = as usual'
         required: false
         default: ''
+      probe:
+        description: '1 = Customer Success stage 1 only: read-only HubSpot reads (the routes of each CS task to a practice; one ops company and its deals), kept in private kv_state rows. Nothing is written to HubSpot or to a dashboard.'
+        required: false
+        default: ''
+      from_snapshot:
+        description: '1 = Customer Success only: build the datasets from the live snapshot (no HubSpot read), write cs_shadow only and store the comparison with live (job cs_from_snapshot); empty = as usual'
+        required: false
+        default: ''
 
 concurrency: dashboard-sync
 
 jobs:
   sync:
-    if: ${{ inputs.only != 'cs' }}
+    if: ${{ inputs.only != 'cs' && inputs.from_snapshot != '1' && inputs.probe != '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -47,7 +55,7 @@ jobs:
   cs:
     # Customer Success dashboard: report deals from the ops portal, services from the sales portal -> every CS dataset -> checks -> publish
     needs: sync
-    if: ${{ always() && inputs.only != 'sales' }}
+    if: ${{ always() && inputs.only != 'sales' && inputs.from_snapshot != '1' && inputs.probe != '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90   # the weekly full read of the report deals takes about 35 to 40 minutes
     steps:
@@ -71,3 +79,38 @@ jobs:
         run: |
           if [ -z "$OPS_HUBSPOT_TOKEN" ]; then echo "::error::OPS_HUBSPOT_TOKEN is not set: the Customer Success sync cannot read the ops portal, so nothing was synced"; exit 1; fi
           python -m src.cs_sync
+
+  cs_from_snapshot:
+    # Stage builds: the Customer Success datasets from the LIVE snapshot, written to cs_shadow only, plus a private comparison with the live datasets. No HubSpot token is given to this job.
+    if: ${{ inputs.from_snapshot == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Build from the live snapshot, publish to cs_shadow, compare (counts only in this log)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CS_SYNC_PUBLISH: '0'
+        run: python -m src.cs_shadow_from_snapshot
+
+  cs_probe:
+    # Customer Success stage 1: two read-only reads, results to private kv_state rows (counts only in this log)
+    if: ${{ inputs.probe == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Read task associations and the merged-company property (read-only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          OPS_HUBSPOT_TOKEN: ${{ secrets.OPS_HUBSPOT_TOKEN }}
+        run: python -m src.cs_probe

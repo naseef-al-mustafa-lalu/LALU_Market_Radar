@@ -8,6 +8,7 @@ The figures come from the same fields Atlas holds for the practice, so both part
 - the review can be raised from the contract start date plus the waiting months (settings: Expansion review, default 5% and 3 months)."""
 import pandas as pd
 
+from . import names as _names
 from .rules import ENDED, NV, PILOT, half_up, sub_cost
 
 DEFAULTS = {"pct": 5, "months": 3}
@@ -105,7 +106,7 @@ def build(cur, atlas, tiers, settings, today, names):
             continue
         svc = cur.get(code)
         why = "No Service for this practice code in HubSpot" if svc is None else f"Its current HubSpot Service is {svc['Commercial Model']} ({svc['stage']})"
-        unassessed.append({"c": code, "n": names.get(code) or a.get("practice_name") or code, "why": why})
+        unassessed.append({"c": code, "n": names.get(code) or _names.name_of(code, a.get("practice_name") or code), "why": why})
     rows.sort(key=lambda r: (r["status"] != "due", -(r["uplift"] or 0), r["n"]))
     due = [r for r in rows if r["status"] == "due"]
     counts = {"customers": n, "over": len(rows), "due": len(due), "waiting": len(rows) - len(due), "moved": sum(1 for r in rows if r["moved"]), "gaps": len(gaps), "unassessed": len(unassessed),

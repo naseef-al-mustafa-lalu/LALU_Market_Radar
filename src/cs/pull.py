@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from ..hubspot_sync import chunks
 from ..snapshot_write import changed_only
 from .rules import bucket, pipeline as stage_pipeline
-from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
+from .props import CONV_ENUMS, CS_PIPELINES, ENUM_ROLES, MERGED_CLOSED, SALES, SALES_PILOT_STAGE_LABEL, TASK_ENUMS, resolve_ops
 from .work import CONV_PIPELINE, CONV_STAGES
 
 SEARCH_LIMIT = 9500
@@ -159,6 +159,20 @@ def search(hub, obj, filters, props, sort_prop, lo, hi, key):
             return out
 
 
+def search_filter(hub, obj, filters, props):
+    """Every record that matches the filters (no date window): used for a short list, here the companies at Merged/Closed."""
+    out, after = [], None
+    while True:
+        body = {"filterGroups": [{"filters": filters}], "properties": props, "limit": 100}
+        if after:
+            body["after"] = after
+        d = hub.call("POST", f"/crm/v3/objects/{obj}/search", json=body)
+        out += d.get("results", [])
+        after = (d.get("paging") or {}).get("next", {}).get("after")
+        if not after:
+            return out
+
+
 def total(hub, obj, filters):
     return int(hub.call("POST", f"/crm/v3/objects/{obj}/search", json={"filterGroups": [{"filters": filters}], "properties": ["hs_object_id"], "limit": 1}).get("total", 0))
 
@@ -170,6 +184,37 @@ def assoc(hub, obj, to, ids):
         for r in d.get("results", []):
             out[str(r["from"]["id"])] = list(dict.fromkeys(str(t["toObjectId"]) for t in r.get("to", [])))
     return out
+
+
+def primary_company(hub, contact_ids):
+    """{contact ID: its primary company ID} (the association labelled Primary, type 1); a contact with no primary company is left out."""
+    out = {}
+    for ch in chunks(sorted(contact_ids), 1000):
+        d = hub.call("POST", "/crm/v4/associations/contacts/companies/batch/read", json={"inputs": [{"id": i} for i in ch]})
+        for r in d.get("results", []):
+            for to in r.get("to", []):
+                if any(a.get("typeId") == 1 for a in to.get("associationTypes", [])):
+                    out[str(r["from"]["id"])] = str(to["toObjectId"])
+                    break
+    return out
+
+
+TASK_ROUTES = ("company", "service", "deal", "contact")   # the order a task is linked to a practice: its company, else its service's company, else its deal's company, else its contact's primary company
+
+
+def task_routes(hub, task_ids, task_contacts=None):
+    """{task ID: {route: [practice codes as recorded in HubSpot]}} for the CS tasks. The codes are the sales-portal company's partner organisation code; no name is ever matched."""
+    ids = {str(i) for i in task_ids}
+    t_comp, t_svc, t_deal = assoc(hub, "tasks", "companies", ids), assoc(hub, "tasks", "0-162", ids), assoc(hub, "tasks", "deals", ids)
+    t_con = task_contacts if task_contacts is not None else assoc(hub, "tasks", "contacts", ids)
+    s_comp = assoc(hub, "0-162", "companies", set().union(*t_svc.values()) if t_svc else set())
+    d_comp = assoc(hub, "deals", "companies", set().union(*t_deal.values()) if t_deal else set())
+    p_comp = primary_company(hub, set().union(*t_con.values()) if t_con else set())
+    via = {"company": lambda i: t_comp.get(i, []), "service": lambda i: [c for s in t_svc.get(i, []) for c in s_comp.get(s, [])],
+           "deal": lambda i: [c for d in t_deal.get(i, []) for c in d_comp.get(d, [])], "contact": lambda i: [p_comp[c] for c in t_con.get(i, []) if c in p_comp]}
+    cos = {c for i in ids for r in TASK_ROUTES for c in via[r](i)}
+    code = {str(c["id"]): ((c.get("properties") or {}).get(SALES["company"]["practice_code"]) or "").strip() for c in batch_read(hub, "companies", cos, [SALES["company"]["practice_code"]])}
+    return {i: {r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES} for i in ids}
 
 
 def batch_read(hub, obj, ids, props):
@@ -537,6 +582,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     modelled = search(hub_sales, "companies", [{"propertyName": SALES["company"]["commercial_model"], "operator": "HAS_PROPERTY"}], cprops, "hs_lastmodifieddate", 0, _ms(now) + 1, "hs_lastmodifieddate")
     sc = {str(c["id"]): c for c in batch_read(hub_sales, "companies", sc_ids, cprops)}
     sc.update({str(c["id"]): c for c in modelled})
+    sc.update({str(c["id"]): c for c in search_filter(hub_sales, "companies", [{"propertyName": SALES["company"]["lifecycle"], "operator": "EQ", "value": MERGED_CLOSED}], cprops)})   # companies at Merged/Closed (a practice that merged or closed keeps its own reports and profile)
     counts["company"] = store(rest, dashboard, "company", [keep(c) for c in sc.values()], run_id, now)
     drop_unseen(rest, dashboard, "company", set(sc))
     lap("services, sales companies")
@@ -544,7 +590,12 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     owner_ids = task_owners(hub_sales)
     tflt = [{"propertyName": SALES["task"]["owner"], "operator": "IN", "values": owner_ids}]
     tk = search(hub_sales, "tasks", tflt, sorted(set(SALES["task"].values())), "hs_createdate", 0, _ms(now) + 1, "hs_createdate")
-    rows = embed_people(hub_sales, tk, assoc(hub_sales, "tasks", "contacts", {str(r["id"]) for r in tk}))
+    tids = {str(r["id"]) for r in tk}
+    t_con = assoc(hub_sales, "tasks", "contacts", tids)
+    routes = task_routes(hub_sales, tids, t_con)
+    rows = embed_people(hub_sales, tk, t_con)
+    for i, p in rows:
+        p["_routes"] = routes.get(str(i), {})   # how the task reaches a practice (see TASK_ROUTES)
     counts["cs_task"] = store(rest, dashboard, "cs_task", rows, run_id, now)
     drop_unseen(rest, dashboard, "cs_task", {i for i, _ in rows})
     conv_id, conv_stages, conv_ids = conv_pipeline(hub_sales)

@@ -425,8 +425,8 @@ Component.prototype.renderVals = function () {
   v.taskTabs = [[false, 'Open (' + open.length + ')'], [true, 'All (' + tk.length + ')']].map(function (x) { var on = all === x[0]; return { label: x[1], pressed: on ? 'true' : 'false', bg: on ? '#1F4FB8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#3D4752', bd: on ? '#1F4FB8' : '#CBD3DE', on: function () { self_.setState({ taskAll: x[0] }); } }; });
   v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
   v.hasTasks = shown.length > 0; v.noTasks = !v.hasTasks;
-  v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks name this practice.';
-  v.taskNote = 'Customer Success tasks from HubSpot, matched to the practice by name.';
+  v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks are linked to this practice.';
+  v.taskNote = 'Customer Success tasks linked in HubSpot to this practice\u2019s company, service, deal or contact.';
   return v;
 };
 """
@@ -566,7 +566,11 @@ def segs_columns(tpl):
     """A tile's breakdown row had three columns (Healthy, Neutral, At-Risk). The pilot tile shows four health statuses, so the column count comes from the tile."""
     if tpl.count(_SEGS_GRID) < 1:
         raise AssertionError("the tile breakdown row was not found")
-    return tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3,", "repeat({{k.segCols}},"))
+    tpl = tpl.replace(_SEGS_GRID, _SEGS_GRID.replace("repeat(3, minmax(0, 1fr))", "repeat(auto-fit, minmax(84px, 1fr))"))   # five CSM sentiment boxes wrap onto a second row instead of clipping
+    old = 'display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: {{g.fg}}"><span style="width: 8px; height: 8px; border-radius: 999px; background: {{g.dot}}"></span>{{g.l}}'
+    if tpl.count(old) != 1:
+        raise AssertionError("the tile breakdown label was not found once")
+    return tpl.replace(old, 'display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; color: {{g.fg}}"><span style="flex: none; width: 8px; height: 8px; border-radius: 999px; background: {{g.dot}}"></span>{{g.l}}')
 
 
 _SHADOW = "box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04)"
@@ -635,6 +639,8 @@ def cover_empty_state(tpl, script):
 
 
 YEARLY_PORTFOLIO = [
+    ("tile('Gross revenue', gbp(P.gross[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1], 2) + ' (' + sgn(chg(P.gross[o], P.gross[o - 1])) + '%)'",
+     "tile('Net revenue', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2) + ' (' + sgn(chg(P.gross[o] + P.credit[o], P.gross[o - 1] + P.credit[o - 1])) + '%)'"),
     ("var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;",
      "var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;\n"
      "  var YMS = CSM.months || [], YRL = (YMS[o] || '').slice(0, 4);\n"
@@ -645,7 +651,7 @@ YEARLY_PORTFOLIO = [
     ("+ ' ' + P.comp[o - 1]), tile('In progress'", "+ ' ' + P.comp[o - 1] + yTxt(yS(P.comp))), tile('In progress'"),
     ("+ ' ' + P.rej[o - 1])];", "+ ' ' + P.rej[o - 1] + yTxt(yS(P.rej)))];"),
     ("+ '%)'), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%'), tatT",
-     "+ '%)' + yTxt('\\u00a3' + Math.round(yS(P.gross)).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT"),
+     "+ '%)' + yTxt('\\u00a3' + Math.floor(yS(P.gross) + yS(P.credit) + 0.5 + 1e-9).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT"),
 ]
 
 
@@ -662,15 +668,15 @@ def yearly_portfolio(pages):
 _YEAR_BLOCK = r"""
   // The calendar year of the month chosen, January to that month: reports, fee-paying reports and amount from the monthly figures of every practice.
   var YM = MOm.months || [], CURM = (window.CS && window.CS.month) || (window.CS && window.CS.meta || {}).month || '', YR = CURM.slice(0, 4), YSUM = {};
-  YM.forEach(function (m) { if (m.slice(0, 4) !== YR || m > CURM) return; var p = (MOm.by[m] || {}).pm || {}; for (var c in p) { var x = p[c], t = YSUM[c] || (YSUM[c] = [0, 0, 0, 0]); t[0] += x[0]; t[1] += (x[5] || 0); t[2] += x[3]; if (x[5] === undefined) t[3] = 1; } });
-  PRACTICES = PRACTICES.map(function (r) { var t = YSUM[r.c]; return Object.assign({}, r, { yr: t ? t[0] : 0, yf: t && t[0] && !t[3] ? Math.round(t[1] / t[0] * 100) : undefined, ya: t ? t[2] : 0 }); });"""
+  YM.forEach(function (m) { if (m.slice(0, 4) !== YR || m > CURM) return; var p = (MOm.by[m] || {}).pm || {}; for (var c in p) { var x = p[c], t = YSUM[c] || (YSUM[c] = [0, 0, 0, 0]); t[0] += x[0]; t[1] += (x[5] || 0); t[2] += (x[6] !== undefined ? x[6] : x[3]); if (x[5] === undefined) t[3] = 1; } });
+  PRACTICES = PRACTICES.map(function (r) { var t = YSUM[r.c]; return Object.assign({}, r, { yr: t ? t[0] : 0, yf: t && t[0] && !t[3] ? Math.round(t[1] / t[0] * 100) : undefined, ya: t ? Math.floor(t[2] + 0.5 + 1e-9) : 0 }); });"""
 
 YEARLY_PRACTICES = [
     ("['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],",
-     "['a','Amount (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],['yr','Reports (' + YR + ')','right'],['yf','Fee paying (' + YR + ')','right'],['ya','Amount (' + YR + ')','right'],"),
+     "['a','Net (' + (CSM.monthShort ? CSM.monthShort[CSM.monthShort.length - 1] : '') + ')','right'],['yr','Reports (' + YR + ')','right'],['yf','Fee paying (' + YR + ')','right'],['ya','Net (' + YR + ')','right'],"),
     ("aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013',",
      "aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013', yrL: (r.yr || 0).toLocaleString('en-GB'), yfL: r.yf === undefined ? '\\u2013' : r.yf + '%', yaL: r.ya ? '\\u00a3' + r.ya.toLocaleString('en-GB') : '\\u2013',"),
-    ("'Open now', 'Amount (' + month + ')', 'Commercial model'", "'Open now', 'Amount (' + month + ')', 'Reports (' + YR + ')', 'Fee paying % (' + YR + ')', 'Amount (' + YR + ')', 'Commercial model'"),
+    ("'Open now', 'Amount (' + month + ')', 'Commercial model'", "'Open now', 'Net (' + month + ')', 'Reports (' + YR + ')', 'Fee paying % (' + YR + ')', 'Net (' + YR + ')', 'Commercial model'"),
     ("r.op, r.a, r.m, r.st", "r.op, r.a, r.yr, r.yf === undefined ? '' : r.yf, r.ya, r.m, r.st"),
 ]
 _AL_CELL = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.aL}}</td>\n'
@@ -688,3 +694,87 @@ def yearly_practices(tpl, script):
             raise AssertionError("All practices script text not found once: " + old[:60])
         script = script.replace(old, new)
     return tpl, script
+
+
+# the figure above each revenue bar is net; the bar's full height is gross with the credit notes marked in orange, so those chart titles say Net
+GROSS_LABELS = [   # (page, part, old, new): every revenue figure that is still gross says so (owner rule); each text must be found exactly once
+    ("Main", "tpl", '<span style="text-align: right">Amount</span></div>', '<span style="text-align: right">Gross amount</span></div>'),
+    ("Main", "tpl", 'border-bottom: 1px solid #E3E8EF; text-align: right">Amount</th></tr>', 'border-bottom: 1px solid #E3E8EF; text-align: right">Gross amount</th></tr>'),
+    ("Main", "script", '["rev", "Amount (" + selShort + ")", "right"]', '["rev", "Gross amount (" + selShort + ")", "right"]'),
+    ("Finance", "script", "v.typeTitle = '' + (CSM.monthName || '') + ' revenue by report type';", "v.typeTitle = '' + (CSM.monthName || '') + ' gross revenue by report type';"),
+    ("Finance", "script", "k === 'free' ? 'Fee revenue to Lalu by month' : k === 'payg' ? 'Report fees by month' : 'Revenue by month'", "k === 'free' ? 'Net fee revenue to Lalu by month' : k === 'payg' ? 'Net report fees by month' : 'Net revenue by month'"),
+    # the Freemium 'Fees to Lalu' tile is net of credit notes (owner rule)
+    ("Finance", "script", "tile('Fees to Lalu', gbp(P.gross[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1], 2) + ' (' + sgn(chg(P.gross[o], P.gross[o - 1])) + '%)')",
+     "tile('Net fees to Lalu', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2) + ' (' + sgn(chg(P.gross[o] + P.credit[o], P.gross[o - 1] + P.credit[o - 1])) + '%)')"),
+]
+_HIST = 'Merged/Closed (historic)'
+
+
+def gross_labels(pages):
+    for page, part, old, new in GROSS_LABELS:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:70])
+        pages[page][part] = s.replace(old, new)
+
+
+def historic_label(pages):
+    """A practice whose code matches a sales-portal company at Merged/Closed is labelled 'Merged/Closed (historic)' in All practices (beside its name) and on its profile (beside its code)."""
+    t, s = pages["Practices"]["tpl"], pages["Practices"]["script"]
+    a = '{{r.n}}</a></td>'
+    b = "aL: r.a ? '\\u00a3' + r.a.toLocaleString('en-GB') : '\\u2013',"
+    if t.count(a) != 1 or s.count(b) != 1:
+        raise AssertionError("the All practices name cell was not found as expected")
+    pages["Practices"]["tpl"] = t.replace(a, '{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">' + _HIST + '</span></td>')
+    pages["Practices"]["script"] = s.replace(b, b + " histDisplay: r.hist ? 'inline-block' : 'none',")
+    t, s = pages["Portfolio"]["tpl"], pages["Portfolio"]["script"]
+    a = '{{code}}</span></h1>'
+    b = "var feeO = P.fee[o], feeS = P.fee[o - 1], k = P.key;"
+    if t.count(a) != 1 or s.count(b) != 1:
+        raise AssertionError("the profile heading was not found as expected")
+    pages["Portfolio"]["tpl"] = t.replace(a, '{{code}}</span> <span style="display: {{histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; vertical-align: middle; white-space: nowrap">' + _HIST + '</span></h1>')
+    pages["Portfolio"]["script"] = s.replace(b, b + "\n  v.histDisplay = P.hist ? 'inline-block' : 'none';")
+
+
+NO_REPORTS = [   # (page, part, old, new): a practice with no reports says so; months with no reports are not "below the minimum"; no breach or review warning without a breach
+    ("Portfolio", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("ReportMix", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("Account", "script", "var below = P.fee.filter(function (f) { return f < (CSS_.minShare || 60); }).length;",
+     "var below = P.fee.filter(function (f, j) { return P.tot[j] > 0 && f < (CSS_.minShare || 60); }).length, withRep = P.tot.filter(function (t) { return t > 0; }).length;"),
+    ("Portfolio", "script", "v.belowN = below;",
+     "v.belowN = below; v.noReports = !oct; v.freeReports = k === 'free' && !!oct; v.paygReports = k === 'payg' && !!oct; v.allReports = k === 'all' && !!oct; v.sarReports = k === 'sar' && !!oct;"
+     " v.upDown = oct === sep ? 'the same as' : (oct > sep ? 'up from' : 'down from'); v.noRepPrev = sep ? ', down from ' + sep + ' in ' + (CSM.prevName || CSM.prevShort || 'the month before') : ' and none in ' + (CSM.prevName || CSM.prevShort || 'the month before');"
+     " v.feeVs = feeO < (CSS_.minShare || 60) ? 'below' : 'at or above'; v.belowTail = below ? ', and the share has been under the minimum in ' + below + ' of ' + withRep + ' months with reports' : ', and it has not been under the minimum in any of the ' + withRep + ' months with reports';"),
+    ("Portfolio", "script", "v.belowText = 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + P.fee.length + ' months. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.';",
+     "v.belowText = !withRep ? 'No reports in the year to date, so the minimum does not apply.' : (!below ? 'Not below the ' + (CSS_.minShare || 60) + '% minimum in any of the ' + withRep + ' months with reports.' : 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + withRep + ' months with reports. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.');"),
+    ("ReportMix", "script", "v.feeNote = k === 'free' ? 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + P.fee.length + ' months. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.'",
+     "v.feeNote = k === 'free' ? (!withRep ? 'No reports in the year to date, so the minimum does not apply.' : (!below ? 'Not below the ' + (CSS_.minShare || 60) + '% minimum in any of the ' + withRep + ' months with reports.' : 'Below the ' + (CSS_.minShare || 60) + '% minimum in ' + below + ' of ' + withRep + ' months with reports. If it is not resolved within ' + (CSS_.review || 8) + ' weeks a formal service review takes place.'))"),
+    ("Account", "script", "'Fee-paying ' + P.fee[o] + '% against the ' + (CSS_.minShare || 60) + '% minimum', 'Today', '#8A3B00'), tile('Months below the minimum', below + ' of ' + P.fee.length, CSRANGE, 'Year to date', '#8A3B00')",
+     "(P.tot[o] ? 'Fee-paying ' + P.fee[o] + '% against the ' + (CSS_.minShare || 60) + '% minimum' : 'No reports in ' + (CSM.monthName || 'the month')), 'Today', below ? '#8A3B00' : '#232A42'), tile('Months below the minimum', below + ' of ' + withRep, CSRANGE + ' (months with reports)', 'Year to date', below ? '#8A3B00' : '#232A42')"),
+    ("Account", "script", "{ label: 'Fee-paying share, ' + (CSM.monthName || '') + '', v: P.fee[o] + '%', c: '#8A3B00' }", "{ label: 'Fee-paying share, ' + (CSM.monthName || '') + '', v: P.tot[o] ? P.fee[o] + '%' : 'No reports', c: P.tot[o] && P.fee[o] < (CSS_.minShare || 60) ? '#8A3B00' : '#232A42' }"),
+    ("Account", "script", "{ label: 'Months below the minimum', v: below + ' of ' + P.fee.length, c: '#8A3B00' }", "{ label: 'Months below the minimum', v: below + ' of ' + withRep + ' months with reports', c: below ? '#8A3B00' : '#232A42' }"),
+    ("Account", "tpl", "A formal service review follows if a breach is not resolved within {{tx.review}} weeks (Settings).", "{{reviewNote}}"),
+    ("Account", "script", "v.hasExpansion = false;", "v.hasExpansion = false; v.reviewNote = below ? 'A formal service review follows if a breach is not resolved within ' + (CSS_.review || 8) + ' weeks (Settings).' : (withRep ? 'No breach: not below the minimum in any month with reports.' : 'No reports yet, so no breach and no review.');"),
+    # the at-a-glance paragraph
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isFree}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> through ReportSure in {{tx.month}}, up from {{sep}} in {{tx.prev}}.',
+     '<template data-sc="if" value="{{noReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>no reports</strong> through ReportSure in {{tx.month}}{{noRepPrev}}.</p></template>\n'
+     '<template data-sc="if" value="{{freeReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> through ReportSure in {{tx.month}}, {{upDown}} {{sep}} in {{tx.prev}}.'),
+    ("Portfolio", "tpl", "Only <strong>{{feeOct}}%</strong> of its reports were fee paying, below the {{tx.minShare}}% minimum, and the share has been under the minimum in <strong>{{belowN}} of {{tx.nMonths}} months</strong>.",
+     "<strong>{{feeOct}}%</strong> of its reports were fee paying, {{feeVs}} the {{tx.minShare}}% minimum{{belowTail}}."),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isPayg}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}',
+     '<template data-sc="if" value="{{paygReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} sent <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}'),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isAll}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}}, {{diffText}}',
+     '<template data-sc="if" value="{{allReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}}, {{diffText}}'),
+    ("Portfolio", "tpl", '<template data-sc="if" value="{{isSar}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}',
+     '<template data-sc="if" value="{{sarReports}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 16px; line-height: 1.6">{{name}} submitted <strong>{{oct}} reports</strong> in {{tx.month}} ({{sep}}'),
+]
+
+
+def no_reports_wording(pages):
+    for page, part, old, new in NO_REPORTS:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:80])
+        pages[page][part] = s.replace(old, new)

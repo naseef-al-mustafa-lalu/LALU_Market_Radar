@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 
 from . import dashboard_sync
 from .common import Rest, need_env
+from .cs.props import MERGED_CLOSED
+from .cs.rules import NOTICE_STAGE, NV, PILOT
 
 LIVE, SHADOW = "cs", "cs_shadow"
 UK = ZoneInfo("Europe/London")
@@ -95,28 +97,58 @@ def checks(d, s, co, out, lab, controls):
     return c
 
 
-def build(rest, mode, dashboard, now=None):
+def with_merged_closed(co, rows):
+    """Companies at Merged/Closed given as [{id, name, code}] (the one-off read): set on the companies table, adding any the snapshot does not hold. No rows: the table as it is."""
+    if not rows:
+        return co
+    import pandas as pd
+    co = co.copy()
+    have = set(co["Company ID"])
+    co.loc[co["Company ID"].isin({r["id"] for r in rows}), "Lifecycle"] = MERGED_CLOSED
+    add = [{"Company ID": r["id"], "Commercial Model": NV, "Name": r.get("name") or NV, "GP ODS Code": (r.get("code") or "").strip().upper() or NV, "Patient List Size": NV, "Lifecycle": MERGED_CLOSED} for r in rows if r["id"] not in have]
+    return pd.concat([co, pd.DataFrame(add, columns=co.columns)], ignore_index=True) if add else co
+
+
+def with_routes(tasks, routes):
+    """Tasks with the routes the one-off read (src/cs_probe.py) found, for the shadow build; the sync itself stores them on every task."""
+    if not routes:
+        return tasks
+    return {i: dict(p, _routes=routes.get(str(i)) or {}) for i, p in tasks.items()}
+
+
+def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged_closed=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
-    d, s, co, lab, controls = tables(rest, dashboard)
+    d, s, co, lab, controls = tables(rest, source or dashboard)   # source: read another dashboard's snapshot (the shadow build from the live snapshot)
     today = now.astimezone(UK).strftime("%Y-%m-%d")
     # Expansion review reads the practice figures Atlas holds (NHS list size, signed size, contracted value) and the size tiers of the pricing settings, so both parts of Atlas agree
     atlas = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,practice_name,hubspot_commercial_model,hubspot_product,hubspot_signed_size,total_patients,hubspot_customer,hubspot_contracted_arr,hubspot_contract_terms,hubspot_list_size,hubspot_contract_start", order="ods_code", params={"hubspot_customer": "eq.true"})}
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)
     from .cs import work
+    co = with_merged_closed(co, merged_closed)   # shadow only: the Merged/Closed companies from the one-off read, until the sync itself stores them
     synced = now.astimezone(UK).isoformat(timespec="seconds")
-    out["tasks"] = {"exported": today, "synced": synced, "tasks": work.build_tasks([work.task_rows(snapshot(rest, dashboard, "cs_task"), lab)])}
+    out_tasks = work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)   # practices come from reports or services only
+    out["tasks"] = {"exported": today, "synced": synced, "tasks": out_tasks}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
-    work.attach_practice_tasks(out, out["tasks"]["tasks"])   # each practice profile carries its own tasks
-    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, dashboard, "conv_deal"), lab))}
+    tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
+    from .cs import datasets as _ds
+    _ds.add_unlinked_tasks(out, tmatch["unlinked"], lab.get("portals") or {})   # each practice profile carries its own tasks
+    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab))}
     out["_settings"] = st
     ck = checks(d, s, co, out, lab, controls)
     out.pop("_settings")
-    return {"datasets": out, "checks": ck, "open": []}
+    moved = [{"service": r["Service ID"], "company": r["Company"], "recorded": r["GP ODS Code (as recorded)"], "resolved": r["GP ODS Code"]} for _, r in s.iterrows() if r["GP ODS Code (as recorded)"] != r["GP ODS Code"] and r["GP ODS Code"] != "(No value)"]
+    from .cs.load import PILOT_ENTERED
+    five = {"In Contract", NOTICE_STAGE, "Renewed", "Churned", PILOT}
+    po = s[~s[PILOT_ENTERED].isin(["", NV]) & ~s["stage"].isin(five)] if PILOT_ENTERED in s else s.iloc[0:0]
+    pilot_other = [{"service": r["Service ID"], "company": r["Company"], "stage": r["stage"]} for _, r in po.iterrows()]   # private comparison only
+    return {"datasets": out, "checks": ck, "open": [], "moved_services": moved, "pilot_other": pilot_other,
+            "tasks": {"matched": tmatch["matched"], "total": tmatch["total"], "routes": tmatch["routes"], "unlinked": len(tmatch["unlinked"]), "profiles_with_tasks": sum(1 for k, v in out.items() if k.startswith("p_") and v.get("tasks")),
+                      "open_all": {k[2:]: [sum(1 for x in v["tasks"] if x["x"]), len(v["tasks"])] for k, v in out.items() if k in ("p_B81048", "p_B83033")}}}   # moved_services: for the private stage comparison only (never logged)
 
 
 def publish(datasets, target, rest):

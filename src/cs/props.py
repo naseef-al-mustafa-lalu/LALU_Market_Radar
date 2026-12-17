@@ -26,8 +26,9 @@ SALES = {
                   "contracted_size": "contracted_patient_list_size", "term": "term_length_years", "days_to_close": "days_to_close",
                   "open": "hs_is_open_count", "probability": "hs_deal_stage_probability", "modified": "hs_lastmodifieddate"},
     "contact": {"first": "firstname", "last": "lastname", "email": "email", "phone": "phone"},
-    "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "modified": "hs_lastmodifieddate"},
+    "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "lifecycle": "lifecyclestage", "modified": "hs_lastmodifieddate"},
 }
+MERGED_CLOSED = "6366279924"   # the sales portal company lifecyclestage option "Merged/Closed"
 SALES_PILOT_STAGE_LABEL = 'Date entered "Within 90 day Pilot (eMR+ Service (Subscription))"'   # checked against the label of hs_v2_date_entered_2551571663 each run
 
 # The report pipelines of Lalu Care Customer Success: fixed. A new pipeline is added here (a release of Atlas), never picked up by itself. Everything else in the ops portal
@@ -41,7 +42,7 @@ OPS_LABELS = {
     "company": {"name": ("name", None), "modified": ("hs_lastmodifieddate", None), "practice_code": (None, "GP Practice Code"), "ods_code": (None, "ODS code")},
 }
 ASSOCIATIONS = {("ops", "deals"): ["companies"], ("sales", "0-162"): ["companies"],   # report deals: no contacts, notes, emails or files
-                ("sales", "tasks"): ["contacts"], ("sales", "deals"): ["contacts", "companies"]}
+                ("sales", "tasks"): ["contacts", "companies", "0-162", "deals"], ("sales", "contacts"): ["companies"], ("ops", "companies"): ["deals"], ("sales", "deals"): ["contacts", "companies"]}
 SALES_OBJECTS = {"0-162": "service", "companies": "company", "tasks": "task", "deals": "conv_deal", "contacts": "contact"}
 TASK_ENUMS = ["hs_task_status", "hs_task_type", "hs_task_priority", "hs_created_by_user_id"]
 CONV_ENUMS = ["commercial_model", "dealtype"]

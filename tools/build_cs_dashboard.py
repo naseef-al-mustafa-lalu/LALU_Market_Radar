@@ -218,6 +218,9 @@ pages['Practices']['script'] = cs_bind.month_aware_practices(pages['Practices'][
 pages['Practices']['tpl'], pages['Practices']['script'] = cs_bind.yearly_practices(pages['Practices']['tpl'], pages['Practices']['script'])   # the year so far beside the month's columns
 pages['Main']['tpl'] = cs_bind.wire_attention_filters(cs_bind.label_report_type_columns(pages['Main']['tpl']))   # the attention pills filter the list; the type-mix header names the period
 pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Overview's monthly chart takes any number of months (Nov wrapped under Jan, Dec would too)
+cs_bind.gross_labels(pages)   # every figure still gross says Gross; the Freemium fees tile is net
+cs_bind.no_reports_wording(pages)   # no reports: say so, no breach or review warning
+cs_bind.historic_label(pages)   # Merged/Closed (historic) beside the practice
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)
@@ -242,5 +245,9 @@ shell = '''<!DOCTYPE html>
 </body>
 </html>
 '''
-(root / 'dashboards' / 'cs' / 'index.html').write_text(shell)
+shell_file = root / 'dashboards' / 'cs' / 'index.html'
+if shell_file.exists():   # the cache tags (?v=...) on the shell's files are edited by hand when a file changes: a rebuild keeps them
+    for url, tag in re.findall(r'(?:href|src)="([^"?]+)\?(v=[^"]+)"', shell_file.read_text()):
+        shell = shell.replace(f'"{url}"', f'"{url}?{tag}"')
+shell_file.write_text(shell)
 print(f'bundle -> {out / "_dc.json"} ({(out / "_dc.json").stat().st_size:,} bytes, {len(pages)} pages, no data: the pages read the synced datasets); shell -> dashboards/cs/index.html')

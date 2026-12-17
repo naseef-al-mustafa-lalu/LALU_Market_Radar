@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+from .codes import deal_practice, resolve
 from .rules import NV, NOT_LIVE, TYPE_OF, bucket, money, pipeline
 
 UK = ZoneInfo("Europe/London")
@@ -42,7 +43,7 @@ def finish_deals(d):
     d["month"] = d["created"].dt.strftime("%Y-%m")
     d["amount"] = d["Amount"].map(money)
     d["fee"] = d["Fee Paying Deal? "].astype(str).str.strip()
-    d["practice"] = d["GP Practice Code"].where(~d["GP Practice Code"].isin([NV, ""]), "")
+    d["practice"] = [deal_practice(g, o) for g, o in zip(d["GP Practice Code"], d["ODS code"] if "ODS code" in d else [""] * len(d))]   # GP Practice Code, else ODS code; branch codes roll up
     d["type_group"] = d["Report Type"].map(lambda t: "Not recorded" if t in ("", NV, None) else TYPE_OF.get(t, "Other"))
     d["tat_days"] = d["Turnaround time"].map(_days)
     return d
@@ -59,6 +60,8 @@ def load_deals_export(path, only_cs=False):
 
 def finish_services(s):
     s = s.copy()
+    s["GP ODS Code (as recorded)"] = s["GP ODS Code"]
+    s["GP ODS Code"] = [resolve(c) or NV for c in s["GP ODS Code"]]   # a branch-site code rolls up to its practice
     num = lambda v: money(v) if isinstance(v, (str, int, float)) else None   # noqa: E731
     s["acv"] = s["Actual Annual Contract Value (ACV)"].map(num)
     s["mrr"] = s["Actual MRR Agreed"].map(num)
@@ -155,7 +158,7 @@ def services_from_snapshot(services, companies, labels, props):
             "Pilot End Date": day(g("pilot_end")), PILOT_ENTERED: uk_minute(p.get(S["pilot_entered"])) or NV, "eMR+ Freemium Usage": opt(S["freemium_usage"], g("freemium_usage")),
             "Commercial Model": opt(S["commercial_model"], g("commercial_model")), "Contract Start Date": day(g("contract_start")), "Contract Renewal Date": day(g("renewal_date")),
             "Cancellation Notice Date": day(g("notice_date")), "Date Churned": day(g("date_churned")), "Churn Reason": opt(S["churn_reason"], g("churn_reason")),
-            "Churn Reason Other Detail": g("churn_detail"), "Contract Renewal": opt(S["contract_renewal"], g("contract_renewal")), "GP ODS Code": c.get(C["practice_code"]) or NV, "Company ID": cid or NV,
+            "Churn Reason Other Detail": g("churn_detail"), "Contract Renewal": opt(S["contract_renewal"], g("contract_renewal")), "GP ODS Code": c.get(C["practice_code"]) or NV, "Company ID": cid or NV, "Company IDs": [str(x) for x in (p.get("_assoc") or {}).get("companies") or []],
             "Actual Annual Contract Value (ACV)": g("acv"), "Actual MRR Agreed": g("mrr"), "Patient List Size": g("list_size"), "Contracted Patient List Size": g("contracted_size")})
     return finish_services(pd.DataFrame(rows))
 
@@ -164,5 +167,6 @@ def companies_from_snapshot(companies, labels, props):
     C = props["company"]
     opt = lambda prop, v: (labels.get("options", {}).get(prop) or {}).get(v, v)   # noqa: E731
     rows = [{"Company ID": cid, "Commercial Model": opt(C["commercial_model"], p.get(C["commercial_model"])) or NV, "Name": p.get(C["name"]) or NV,
-             "GP ODS Code": p.get(C["practice_code"]) or NV, "Patient List Size": p.get(C["list_size"]) or NV} for cid, p in companies.items()]
-    return pd.DataFrame(rows, columns=["Company ID", "Commercial Model", "Name", "GP ODS Code", "Patient List Size"])
+             "GP ODS Code": p.get(C["practice_code"]) or NV, "Patient List Size": p.get(C["list_size"]) or NV,
+             "Lifecycle": p.get(C["lifecycle"]) or NV} for cid, p in companies.items()]
+    return pd.DataFrame(rows, columns=["Company ID", "Commercial Model", "Name", "GP ODS Code", "Patient List Size", "Lifecycle"])

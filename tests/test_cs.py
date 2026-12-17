@@ -204,7 +204,9 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
     ov = pub["overview"]["kpis"]                                               # Overview tiles: reports and practices side by side first, the pilot tile with its health statuses last
     assert len(ov) == 8 and ov[0]["pair"][1] == "Reports submitted" and ov[0]["pair"][3] == "Practices sending" and ov[-1]["label"] == "In the 90-day pilot"
-    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Not scored"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])
+    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Unknown", "Not recorded"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])   # CSM sentiment, the Pilots table's values
+    pil = pub["overview"]["pilots"]
+    assert {g["l"]: int(g["n"]) for g in ov[-1]["segList"] if int(g["n"])} == {k: sum(1 for r in pil if r["sent"] == k) for k in {r["sent"] for r in pil}} or not pil
     assert len(mo["kpis"]) == 5 and mo["kpis"][0]["label"] == "Reports and practices"                       # the Period dropdown swaps the five Period tiles
     assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
@@ -631,15 +633,27 @@ def test_conversion_groups_follow_the_google_sheet_where_it_lists_the_practice()
     assert figures.cohort_tier("A3", "x", {"A3": 7}) == "x"      # a group outside 1 to 6 is ignored
 
 
-def test_practice_tasks_are_matched_by_name_open_first():
+def test_practice_tasks_follow_company_then_service_then_deal_then_contact_never_the_name():
     from src.cs import work
-    tasks = [{"id": "1", "practice": "Brownlow Health @ Pembroke Place", "open": False, "completed": "2026-11-01", "due": "2026-10-30", "step": "Done step", "title": "t1", "owner": "A", "status": "Completed", "priority": "None", "flow": ""},
-             {"id": "2", "practice": "The Brownlow Health @ Pembroke Place L1 8JX", "open": True, "completed": None, "due": "2026-12-07", "step": "", "title": "Open title", "owner": "B", "status": "Not Started", "priority": "High", "flow": "x"},
-             {"id": "3", "practice": "", "open": True, "completed": None, "due": "2026-12-08", "step": "s", "title": "t3", "owner": "C", "status": "", "priority": "", "flow": ""}]
-    out = {"p_X1": {"name": "Brownlow Health @ Pembroke Place"}, "p_X2": {"name": "Somewhere Else"}, "other": {}}
-    assert work.attach_practice_tasks(out, tasks) == (2, 3)
-    assert [t["t"] for t in out["p_X1"]["tasks"]] == ["Open title", "Done step"] and out["p_X1"]["tasks"][0]["x"] is True
-    assert out["p_X2"]["tasks"] == []
+    base = {"practice": "Brownlow Health @ Pembroke Place", "open": True, "completed": None, "due": "2026-12-07", "step": "", "owner": "B", "status": "Not Started", "priority": "High", "flow": ""}
+    tasks = [{**base, "id": "1", "title": "t1", "open": False, "completed": "2026-11-01", "routes": {"company": ["A10001"], "service": ["A10002"]}},          # the company comes first
+             {**base, "id": "2", "title": "Open title", "routes": {"company": [], "service": ["A10001001"]}},                                      # no company: its service's company (a branch code rolls up)
+             {**base, "id": "3", "title": "t3", "routes": {"company": ["ZZ"], "deal": ["A10002"]}},                                                 # a company that is no practice here: the deal's company
+             {**base, "id": "4", "title": "t4", "routes": {"contact": ["A10002"]}},                                                                 # only the contact's primary company
+             {**base, "id": "5", "title": "t5", "routes": {}}]                                                                                  # no route: the name is not used
+    out = {"p_A10001": {"code": "A10001", "name": "Brownlow Health @ Pembroke Place"}, "p_A10002": {"code": "A10002", "name": "Somewhere Else"}, "other": {}}
+    r = work.attach_practice_tasks(out, tasks)
+    assert r["matched"] == 4 and r["total"] == 5 and r["routes"] == {"company": 1, "service": 1, "deal": 1, "contact": 1} and [t["id"] for t in r["unlinked"]] == ["5"]
+    assert [t["t"] for t in out["p_A10001"]["tasks"]] == ["Open title", "t1"] and out["p_A10001"]["tasks"][0]["x"] is True
+    assert [t["t"] for t in out["p_A10002"]["tasks"]] == ["t3", "t4"]
+
+
+def test_unlinked_tasks_become_one_data_quality_issue_that_opens_the_task():
+    from src.cs import datasets
+    out = {"overview": {"dq": [{"a": "x", "i": "Other", "d": "", "n": 1, "u": "", "o": "Service", "s": 1}]}}
+    datasets.add_unlinked_tasks(out, [{"id": "77", "title": "Call to follow up", "open": True}, {"id": "78", "title": "ALERT merged", "open": False}], {"sales": "111"})      # completed tasks are not listed
+    r = [x for x in out["overview"]["dq"] if x["i"] == "CS task not linked to a practice"]
+    assert len(r) == 1 and r[0]["u"] == "https://app.hubspot.com/contacts/111/record/0-27/77" and r[0]["o"] == "Task"
 
 
 def test_data_quality_checks_skip_converted_freemium_services_and_non_practice_requesters():
