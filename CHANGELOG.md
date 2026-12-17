@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Customer Success › Conversion: the page header shows the same short sync line as Overview ("Synced 17 Dec, 13:50"), including the amber "Last sync failed" and "Sync overdue" states, on both the Conversion pipeline and Freemium conversion pages. Shell only; no sync or publish needed.
+
+## Unreleased
 - The sync reads the service property `live_service` (Live Service?) in its existing service read. PuM by product (header total, rows, Fully Managed total and the click-through) counts a service when Live Service? is true, whatever its stage; every other page keeps the stage rule for "live". Replaces the "every live service counts" wording.
 
 ## Unreleased

@@ -15,7 +15,7 @@ let convSub = (() => { try { return localStorage.getItem("atlas.conv") || "pipel
 function dbAliasOn(tab) { return !!DB_ALIAS[tab] && !(tab === "csconversion" && convSub === "pipeline"); }
 function convStrip() {
   document.querySelectorAll("#conv-sub [data-cv]").forEach((b) => { const on = b.dataset.cv === convSub; b.className = "px-3 py-1 rounded-md " + (on ? "bg-white shadow-sm" : "text-slate-500"); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  const fr = document.getElementById("cp-fresh"); if (fr && convSub !== "pipeline") fr.textContent = dbUpdated.cs ? "Data to " + new Date(dbUpdated.cs).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  csFresh(); if (!dbRun.cs) dbLoadSync("cs");   // the same short sync line as Overview, with the amber failed / overdue states
 }
 function setConvSub(v) { convSub = v; try { localStorage.setItem("atlas.conv", v); } catch (e) { /* private mode */ } showTab("csconversion"); }
 document.querySelectorAll("#conv-sub [data-cv]").forEach((b) => (b.onclick = () => setConvSub(b.dataset.cv)));
@@ -134,12 +134,23 @@ async function dbLoadSync(dash) {
     dbRun[dash] = Array.isArray(r.data) ? r.data[0] || null : null;
     if (!dbSched[dash]) { const s = await db.rpc("dashboard_sync_schedule"); dbSched[dash] = s.data && typeof s.data === "object" ? s.data : null; }
   } catch (e) { /* the line stays as the published data describes it */ }
-  dbFresh();
+  dbFresh(); csFresh();
+}
+function ssBadge(f, base, text, st) {   // the sync line: plain text, or the amber pill with an (i) for a failed or overdue sync
+  f.className = base; f.title = ""; f.textContent = text;
+  if (st.kind === "failed" || st.kind === "overdue") {
+    f.className = "ml-auto self-center inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800";
+    const i = document.createElement("span"); i.textContent = "i"; i.title = st.detail; i.setAttribute("aria-label", st.detail); i.className = "inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-amber-700 text-[10px] font-bold"; f.appendChild(i);
+  }
+}
+function csFresh() {   // the Conversion page header: the same short sync line as Overview
+  const f = document.getElementById("cp-fresh"); if (!f) return;
+  const sy = dbSynced.cs || (typeof CP !== "undefined" ? CP.synced : ""), st = syncState(dbRun.cs, dbSched.cs, new Date());
+  ssBadge(f, "ml-auto self-center text-xs text-slate-500", st.kind === "failed" || st.kind === "overdue" ? st.text : sy ? "Synced " + ssWhen(sy) : "", st);
 }
 function dbFresh() {
   const f = document.getElementById("db-fresh"); if (!f) return;
   const u = dbUpdated[dbCurrent], sy = dbSynced[dbCurrent], base = "ml-auto self-center text-xs text-slate-500";
-  f.className = base; f.title = "";
   let text = !u ? "" : (/T\d/.test(u) ? "Data updated " + new Date(u).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Data to " + u) + (sy ? " \u00b7 synced " + ssWhen(sy) : "");   // a snapshot date (no time) reads "Data to …"
   let st = { kind: "none" };
   if (dbCurrent === "cs") {
@@ -147,11 +158,7 @@ function dbFresh() {
     if (sy) { const same = new Date(sy).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", year: "numeric" }); text = "Synced " + ssWhen(sy) + (u && !/T\d/.test(u) && u !== same ? " \u00b7 data to " + u : ""); }
     if (st.kind === "failed" || st.kind === "overdue") text = st.text;
   }
-  f.textContent = text;
-  if (st.kind === "failed" || st.kind === "overdue") {
-    f.className = "ml-auto self-center inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800";
-    const i = document.createElement("span"); i.textContent = "i"; i.title = st.detail; i.setAttribute("aria-label", st.detail); i.className = "inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-amber-700 text-[10px] font-bold"; f.appendChild(i);
-  }
+  ssBadge(f, base, text, st);
 }
 function dbSize() {
   const f = dbFrames[dbCurrent]; if (!f || f.classList.contains("hidden")) return;
