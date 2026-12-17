@@ -58,3 +58,28 @@ def test_offset_totals_take_off_a_fee_counted_for_two_practices():
     rows = [{"c": "A10001", "start": "1 Jan 2026"}, {"c": "A10002", "start": "1 Jan 2026"}]
     assert expansion.offset_overage(d, SETTINGS, rows) == 70.0      # D1 counts for both practices: 70 comes off the total
     assert expansion.offset_overage(d, SETTINGS, rows[:1]) == 0.0
+
+
+def test_a_deal_linked_to_practices_in_different_areas_is_flagged_once_per_company_pair():
+    from src.cs import attention, datasets
+
+    def link(deal, cid, code, name):
+        return _deal(deal, code, cid, name)
+
+    rows = [link(1, "c1", "A10001", "Alpha"), link(1, "c2", "B20002", "Beta"),            # different ICBs: flagged
+            link(2, "c1", "A10001", "Alpha"), link(2, "c2", "B20002", "Beta"),            # the same pair again: one row, 2 deals
+            link(3, "c1", "A10001", "Alpha"), link(3, "c5", "A10009", "Alpha Two"),       # the same ICB: left out
+            link(4, "c1", "A10001", "Alpha"), link(4, "c3", "W95025", "Welsh"),           # Wales is its own area: flagged
+            link(5, "c1", "A10001", "Alpha"), link(5, "c4", "P22", "Not NHS")]            # a non-NHS code: left out
+    d = load.finish_deals(pd.DataFrame(rows))
+    d["bucket"] = "completed"
+    s = pd.DataFrame({"Service ID": ["1"], "Company ID": ["c1"], "Company": ["Alpha"], "Name": ["a"], "Pipeline": ["Subscription"], "stage": ["In Contract"], "live": [True], "Commercial Model": ["eMR+ Subscription"], "GP ODS Code": ["A10001"],
+                      "acv": [5.0], "Actual MRR Agreed": ["10"], "cpls": [None], "Contract Start Date _d": pd.to_datetime([None]), "Cancellation Notice Date _d": pd.to_datetime([None]), "Contract Renewal Date _d": pd.to_datetime([None]),
+                      "Pilot End Date _d": pd.to_datetime([None])})
+    co = pd.DataFrame({"Company ID": ["c1"], "Commercial Model": ["eMR+ Subscription"], "Name": ["Alpha"], "GP ODS Code": ["A10001"]})
+    areas = {"A10001": "ICB One", "A10009": "ICB One", "B20002": "ICB Two", "W95025": "Wales health board"}
+    rows_out = attention.data_quality(d, s, co, "2026-12-10", 2026, frozenset(), areas)["Report deal linked to practices in different areas"]
+    got = sorted((r[1], r[3]) for r in rows_out)
+    assert got == [("Alpha [A10001] + Beta [B20002]", 2), ("Alpha [A10001] + Welsh [W95025]", 1)]
+    assert rows_out[0][4] == "Deal" and datasets.dq_link({"ops": "6373960"}, "Deal", "1", "x") == "https://app.hubspot.com/contacts/6373960/record/0-3/1"
+    assert "Report deal linked to practices in different areas" not in attention.data_quality(d, s, co, "2026-12-10", 2026)      # no area data: no issue, no error

@@ -68,7 +68,7 @@ def _short_stage(st):
     return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
 
 
-def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset()):
+def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset(), areas=None):
     today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
     t = pd.Timestamp(today)
     a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
@@ -210,7 +210,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                      "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                      "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
     models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
-    dq = attention.data_quality(d, s, companies, today, year, merged_ids)
+    dq = attention.data_quality(d, s, companies, today, year, merged_ids, areas)
     if exp_gaps:
         dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
     url = lambda o, rid, issue: dq_link(portals, o, rid, issue)   # noqa: E731
@@ -444,6 +444,8 @@ def dq_link(portals, obj, rid, issue):
     """The HubSpot record a Data quality row opens: a Service in the sales portal, a Company in the sales portal for the issues above, otherwise in the ops portal."""
     if obj == "Service":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}"
+    if obj == "Deal":
+        return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-3/{rid}"
     if obj == "Task":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-27/{rid}"
     return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
@@ -576,7 +578,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     out = {"meta": P}
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids)
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, {c: (a_.get("icb_name") or a_.get("country")) for c, a_ in (atlas or {}).items() if a_.get("icb_name") or a_.get("country")})   # area of each NHS code: its ICB (Welsh health boards too), else its country
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])

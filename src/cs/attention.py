@@ -2,7 +2,7 @@
 import pandas as pd
 
 from .figures import reports
-from .rules import BREACH_SIG, FREEMIUM_PIPE, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, money
+from .rules import BREACH_SIG, FREEMIUM_PIPE, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, REP, money
 
 REASONS = ["Notice date soon", "Notice date passed", "Renewal due", "Volume drop", "Backlog", "Breaching freemium", "Pilot ending", "Pilot overdue",
            "CSM sentiment At-Risk", "Leaving on 31st Jan", "Health status At-Risk"]
@@ -83,7 +83,7 @@ def practice_like(rows, s):
     return rows["practice"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
 
 
-def data_quality(d, s, companies, today, year, merged_ids=frozenset()):
+def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=None):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
     nocode = lambda x: x.isin(["", NV])   # noqa: E731
@@ -123,6 +123,20 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset()):
         on = live[live["Company ID"].isin(set(merged_ids))]   # the company Atlas files the service under (its practice), not every company it is linked to
         out["Live service on a Merged/Closed company"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "A live service (%s) is filed under a company whose lifecycle stage is Merged/Closed" % r["stage"], 1, "Service", 2)
                                                           for _, r in on.iterrows()]   # a Ceased Contract service on such a company is expected: not live, so no row
+    if areas:   # a deal linked to two NHS practices in different areas (ICB; Wales, Scotland and the like are their own area); a non-NHS code is left out
+        from itertools import combinations
+        rp = d[d["bucket"].isin(REP) & (d["created"].dt.year == year) & (d["practice"] != "")].drop_duplicates(["Deal ID", "Company ID"])
+        n_codes = rp.groupby("Deal ID")["practice"].nunique()
+        pairs = {}
+        for deal, g in rp[rp["Deal ID"].isin(n_codes[n_codes > 1].index)].groupby("Deal ID"):
+            nhs = [r for _, r in g.sort_values("Company ID").iterrows() if r["practice"] in areas]
+            for a_, b_ in combinations(nhs, 2):
+                if a_["practice"] != b_["practice"] and areas[a_["practice"]] != areas[b_["practice"]]:
+                    pairs.setdefault((a_["Company ID"], b_["Company ID"]), {"a": a_, "b": b_, "deals": set()})["deals"].add(deal)
+        out["Report deal linked to practices in different areas"] = [
+            (sorted(v["deals"])[0], "%s [%s] + %s [%s]" % (v["a"]["Company name"], v["a"]["practice"], v["b"]["Company name"], v["b"]["practice"]),
+             "%d report deal%s in %d link these two practices, which are in different areas (%s; %s)" % (len(v["deals"]), "" if len(v["deals"]) == 1 else "s", year, areas[v["a"]["practice"]], areas[v["b"]["practice"]]),
+             len(v["deals"]), "Deal", 2) for v in pairs.values()]
     cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
     fz = s[s["stage"] == "Freemium Inactive"]
     free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()
