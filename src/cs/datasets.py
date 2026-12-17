@@ -225,13 +225,14 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
             {"area": "REPORT DEALS", "fig": n(int(((mrows["practice"] == "") & attention.practice_like(mrows, s)).sum())), "color": "#F0A04B", "label": f"{P['monthName']} reports with no GP practice code", "sub": "From customers and Modality sites. They can’t be filtered to a practice.", "issue": "Practice code missing on company"},
             {"area": "BILLING", "fig": n(dd_blank), "color": "#9AA5B1", "label": "Finance records with no DD status", "sub": f"Of {n(hl['services'])}. Most billing fields are empty."},
             {"area": "FEE PAYING", "fig": n(a["fee_blank"]), "color": "#9AA5B1", "label": f"{P['monthName']} reports with Fee Paying blank", "sub": "The field is never filled on OMEG or Bupa deals."}]
-    pum_rows = {"patient": {"ar": pu["by_model"].get("eMR+ Subscription", 0), "sar": pu["by_model"].get("eMR+ SAR Only", 0), "fr": pu["by_model"].get("eMR+ Freemium", 0),
-                            "pg": pu["by_model"].get("eMR+ PAYG", 0), "ss": pu["by_model"].get("GP eMR", 0)},
-                "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
-                               "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)},
-                "total": {"patient": pu["total"], "contracted": puc["total"]}, "companies": pu["companies"], "cos": pum_companies(s)}
-    if atlas_pum:   # the Sales (commercial) dashboard's own figures, so the two dashboards agree
-        pum_rows = atlas_pum
+    own = {"patient": {"ar": pu["by_model"].get("eMR+ Subscription", 0), "sar": pu["by_model"].get("eMR+ SAR Only", 0), "fr": pu["by_model"].get("eMR+ Freemium", 0),
+                       "pg": pu["by_model"].get("eMR+ PAYG", 0), "ss": pu["by_model"].get("GP eMR", 0)},
+           "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
+                          "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)}}
+    # the whole PuM by product card (header total, row counts, row PuM, the All practices click-through) comes from one set of companies: the live services of this sync (pum_services);
+    # the Sales dashboard's own rows are kept under "sales" for comparison only
+    pum_rows = {**own, "total": {"patient": sum(own["patient"].values()), "contracted": sum(own["contracted"].values())}, "companies": int(pum_services(s)["Company ID"].nunique()), "cos": pum_companies(s),
+                "sales": atlas_pum}
     lab_of = pum_labels(s)
     pum_rows = {**pum_rows, "inList": {k: sum(1 for v in lab_of.values() if label in v) for k, (_, label) in PUM_ROWS.items()}, "csCos": pum_companies(s)}   # practices the All practices filter lists per row, and this sync's own company count (to compare with the Sales figures)
     renewal_past = s[s["live"] & (s["Contract Renewal Date _d"] < t)]
