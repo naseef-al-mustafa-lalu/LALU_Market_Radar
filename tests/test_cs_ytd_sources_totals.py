@@ -136,3 +136,11 @@ def test_a_service_not_live_but_at_an_open_stage_is_flagged_and_a_live_freemium_
     out = dq["Service not live but stage still open"]
     assert [(r[0], r[1], r[2], r[5]) for r in out] == [("1", "Alpha", "Service not live but still at 'Freemium Inactive' – move to Ceased Contract or Churned", 2)]
     assert out[0][4] == "Service" and datasets.dq_link({"sales": "111"}, "Service", "1", "x").endswith("/record/0-162/1")
+
+
+def test_subscription_by_month_is_the_monthly_fee_pro_rata_in_the_start_and_end_months():
+    from src.cs.practice import subscription_by_month
+    months = ["2026-01", "2026-02", "2026-03", "2026-04"]
+    assert subscription_by_month(300.0, pd.Timestamp("2026-02-15"), pd.NaT, months) == [0.0, 150.0, 300.0, 300.0]          # starts on the 15th of a 28-day month: 14 of 28 days
+    assert subscription_by_month(300.0, pd.Timestamp("2025-06-01"), pd.Timestamp("2026-03-10"), months)[:2] == [300.0, 300.0]  # a full month before the end
+    assert subscription_by_month(300.0, pd.Timestamp("2025-06-01"), pd.Timestamp("2026-03-10"), months)[3] == 0.0            # nothing after it ends
