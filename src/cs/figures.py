@@ -107,10 +107,15 @@ def services(s, today, month):
             "usage": {k: int(v) for k, v in s["eMR+ Freemium Usage"].value_counts().items()}}
 
 
+def live_service(s):
+    """Live Service? = true on the service (the source of truth for PuM by product); a table without that column (an export) falls back to the stage rule."""
+    return s["live_svc"] if "live_svc" in s else s["live"]
+
+
 def pum(s, contracted=False):
-    """Patients under management: live services (whatever their stage, Freemium Inactive too), not Converted to Subscription; each company once per commercial model, largest list size.
+    """Patients under management: services with Live Service? = true (whatever their stage), not Converted to Subscription; each company once per commercial model, largest list size.
     Contracted view: contracted size for Subscription, SAR only and GP eMR; Freemium and PAYG always the patient list size."""
-    x = s[s["live"] & (s["stage"] != "Converted to Subscription")].copy()
+    x = s[live_service(s) & (s["stage"] != "Converted to Subscription")].copy()
     x = x[~x["Commercial Model"].isin([NV, ""]) & ~x["Commercial Model"].str.contains("Modality", case=False)]
     sub = x["Commercial Model"].isin(SUB_MODELS)
     x["size"] = x["cpls"].where(sub & x["cpls"].notna(), x["pls"]) if contracted else x["pls"]

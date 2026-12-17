@@ -109,9 +109,9 @@ def test_the_conversion_pipeline_read_keeps_the_hubspot_display_order():
 
 def test_the_pum_row_filter_lists_exactly_the_practices_the_row_counts():
     from src.cs import datasets
-    base = {"live": True, "stage": "Freemium utilising", "Commercial Model": "eMR+ Freemium"}
+    base = {"live": True, "live_svc": True, "stage": "Freemium utilising", "Commercial Model": "eMR+ Freemium"}
     s = pd.DataFrame([{**base, "Company ID": "1", "GP ODS Code": "A10001"}, {**base, "Company ID": "2", "GP ODS Code": "A10002", "stage": "Freemium Inactive"},        # a live service at any stage counts
-                      {**base, "Company ID": "3", "GP ODS Code": "A10003", "live": False},                                                                          # not live: not counted
+                      {**base, "Company ID": "3", "GP ODS Code": "A10003", "live_svc": False},                                                                      # Live Service? = false: not counted, whatever its stage
                       {**base, "Company ID": "4", "GP ODS Code": "A10004", "Commercial Model": "eMR+ Subscription", "stage": "In Contract"},
                       {**base, "Company ID": "5", "GP ODS Code": "A10005", "Commercial Model": "eMR+ SAR Only", "stage": "In Contract"}])
     labels = datasets.pum_labels(s)
