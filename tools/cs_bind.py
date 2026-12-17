@@ -772,7 +772,8 @@ NO_REPORTS = [   # (page, part, old, new): a practice with no reports says so; m
 ]
 
 
-PUM_DRILL = [   # (page, part, old, new): the PuM by product click opens All practices filtered to the practices that row counts (live service, same product): a 'Live service' filter chip
+PUM_DRILL = [
+    ("Main", "tpl", "Freemium Inactive, Modality and services with no commercial model are not counted.", "Every live service counts, whatever its stage. Modality and services with no commercial model are not counted."),   # (page, part, old, new): the PuM by product click opens All practices filtered to the practices that row counts (live service, same product): a 'Live service' filter chip
     ("Practices", "script", "    m: { label: 'Commercial model', none: 'No linked service' },",
      "    m: { label: 'Commercial model', none: 'No linked service' },\n    pm: { label: 'Live service', list: true },"),
 ]

@@ -347,9 +347,9 @@ PUM_ROWS = {"fm": (["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+
 
 
 def pum_services(s):
-    """The services the PuM by product counts: live today, a model that is not blank or Modality's, not Converted to Subscription, not Freemium Inactive."""
+    """The services the PuM by product counts: live today, a model that is not blank or Modality's, not Converted to Subscription. Every live service counts whatever its stage (Freemium Inactive too)."""
     x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
-    return x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
+    return x
 
 
 def pum_companies(s):
