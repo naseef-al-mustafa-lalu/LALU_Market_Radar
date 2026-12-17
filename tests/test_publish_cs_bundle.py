@@ -18,7 +18,7 @@ class Rest:
 
     def select_all(self, table, columns="*", order="id", params=None, page=1000):
         if table == "dashboard_datasets":
-            r = self.ds.get(("cs", "_dc"))
+            r = self.ds.get(((params or {}).get("dashboard", "eq.cs").removeprefix("eq."), "_dc"))
             return [dict(r)] if r else []
         return [{"key": k, "value": v} for k, v in self.kv.items() if k == (params or {}).get("key", "").removeprefix("eq.")]
 
@@ -61,3 +61,13 @@ def test_bad_bundles_are_refused_before_anything_is_written():
 def test_the_committed_bundle_passes_its_own_checks_and_holds_no_data():
     b = json.loads(pub.BUNDLE.read_text())
     assert pub.check_bundle(b) is None and b["data"] == "datasets"
+
+
+def test_the_preview_copy_is_published_without_a_backup_and_may_start_empty():
+    r = Rest()
+    r.ds = {}
+    ok, lines = pub.run(r, GOOD, True, dashboard="cs_shadow")
+    assert ok and r.ds[("cs_shadow", "_dc")]["version"] == 1 and r.ds[("cs_shadow", "_dc")]["payload"] == GOOD and r.kv == {} and all(c[0] != "rpc" for c in r.calls)
+    r = Rest()
+    ok, _ = pub.run(r, GOOD, True)
+    assert ok and ("cs", "_dc") in r.ds        # the live default still backs up first

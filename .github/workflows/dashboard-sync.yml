@@ -20,6 +20,10 @@ on:
         description: '1 = Customer Success stage 1 only: read-only HubSpot reads (the routes of each CS task to a practice; one ops company and its deals), kept in private kv_state rows. Nothing is written to HubSpot or to a dashboard.'
         required: false
         default: ''
+      conv_stages:
+        description: '1 = Customer Success preview only: one read-only read of the Conversion (CS) pipeline stage definitions (job cs_conv_stages), kept in a private kv_state row; nothing else is read or written'
+        required: false
+        default: ''
       from_snapshot:
         description: '1 = Customer Success only: build the datasets from the live snapshot (no HubSpot read), write cs_shadow only and store the comparison with live (job cs_from_snapshot); empty = as usual'
         required: false
@@ -29,7 +33,7 @@ concurrency: dashboard-sync
 
 jobs:
   sync:
-    if: ${{ inputs.only != 'cs' && inputs.from_snapshot != '1' && inputs.probe != '1' }}
+    if: ${{ inputs.only != 'cs' && inputs.from_snapshot != '1' && inputs.probe != '1' && inputs.conv_stages != '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -55,7 +59,7 @@ jobs:
   cs:
     # Customer Success dashboard: report deals from the ops portal, services from the sales portal -> every CS dataset -> checks -> publish
     needs: sync
-    if: ${{ always() && inputs.only != 'sales' && inputs.from_snapshot != '1' && inputs.probe != '1' }}
+    if: ${{ always() && inputs.only != 'sales' && inputs.from_snapshot != '1' && inputs.probe != '1' && inputs.conv_stages != '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90   # the weekly full read of the report deals takes about 35 to 40 minutes
     steps:
@@ -96,6 +100,23 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           CS_SYNC_PUBLISH: '0'
         run: python -m src.cs_shadow_from_snapshot
+
+  cs_conv_stages:
+    # Customer Success preview: one read-only read of the Conversion (CS) pipeline stage definitions -> private kv_state row (count only in this log)
+    if: ${{ inputs.conv_stages == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Read the stage definitions (read-only)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+        run: python -m src.cs_conv_stages
 
   cs_probe:
     # Customer Success stage 1: two read-only reads, results to private kv_state rows (counts only in this log)

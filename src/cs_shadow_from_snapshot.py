@@ -62,7 +62,9 @@ def main():
     rest = Rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     assoc = rest.select_all("kv_state", "value", params={"key": "eq.cs_task_routes"}, order="key")   # from the one-off read (src/cs_probe.py), if it has run
     mc = rest.select_all("kv_state", "value", params={"key": "eq.cs_probe_merged_closed"}, order="key")   # the one-off read of the Merged/Closed companies, until the sync stores them
-    built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, task_routes=assoc[0]["value"] if assoc else None, merged_closed=mc[0]["value"] if mc else None)
+    so = rest.select_all("kv_state", "value", params={"key": "eq.cs_conv_stage_order"}, order="key")   # the one-off read of the stage order (src/cs_conv_stages.py), until the sync stores it
+    built = cs_sync.build(rest, "changes", cs_sync.SHADOW, source=cs_sync.LIVE, task_routes=assoc[0]["value"] if assoc else None, merged_closed=mc[0]["value"] if mc else None,
+                          conv_stage_order=so[0]["value"].get("order") if so else None)
     live = {r["name"]: r["payload"] for r in rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": f"eq.{cs_sync.LIVE}"}, page=50)}
     result, summary = compare(live, built["datasets"], built.get("moved_services"), built.get("pilot_other"), built.get("tasks"))
     agree = sum(1 for c in built["checks"] if c.get("agree"))

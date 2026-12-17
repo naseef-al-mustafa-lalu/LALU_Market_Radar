@@ -89,7 +89,7 @@ def task_owners(hub):
 
 
 def conv_pipeline(hub):
-    """(pipeline id, {stage id: 'Stage (Conversion (CS) Pipeline)'}, {stage label: stage id}) of the Conversion (CS) pipeline (sales portal)."""
+    """(pipeline id, {stage id: 'Stage (Conversion (CS) Pipeline)'}, {stage label: stage id}, [stage labels in HubSpot's display order]) of the Conversion (CS) pipeline (sales portal)."""
     d = hub.call("GET", "/crm/v3/pipelines/deals")
     hits = [p for p in d.get("results", []) if p["label"].strip() == CONV_PIPELINE]
     if len(hits) != 1:
@@ -99,7 +99,8 @@ def conv_pipeline(hub):
     miss = [s for s in CONV_STAGES if s not in ids]
     if miss:
         raise RuntimeError(f"sales portal: the {CONV_PIPELINE} has no stage {miss}")
-    return str(p["id"]), {str(s["id"]): f"{s['label']} ({p['label']})" for s in p.get("stages", [])}, {s: ids[s] for s in CONV_STAGES}
+    order = [s["label"].strip() for s in sorted(p.get("stages", []), key=lambda s: (int(s.get("displayOrder", 0)), str(s["id"])))]   # the order of the stages in HubSpot (the stored stage object loses it)
+    return str(p["id"]), {str(s["id"]): f"{s['label']} ({p['label']})" for s in p.get("stages", [])}, {s: ids[s] for s in CONV_STAGES}, order
 
 
 def embed_people(hub, recs, links, company_links=None):
@@ -598,7 +599,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
         p["_routes"] = routes.get(str(i), {})   # how the task reaches a practice (see TASK_ROUTES)
     counts["cs_task"] = store(rest, dashboard, "cs_task", rows, run_id, now)
     drop_unseen(rest, dashboard, "cs_task", {i for i, _ in rows})
-    conv_id, conv_stages, conv_ids = conv_pipeline(hub_sales)
+    conv_id, conv_stages, conv_ids, conv_order = conv_pipeline(hub_sales)
     stage_props = [f"hs_v2_{k}_{sid}" for sid in conv_ids.values() for k in ("date_entered", "cumulative_time_in")]
     if hasattr(hub_sales, "allow_stage_props"):
         hub_sales.allow_stage_props(stage_props)
@@ -610,7 +611,7 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     drop_unseen(rest, dashboard, "conv_deal", {i for i, _ in rows})
     lap("tasks, conversion")
     labels.update({"task_options": options(hub_sales, "tasks", TASK_ENUMS), "conv_options": options(hub_sales, "deals", CONV_ENUMS),
-                   "conv_stages": conv_stages, "conv_stage_ids": conv_ids})
+                   "conv_stages": conv_stages, "conv_stage_ids": conv_ids, "conv_stage_order": conv_order})
     controls = {"cs_tasks": total(hub_sales, "tasks", tflt), "conv_deals": total(hub_sales, "deals", cflt),
                 "deals_by_pipeline": totals, "services": total(hub_sales, "0-162", []),
                 "companies_with_model": total(hub_sales, "companies", [{"propertyName": SALES["company"]["commercial_model"], "operator": "HAS_PROPERTY"}]),

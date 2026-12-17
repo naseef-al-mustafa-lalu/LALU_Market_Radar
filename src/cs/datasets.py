@@ -68,7 +68,7 @@ def _short_stage(st):
     return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
 
 
-def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset()):
+def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset(), areas=None):
     today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
     t = pd.Timestamp(today)
     a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
@@ -210,7 +210,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                      "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                      "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
     models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
-    dq = attention.data_quality(d, s, companies, today, year, merged_ids)
+    dq = attention.data_quality(d, s, companies, today, year, merged_ids, areas)
     if exp_gaps:
         dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
     url = lambda o, rid, issue: dq_link(portals, o, rid, issue)   # noqa: E731
@@ -225,13 +225,16 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
             {"area": "REPORT DEALS", "fig": n(int(((mrows["practice"] == "") & attention.practice_like(mrows, s)).sum())), "color": "#F0A04B", "label": f"{P['monthName']} reports with no GP practice code", "sub": "From customers and Modality sites. They can’t be filtered to a practice.", "issue": "Practice code missing on company"},
             {"area": "BILLING", "fig": n(dd_blank), "color": "#9AA5B1", "label": "Finance records with no DD status", "sub": f"Of {n(hl['services'])}. Most billing fields are empty."},
             {"area": "FEE PAYING", "fig": n(a["fee_blank"]), "color": "#9AA5B1", "label": f"{P['monthName']} reports with Fee Paying blank", "sub": "The field is never filled on OMEG or Bupa deals."}]
-    pum_rows = {"patient": {"ar": pu["by_model"].get("eMR+ Subscription", 0), "sar": pu["by_model"].get("eMR+ SAR Only", 0), "fr": pu["by_model"].get("eMR+ Freemium", 0),
-                            "pg": pu["by_model"].get("eMR+ PAYG", 0), "ss": pu["by_model"].get("GP eMR", 0)},
-                "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
-                               "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)},
-                "total": {"patient": pu["total"], "contracted": puc["total"]}, "companies": pu["companies"], "cos": pum_companies(s)}
-    if atlas_pum:   # the Sales (commercial) dashboard's own figures, so the two dashboards agree
-        pum_rows = atlas_pum
+    own = {"patient": {"ar": pu["by_model"].get("eMR+ Subscription", 0), "sar": pu["by_model"].get("eMR+ SAR Only", 0), "fr": pu["by_model"].get("eMR+ Freemium", 0),
+                       "pg": pu["by_model"].get("eMR+ PAYG", 0), "ss": pu["by_model"].get("GP eMR", 0)},
+           "contracted": {"ar": puc["by_model"].get("eMR+ Subscription", 0), "sar": puc["by_model"].get("eMR+ SAR Only", 0), "fr": puc["by_model"].get("eMR+ Freemium", 0),
+                          "pg": puc["by_model"].get("eMR+ PAYG", 0), "ss": puc["by_model"].get("GP eMR", 0)}}
+    # the whole PuM by product card (header total, row counts, row PuM, the All practices click-through) comes from one set of companies: the live services of this sync (pum_services);
+    # the Sales dashboard's own rows are kept under "sales" for comparison only
+    pum_rows = {**own, "total": {"patient": sum(own["patient"].values()), "contracted": sum(own["contracted"].values())}, "companies": int(pum_services(s)["Company ID"].nunique()), "cos": pum_companies(s),
+                "sales": atlas_pum}
+    lab_of = pum_labels(s)
+    pum_rows = {**pum_rows, "inList": {k: sum(1 for v in lab_of.values() if label in v) for k, (_, label) in PUM_ROWS.items()}, "csCos": pum_companies(s)}   # practices the All practices filter lists per row, and this sync's own company count (to compare with the Sales figures)
     renewal_past = s[s["live"] & (s["Contract Renewal Date _d"] < t)]
     past_by = renewal_past["Contract Renewal Date _d"].dt.strftime("%Y-%m").value_counts()
     reason_counts = {k: (v["services"] if v["services"] is not None else len(v["practices"])) for k, v in attn.items()}
@@ -252,7 +255,6 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                           "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
 
 
-PILOT_SENTIMENT = [("Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), ("Neutral", "#EEF2F6", "#3D4752", "#8A949E"), ("At-Risk", "#FBE7D5", "#8A3B00", "#C2410C"), ("Unknown", "#F4F6F8", "#5B6678", "#B8C0CC"), ("Not recorded", "#F4F6F8", "#5B6678", "#D5DAE0")]   # the Pilots table's own values (Evangelist is added when a pilot has it)
 
 
 def reports_practices(a, ap, pshort, has_prev):
@@ -263,16 +265,20 @@ def reports_practices(a, ap, pshort, has_prev):
 
 
 def pilot_tile(pl, settings):
-    """The Overview's pilot tile: how many services are in the 90-day pilot, and their Customer Health Score status."""
+    """The Overview's pilot tile: how many services are in the 90-day pilot and their CSM sentiment, as on the Customer health tile (Healthy, Neutral, At-Risk chips; Healthy includes Evangelist).
+    The services with no score (Unknown, Not recorded, any other value) are counted in the line under the tile, so the counts still add up to the Pilots table's rows."""
     days = settings["a"].get("pilotEnd", 30)
-    bits = [f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else ""]
-    segs = list(PILOT_SENTIMENT)
-    if pl["sentiment"].get("Evangelist"):
-        segs.insert(0, ("Evangelist", "#E3F4EE", "#0F5B45", "#2A9D8F"))
-    listed = {k for k, *_ in segs}
-    segs += [(k, "#F4F6F8", "#5B6678", "#B8C0CC") for k in sorted(pl["sentiment"]) if k not in listed]   # any other value the table shows, so the tile's counts always add to the table's rows
-    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": "CSM sentiment · " + (" · ".join(x for x in bits if x) or "None ending soon"),
-            "segList": [{"n": n(pl["sentiment"].get(k, 0)), "l": k, "bg": bg, "fg": fg, "dot": dot} for k, bg, fg, dot in segs]}
+    sent = pl["sentiment"]
+    scored = ("Healthy", "Neutral", "At-Risk", "Evangelist")
+    other = {k: v for k, v in sent.items() if k not in scored and v}
+    unscored = sum(other.values())
+    parts = [f"{n(v)} {k.lower()}" for k, v in sorted(other.items(), key=lambda kv: (kv[0] != "Unknown", kv[0] != "Not recorded", kv[0]))]
+    bits = [f"{n(unscored)} not scored ({', '.join(parts)})" if unscored else "",
+            f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else "",
+            f"Healthy includes {sent['Evangelist']} Evangelist" if sent.get("Evangelist") else ""]
+    segs = [(n(sent.get("Healthy", 0) + sent.get("Evangelist", 0)), "Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), (n(sent.get("Neutral", 0)), "Neutral", "#EEF2F6", "#3D4752", "#8A949E"), (n(sent.get("At-Risk", 0)), "At-Risk", "#FBE7D5", "#8A3B00", "#C2410C")]
+    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": " · ".join(x for x in bits if x) or "None ending soon",
+            "segList": [{"n": c, "l": l, "bg": bg, "fg": fg, "dot": dot} for c, l, bg, fg, dot in segs]}
 
 
 
@@ -335,13 +341,32 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names, credits=None)
                   "noType": a["type_mix"].get("Not recorded", 0), "practices": a["practices"], "feePct": a["fee_pct_all"], "tat": a["turnaround_days"]}}
 
 
+PUM_ROWS = {"fm": (["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+ PAYG"], "ReportSure Fully Managed"), "sub": (["eMR+ Subscription", "eMR+ SAR Only"], "Subscription"),
+            "ar": (["eMR+ Subscription"], "eMR+ Subscription (All Reports)"), "sar": (["eMR+ SAR Only"], "eMR+ SAR Only"), "fr": (["eMR+ Freemium"], "eMR+ Freemium"),
+            "pg": (["eMR+ PAYG"], "eMR+ PAYG"), "ss": (["GP eMR"], "GP eMR (Self Service)")}   # PuM by product row -> (commercial models, the name the All practices filter chip shows)
+
+
+def pum_services(s):
+    """The services the PuM by product counts: live today, a model that is not blank or Modality's, not Converted to Subscription, not Freemium Inactive."""
+    x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
+    return x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
+
+
 def pum_companies(s):
     """Companies per PuM product row (each company once per row)."""
-    x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
-    x = x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
-    c = lambda models: int(x[x["Commercial Model"].isin(models)]["Company ID"].nunique())   # noqa: E731
-    return {"fm": c(["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+ PAYG"]), "sub": c(["eMR+ Subscription", "eMR+ SAR Only"]), "ar": c(["eMR+ Subscription"]),
-            "sar": c(["eMR+ SAR Only"]), "fr": c(["eMR+ Freemium"]), "pg": c(["eMR+ PAYG"]), "ss": c(["GP eMR"])}
+    x = pum_services(s)
+    return {k: int(x[x["Commercial Model"].isin(models)]["Company ID"].nunique()) for k, (models, _) in PUM_ROWS.items()}
+
+
+def pum_labels(s):
+    """{practice code: [the PuM product rows that count it]}: the All practices filter 'Live service: <product>' lists exactly the practices the chart counts in that row."""
+    x = pum_services(s)
+    x = x[~x["GP ODS Code"].isin([NV, ""])]
+    out = {}
+    for k, (models, label) in PUM_ROWS.items():
+        for code in set(x[x["Commercial Model"].isin(models)]["GP ODS Code"]):
+            out.setdefault(code, []).append(label)
+    return {c: sorted(v) for c, v in out.items()}
 
 
 def top_practices(d, mrows, rep, month, prev, settings, k=6):
@@ -349,9 +374,11 @@ def top_practices(d, mrows, rep, month, prev, settings, k=6):
     (a company named Patient, PIP assessment providers, insurers), listed apart by top_senders so they do not stand in for practices."""
     rr = rep[rep["practice"] != ""]
     m = rr[rr["month"] == month]
-    cnt = m.groupby("practice")["Deal ID"].nunique().sort_values(ascending=False)
+    cnt = m.groupby("practice")["Deal ID"].nunique()
+    nm = {kk: _nm(kk, g["Company name"].value_counts().index[0]) for kk, g in m.groupby("practice")}
+    order = sorted(cnt.index, key=lambda kk: (-int(cnt[kk]), nm[kk].lower(), kk))   # most reports first; equal counts go by practice name (then code), so a tie never depends on the order of the data
     out = []
-    for kk in list(cnt.index[:k]):
+    for kk in order[:k]:
         x = m[m["practice"] == kk].drop_duplicates("Deal ID")
         allr = rr[rr["practice"] == kk].drop_duplicates("Deal ID")
         out.append(_sender_row(x, allr, prev, kk))
@@ -444,6 +471,8 @@ def dq_link(portals, obj, rid, issue):
     """The HubSpot record a Data quality row opens: a Service in the sales portal, a Company in the sales portal for the issues above, otherwise in the ops portal."""
     if obj == "Service":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}"
+    if obj == "Deal":
+        return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-3/{rid}"
     if obj == "Task":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-27/{rid}"
     return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
@@ -476,6 +505,7 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
     month, prev = P["month"], P["prev"]
     rows = rep[rep["month"].isin([month, prev])]
     codes = (set(rows["practice"]) | set(s["GP ODS Code"])) - {"", NV}
+    pum_of = pum_labels(s)
     tiers = {r["code"]: r["tier"].replace("–", "-").replace("over 100%", ">100%") for _, r in conv_rows.iterrows()}
     fr = s[(s["Pipeline"] == "eMR+ Service (Freemium & PAYG)") & ~s["stage"].isin(["PAYG", "Modality"])]
     act = fr[fr["stage"] != "Ceased Contract"]
@@ -516,6 +546,8 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
             row = {k: v for k, v in row.items() if v is not None}
             if sv["Customer Engagement"] not in (NV, ""):
                 row["en"] = sv["Customer Engagement"]
+        if c in pum_of:
+            row["pm"] = pum_of[c]   # the PuM by product rows that count this practice (live service, same product)
         if c in merged_codes:
             row["hist"] = 1   # a sales-portal company with this code is at Merged/Closed: the practice keeps its own reports and profile, labelled historic
         if c in pilot_of:
@@ -543,9 +575,9 @@ def conversion_page(d, s, conv, fu, P, settings):
         x = o[o["tier"] == tname]
         if not len(x) and tname == "No list size":
             continue
-        cohorts.append([tname.replace("over 100%", "over 100%"), len(x), int(x["converted"].sum()), gbp0(x["monthly_revenue"].sum()), gbp0(x["net"].sum()),
-                        gbp0(x["sub"].mean()) if x["sub"].notna().any() else None, gbp0(x["gap_year"].sum()) if x["sub"].notna().any() else None])
-    cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue"].sum()), gbp0(o["net"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year"].sum())])
+        cohorts.append([tname.replace("over 100%", "over 100%"), len(x), int(x["converted"].sum()), gbp0(x["monthly_revenue_once"].sum()), gbp0(x["net_once"].sum()),
+                        gbp0(x["sub"].mean()) if x["sub"].notna().any() else None, gbp0(x["gap_year_once"].sum()) if x["sub"].notna().any() else None])   # totals count each deal once
+    cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue_once"].sum()), gbp0(o["net_once"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year_once"].sum())])
     nc = o[~o["converted"]].sort_values("gap_year", ascending=False)
     short = {t: "P" + t.split(" ")[1] for t in figures.TIERS[:6]}
     rows = [[_nm(r["code"], r["name"]), r["code"], short.get(r["tier"], "–"), int(r["list_size"]) if pd.notna(r["list_size"]) and r["list_size"] else None, gbp0(r["monthly_revenue"]), gbp0(r["sub"]),
@@ -555,11 +587,12 @@ def conversion_page(d, s, conv, fu, P, settings):
     discussions = [[_nm(r["code"], r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
     return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
             "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
-            "discussionsTotal": half_up(sum(x[1] for x in discussions)), "noListSize": int(o["sub"].isna().sum()),
+            "discussionsTotal": sum(half_up(g) for g in disc["gap_year_once"]),   # each deal counted once; rows are rounded as before
+            "noListSize": int(o["sub"].isna().sum()),
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -576,7 +609,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     out = {"meta": P}
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids)
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, areas)   # area of each NHS code (every practice, not only customers): its ICB (Welsh health boards too), else its country
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
@@ -594,4 +627,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
         out["p_" + c] = p
         profiles.append(p)
     out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas)
+    ov = expansion.offset_overage(d, settings, out["expansion"]["offset"]["rows"])
+    if ov:
+        out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas, ov)
     return out

@@ -204,9 +204,11 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]
     ov = pub["overview"]["kpis"]                                               # Overview tiles: reports and practices side by side first, the pilot tile with its health statuses last
     assert len(ov) == 8 and ov[0]["pair"][1] == "Reports submitted" and ov[0]["pair"][3] == "Practices sending" and ov[-1]["label"] == "In the 90-day pilot"
-    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk", "Unknown", "Not recorded"] and sum(int(g["n"]) for g in ov[-1]["segList"]) == int(ov[-1]["value"])   # CSM sentiment, the Pilots table's values
     pil = pub["overview"]["pilots"]
-    assert {g["l"]: int(g["n"]) for g in ov[-1]["segList"] if int(g["n"])} == {k: sum(1 for r in pil if r["sent"] == k) for k in {r["sent"] for r in pil}} or not pil
+    assert [g["l"] for g in ov[-1]["segList"]] == ["Healthy", "Neutral", "At-Risk"]      # the same three chips as the Customer health tile; the services with no score are counted in the line under the tile
+    chips = sum(int(g["n"]) for g in ov[-1]["segList"])
+    unscored = sum(1 for r in pil if r["sent"] not in ("Healthy", "Neutral", "At-Risk", "Evangelist"))
+    assert chips + unscored == int(ov[-1]["value"]) and (f"{unscored} not scored" in ov[-1]["sub"] if unscored else "not scored" not in ov[-1]["sub"])   # counts unchanged: chips and "not scored" add up to the tile and the Pilots table
     assert len(mo["kpis"]) == 5 and mo["kpis"][0]["label"] == "Reports and practices"                       # the Period dropdown swaps the five Period tiles
     assert pub["monthly"]["months"][0] >= "2025-11" and len(pub["monthly"]["months"]) <= 13                 # only the 13 months of the sync window
     assert pub["monthly"]["months"][-1] == "2026-11" and pub["monthly"]["by"]["2026-11"]["meta"]["partial"]    # the month in progress is listed, to date
@@ -216,6 +218,8 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert pub["p_A10001"]["name"] == "Test One" and pub["p_A10002"]["name"] == "Test Two"
     assert pub["p_A10001"]["tot"][-1] == 1 and pub["p_A10002"]["tot"][-1] == 1
     assert pub["p_A10002"]["key"] == "free" and pub["p_A10001"]["key"] == "all"
+    assert all(len(pub["p_A10001"][k]) == len(pub["p_A10001"]["tot"]) for k in ("ytdTatA", "ytdTatF", "ytdTatN")) and "sources" not in pub["p_A10001"]      # year-to-date turnaround for every month; a practice whose ops company matches has no recorded-under line
+    assert "noListSize" in pub["conversion"] and isinstance(pub["conversion"]["noListSize"], int)      # the conversion dataset keeps every key (a comment once swallowed this one)
     assert all(c["agree"] for c in rest.t["dashboard_sync_runs"][-1]["checks"])
     assert not any("/contacts" in p or "/notes" in p for _, p, _ in ops.log)
     assert not any("/notes" in p or "/emails" in p for _, p, _ in sales.log)

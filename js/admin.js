@@ -197,6 +197,19 @@ function schedulerWarning(h) {
   }
   return why ? '<div role="alert" class="mb-4 rounded-xl border border-rose-300 bg-rose-50 p-4"><p class="font-bold text-rose-900">Scheduled jobs are not starting</p><p class="mt-1 text-sm text-rose-900">' + aesc(why) + ' The HubSpot sync, pipeline, Apollo, NeverBounce and the other automatic runs depend on it.</p></div>' : "";
 }
+/* The latest sync of each dashboard that has one (Sales, Customer Success): a badge on the dashboard list, in the same words as the dashboard's sync line. */
+async function syncBadges(list) {
+  let sc = null; try { const r = await db.rpc("dashboard_sync_schedule"); sc = r.data && typeof r.data === "object" ? r.data : null; } catch (e) { /* no schedule: no overdue test */ }
+  for (const d of list.filter((x) => x.id === "cs" || x.id === "sales")) {
+    const el = document.getElementById("syncb-" + d.id); if (!el) continue;
+    let run = null; try { const r = await db.rpc("dashboard_sync_recent", { p_dashboard: d.id, p_limit: 1 }); run = Array.isArray(r.data) ? r.data[0] || null : null; } catch (e) { /* shown as unknown */ }
+    const st = syncState(run, sc, new Date()), tip = (x) => ' title="' + aesc(x || "") + '"';
+    el.innerHTML = !run ? '<span class="text-slate-500">No runs yet</span>'
+      : st.kind === "failed" || st.kind === "overdue" ? '<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 cursor-help"' + tip(st.detail) + ">" + aesc(st.text) + "</span>"
+      : st.kind === "running" ? '<span class="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">Running</span>'
+      : '<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">Synced ' + aesc(ssWhen(run.started_at)) + "</span>";
+  }
+}
 async function dashStatus() { try { const { data } = await db.rpc("dashboard_status"); return Array.isArray(data) ? data : []; } catch (e) { return []; } }
 async function renderOtherScope(cur) {
   const box = document.getElementById("data-other"), rows = SOURCES[scopeKey(cur)];
@@ -263,9 +276,10 @@ async function renderAdmin() {
     body.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"><iframe title="' + aesc(adminKid === "recon" ? "Reconciliation" : "Targets") + '" src="dashboards/sales/index.html#p=' + encodeURIComponent(JSON.stringify({ tab: adminKid })) + '" style="display:block;width:100%;height:calc(100vh - 190px);min-height:640px;border:0"></iframe></div>';
   } else if (adminSec === "dashboards") {
     const st = await dashStatus(), health = await db.rpc("scheduler_health").then((r) => r.data, () => null), mine = DASHBOARDS.filter((d) => !d.preview && (ACCESS.admin || ACCESS.access.some((a) => a.role === "lead" && a.business === d.biz && a.team === d.team)));
-    body.innerHTML = schedulerWarning(health) + card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + "</td></tr>"; }).join("") + "</tbody></table>")
+    body.innerHTML = schedulerWarning(health) + card('<h2 class="text-lg font-bold">Dashboards and syncs</h2><p class="text-sm text-slate-500">When each dashboard’s data was last published to Atlas.</p>', '<table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-600"><tr><th class="text-left px-4 py-2">Dashboard</th><th class="text-left px-4 py-2">Product · team</th><th class="text-right px-4 py-2">Datasets</th><th class="text-left px-4 py-2">Last published</th><th class="text-left px-4 py-2">Latest sync</th></tr></thead><tbody>' + mine.map((d) => { const s = st.find((x) => x.dashboard === d.id), a = ACCESS.access.find((x) => x.business === d.biz && x.team === d.team) || {}; return '<tr class="border-t border-slate-100"><td class="px-4 py-2.5 font-semibold">' + aesc(d.title) + '</td><td class="px-4 py-2.5">' + aesc((a.business_name || d.biz) + " · " + (a.team_name || d.team)) + '</td><td class="px-4 py-2.5 text-right">' + (s ? s.datasets : "–") + '</td><td class="px-4 py-2.5">' + (s ? new Date(s.updated_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Not published yet") + '</td><td class="px-4 py-2.5" id="syncb-' + aesc(d.id) + '">' + (d.id === "cs" || d.id === "sales" ? "…" : "–") + "</td></tr>"; }).join("") + "</tbody></table>")
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync schedule</h2><p class="text-sm text-slate-500">When the automatic dashboard sync runs.</p>', '<div id="sync-schedule"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>"
       + '<div class="mt-6">' + card('<h2 class="text-lg font-bold">Sync log</h2><p class="text-sm text-slate-500">The automatic dashboard sync: what each run pulled from HubSpot, how long it took, how many of the checks against HubSpot’s own totals agreed, and its report. A run is published only when every check agrees.</p>', '<div id="sync-log" class="overflow-x-auto"><p class="p-4 text-sm text-slate-500">Loading…</p></div>') + "</div>";
+    syncBadges(mine);
     syncSchedule().then((sc) => { const el = document.getElementById("sync-schedule"); if (el) { el.innerHTML = syncScheduleHtml(sc); syncScheduleWire(sc); } });
     syncRuns().then((rows) => { const el = document.getElementById("sync-log"); if (el) el.innerHTML = syncLogHtml(rows); });
   }

@@ -102,7 +102,57 @@ function dbStrip() {
   dbFresh();
 }
 const dbSynced = {};   // the Customer Success dashboard also tells the shell when its last sync ran
-function dbFresh() { const f = document.getElementById("db-fresh"); if (!f) return; const u = dbUpdated[dbCurrent], sy = dbSynced[dbCurrent]; f.textContent = !u ? "" : (/T\d/.test(u) ? "Data updated " + new Date(u).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Data to " + u) + (sy ? " \u00b7 synced " + new Date(sy).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""); }   // a snapshot date (no time) reads "Data to …"   // a snapshot date (no time) reads "Data to …"
+/* sync-state:start  (pure functions: the shell's sync line and Admin's badge; tests/test_sync_state.py runs them in node) */
+const SS_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function ssUk(d) { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", hour: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value])); return { day: SS_DAYS.indexOf(p.weekday) + 1, hour: Number(p.hour) }; }
+function ssWhen(t) { return new Date(t).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); }
+function ssLastSlot(sc, now) {   // the most recent scheduled hour (UK time, on the hour) at or before now, or null when the schedule is off
+  if (!sc || !sc.enabled || !(sc.days || []).length || !(sc.hours || []).length) return null;
+  const t0 = Math.floor(new Date(now).getTime() / 3600000) * 3600000;
+  for (let i = 0; i <= 24 * 8; i++) { const t = new Date(t0 - i * 3600000), u = ssUk(t); if (sc.days.includes(u.day) && sc.hours.includes(u.hour)) return t; }
+  return null;
+}
+function syncState(run, sc, now) {   // run: the latest dashboard_sync_recent row; sc: the schedule; -> { kind: none | running | ok | failed | overdue, text, detail }
+  if (!run) return { kind: "none" };
+  if (run.status === "running") return { kind: "running" };
+  if (run.status === "failed" || run.status === "checks_failed") {
+    const why = run.error ? "Error: " + run.error : (run.status === "checks_failed" ? (run.checks_agree != null ? run.checks_agree + " of " + run.checks_total + " checks agreed, so nothing was published. " : "Checks failed, so nothing was published. ") + (run.report || "") : (run.report || ""));
+    return { kind: "failed", text: "Last sync failed " + ssWhen(run.finished_at || run.started_at), detail: String(why).slice(0, 700) };
+  }
+  const slot = ssLastSlot(sc, now);
+  if (slot && new Date(now).getTime() >= slot.getTime() + 2 * 3600000 && new Date(run.started_at).getTime() < slot.getTime()) {
+    return { kind: "overdue", text: "Sync overdue", detail: "No successful sync since the " + ssWhen(slot) + " slot (UK time). The last successful run started " + ssWhen(run.started_at) + "." };
+  }
+  return { kind: "ok" };
+}
+/* sync-state:end */
+const dbRun = {}, dbSched = {};   // the latest sync run and the schedule per dashboard (Customer Success), for the sync line
+async function dbLoadSync(dash) {
+  if (dash !== "cs") return;
+  try {
+    const r = await db.rpc("dashboard_sync_recent", { p_dashboard: dash, p_limit: 1 });
+    dbRun[dash] = Array.isArray(r.data) ? r.data[0] || null : null;
+    if (!dbSched[dash]) { const s = await db.rpc("dashboard_sync_schedule"); dbSched[dash] = s.data && typeof s.data === "object" ? s.data : null; }
+  } catch (e) { /* the line stays as the published data describes it */ }
+  dbFresh();
+}
+function dbFresh() {
+  const f = document.getElementById("db-fresh"); if (!f) return;
+  const u = dbUpdated[dbCurrent], sy = dbSynced[dbCurrent], base = "ml-auto self-center text-xs text-slate-500";
+  f.className = base; f.title = "";
+  let text = !u ? "" : (/T\d/.test(u) ? "Data updated " + new Date(u).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Data to " + u) + (sy ? " \u00b7 synced " + ssWhen(sy) : "");   // a snapshot date (no time) reads "Data to …"
+  let st = { kind: "none" };
+  if (dbCurrent === "cs") {
+    st = syncState(dbRun.cs, dbSched.cs, new Date());
+    if (sy) { const same = new Date(sy).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", year: "numeric" }); text = "Synced " + ssWhen(sy) + (u && !/T\d/.test(u) && u !== same ? " \u00b7 data to " + u : ""); }
+    if (st.kind === "failed" || st.kind === "overdue") text = st.text;
+  }
+  f.textContent = text;
+  if (st.kind === "failed" || st.kind === "overdue") {
+    f.className = "ml-auto self-center inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800";
+    const i = document.createElement("span"); i.textContent = "i"; i.title = st.detail; i.setAttribute("aria-label", st.detail); i.className = "inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-amber-700 text-[10px] font-bold"; f.appendChild(i);
+  }
+}
 function dbSize() {
   const f = dbFrames[dbCurrent]; if (!f || f.classList.contains("hidden")) return;
   const top = f.getBoundingClientRect().top + window.scrollY;     // full-bleed: the frame fills the window below the menus,
@@ -136,7 +186,7 @@ window.addEventListener("resize", dbSize);
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || !e.data || e.data.source !== "atlas-dashboard") return;
   if (e.data.type === "params") { dbParamsBy[e.data.dashboard] = e.data.params || {}; if (e.data.dashboard === dbCurrent) { dbParams = dbParamsBy[dbCurrent]; if (currentTab === "dashboards") stateToUrl(false); } }
-  if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbSynced[e.data.dashboard] = e.data.synced || ""; dbFresh(); }
+  if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbSynced[e.data.dashboard] = e.data.synced || ""; dbFresh(); dbLoadSync(e.data.dashboard); }
   if (e.data.type === "ready" && e.data.dashboard === csId() && csPendingPractice) { const f = dbFrames[csId()], n = csPendingPractice; csPendingPractice = ""; delete dbPending[csId()]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
   if (e.data.type === "ready" && dbPending[e.data.dashboard]) { const pg = dbPending[e.data.dashboard]; delete dbPending[e.data.dashboard]; const f = dbFrames[e.data.dashboard]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: pg } }, location.origin); }
   if (e.data.type === "open-settings" && typeof openSettings === "function") { openSettings(e.data.scope); return; }
