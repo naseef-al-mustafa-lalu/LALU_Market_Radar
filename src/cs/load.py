@@ -73,6 +73,8 @@ def finish_services(s):
         if getattr(s[c + " _d"].dt, "tz", None) is not None:
             s[c + " _d"] = s[c + " _d"].dt.tz_convert(UK).dt.tz_localize(None)
     s["live"] = ~s["stage"].isin(NOT_LIVE)
+    # Live Service? on the service (true / false) is the source of truth for the PuM by product; the stage rule above is kept for every other page and for exports that do not carry the property
+    s["live_svc"] = s["Live Service"].astype(str).str.strip().str.lower().eq("true") if "Live Service" in s else s["live"]
     return s
 
 
@@ -159,7 +161,7 @@ def services_from_snapshot(services, companies, labels, props):
             "Commercial Model": opt(S["commercial_model"], g("commercial_model")), "Contract Start Date": day(g("contract_start")), "Contract Renewal Date": day(g("renewal_date")),
             "Cancellation Notice Date": day(g("notice_date")), "Date Churned": day(g("date_churned")), "Churn Reason": opt(S["churn_reason"], g("churn_reason")),
             "Churn Reason Other Detail": g("churn_detail"), "Contract Renewal": opt(S["contract_renewal"], g("contract_renewal")), "GP ODS Code": c.get(C["practice_code"]) or NV, "Company ID": cid or NV, "Company IDs": [str(x) for x in (p.get("_assoc") or {}).get("companies") or []],
-            "Actual Annual Contract Value (ACV)": g("acv"), "Actual MRR Agreed": g("mrr"), "Patient List Size": g("list_size"), "Contracted Patient List Size": g("contracted_size")})
+            "Live Service": g("live_service"), "Actual Annual Contract Value (ACV)": g("acv"), "Actual MRR Agreed": g("mrr"), "Patient List Size": g("list_size"), "Contracted Patient List Size": g("contracted_size")})
     return finish_services(pd.DataFrame(rows))
 
 

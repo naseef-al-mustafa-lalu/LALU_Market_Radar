@@ -17,7 +17,7 @@ SALES = {
         "freemium_usage": "emr__freemium_usage", "commercial_model": "current_subscription", "gp_system": "gp_operating_system", "contract_renewal": "contract_renewal",
         "contract_start": "contract_start_date", "renewal_date": "contract_end_date", "notice_date": "hs_target_end_date", "date_churned": "date_churned",
         "churn_reason": "churn_reason", "churn_detail": "churn_reason_other", "acv": "actual_annual_contract_value__acv_", "mrr": "actual_mrr_agreed",
-        "list_size": "patient_list_size_sync", "contracted_size": "contracted_patient_list_size", "dd_status": "dd_status", "modified": "hs_lastmodifieddate"},
+        "list_size": "patient_list_size_sync", "contracted_size": "contracted_patient_list_size", "dd_status": "dd_status", "live_service": "live_service", "modified": "hs_lastmodifieddate"},   # live_service: Live Service? (true / false), the source of truth for a live service
     "task": {"title": "hs_task_subject", "notes": "hs_task_body", "status": "hs_task_status", "type": "hs_task_type", "priority": "hs_task_priority",
              "owner": "hubspot_owner_id", "due": "hs_timestamp", "created": "hs_createdate", "completed": "hs_task_completion_date",
              "created_by": "hs_created_by_user_id", "source": "hs_object_source_detail_1", "modified": "hs_lastmodifieddate"},

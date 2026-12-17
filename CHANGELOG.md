@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The sync reads the service property `live_service` (Live Service?) in its existing service read. PuM by product (header total, rows, Fully Managed total and the click-through) counts a service when Live Service? is true, whatever its stage; every other page keeps the stage rule for "live". Replaces the "every live service counts" wording.
+
+## Unreleased
 - PuM by product (and everything on the same set of companies: the click-through filter, header total and Fully Managed total): every live service counts whatever its stage, so a live service at Freemium Inactive is counted. Services that are Converted to Subscription, have no Commercial Model or are Modality's still do not count. The card's footnote says so.
 
 ## 3.5.0 (December 2026)
