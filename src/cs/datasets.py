@@ -252,7 +252,6 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                           "tat": a["turnaround_days"], "gross": a["gross"], "grossPrev": ap["gross"], "credit": a["credit_notes"], "net": a["net"], "inProgress": a["in_progress"]}}
 
 
-PILOT_SENTIMENT = [("Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), ("Neutral", "#EEF2F6", "#3D4752", "#8A949E"), ("At-Risk", "#FBE7D5", "#8A3B00", "#C2410C"), ("Unknown", "#F4F6F8", "#5B6678", "#B8C0CC"), ("Not recorded", "#F4F6F8", "#5B6678", "#D5DAE0")]   # the Pilots table's own values (Evangelist is added when a pilot has it)
 
 
 def reports_practices(a, ap, pshort, has_prev):
@@ -263,16 +262,20 @@ def reports_practices(a, ap, pshort, has_prev):
 
 
 def pilot_tile(pl, settings):
-    """The Overview's pilot tile: how many services are in the 90-day pilot, and their Customer Health Score status."""
+    """The Overview's pilot tile: how many services are in the 90-day pilot and their CSM sentiment, as on the Customer health tile (Healthy, Neutral, At-Risk chips; Healthy includes Evangelist).
+    The services with no score (Unknown, Not recorded, any other value) are counted in the line under the tile, so the counts still add up to the Pilots table's rows."""
     days = settings["a"].get("pilotEnd", 30)
-    bits = [f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else ""]
-    segs = list(PILOT_SENTIMENT)
-    if pl["sentiment"].get("Evangelist"):
-        segs.insert(0, ("Evangelist", "#E3F4EE", "#0F5B45", "#2A9D8F"))
-    listed = {k for k, *_ in segs}
-    segs += [(k, "#F4F6F8", "#5B6678", "#B8C0CC") for k in sorted(pl["sentiment"]) if k not in listed]   # any other value the table shows, so the tile's counts always add to the table's rows
-    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": "CSM sentiment · " + (" · ".join(x for x in bits if x) or "None ending soon"),
-            "segList": [{"n": n(pl["sentiment"].get(k, 0)), "l": k, "bg": bg, "fg": fg, "dot": dot} for k, bg, fg, dot in segs]}
+    sent = pl["sentiment"]
+    scored = ("Healthy", "Neutral", "At-Risk", "Evangelist")
+    other = {k: v for k, v in sent.items() if k not in scored and v}
+    unscored = sum(other.values())
+    parts = [f"{n(v)} {k.lower()}" for k, v in sorted(other.items(), key=lambda kv: (kv[0] != "Unknown", kv[0] != "Not recorded", kv[0]))]
+    bits = [f"{n(unscored)} not scored ({', '.join(parts)})" if unscored else "",
+            f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else "",
+            f"Healthy includes {sent['Evangelist']} Evangelist" if sent.get("Evangelist") else ""]
+    segs = [(n(sent.get("Healthy", 0) + sent.get("Evangelist", 0)), "Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), (n(sent.get("Neutral", 0)), "Neutral", "#EEF2F6", "#3D4752", "#8A949E"), (n(sent.get("At-Risk", 0)), "At-Risk", "#FBE7D5", "#8A3B00", "#C2410C")]
+    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": " · ".join(x for x in bits if x) or "None ending soon",
+            "segList": [{"n": c, "l": l, "bg": bg, "fg": fg, "dot": dot} for c, l, bg, fg, dot in segs]}
 
 
 
