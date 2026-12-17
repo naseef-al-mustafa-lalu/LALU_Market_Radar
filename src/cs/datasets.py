@@ -557,11 +557,12 @@ def conversion_page(d, s, conv, fu, P, settings):
     discussions = [[_nm(r["code"], r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
     return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
             "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
-            "discussionsTotal": sum(half_up(g) for g in disc["gap_year_once"]),   # each deal counted once; rows are rounded as before "noListSize": int(o["sub"].isna().sum()),
+            "discussionsTotal": sum(half_up(g) for g in disc["gap_year_once"]),   # each deal counted once; rows are rounded as before
+            "noListSize": int(o["sub"].isna().sum()),
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -578,7 +579,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     out = {"meta": P}
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, {c: (a_.get("icb_name") or a_.get("country")) for c, a_ in (atlas or {}).items() if a_.get("icb_name") or a_.get("country")})   # area of each NHS code: its ICB (Welsh health boards too), else its country
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, areas)   # area of each NHS code (every practice, not only customers): its ICB (Welsh health boards too), else its country
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])

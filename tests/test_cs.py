@@ -217,6 +217,7 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert pub["p_A10001"]["tot"][-1] == 1 and pub["p_A10002"]["tot"][-1] == 1
     assert pub["p_A10002"]["key"] == "free" and pub["p_A10001"]["key"] == "all"
     assert all(len(pub["p_A10001"][k]) == len(pub["p_A10001"]["tot"]) for k in ("ytdTatA", "ytdTatF", "ytdTatN")) and "sources" not in pub["p_A10001"]      # year-to-date turnaround for every month; a practice whose ops company matches has no recorded-under line
+    assert "noListSize" in pub["conversion"] and isinstance(pub["conversion"]["noListSize"], int)      # the conversion dataset keeps every key (a comment once swallowed this one)
     assert all(c["agree"] for c in rest.t["dashboard_sync_runs"][-1]["checks"])
     assert not any("/contacts" in p or "/notes" in p for _, p, _ in ops.log)
     assert not any("/notes" in p or "/emails" in p for _, p, _ in sales.log)

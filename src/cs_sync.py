@@ -124,6 +124,7 @@ def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged
     today = now.astimezone(UK).strftime("%Y-%m-%d")
     # Expansion review reads the practice figures Atlas holds (NHS list size, signed size, contracted value) and the size tiers of the pricing settings, so both parts of Atlas agree
     atlas = {r["ods_code"]: r for r in rest.select_all("gp_practices", "ods_code,icb_name,country,practice_name,hubspot_commercial_model,hubspot_product,hubspot_signed_size,total_patients,hubspot_customer,hubspot_contracted_arr,hubspot_contract_terms,hubspot_list_size,hubspot_contract_start", order="ods_code", params={"hubspot_customer": "eq.true"})}
+    areas = {r["ods_code"]: (r.get("icb_name") or r.get("country")) for r in rest.select_all("gp_practices", "ods_code,icb_name,country", order="ods_code") if r.get("icb_name") or r.get("country")}   # every NHS code's area, for the "different areas" Data quality issue
     tiers = rest.select_all("pricing_tiers", "tier,threshold,route", order="tier")
     pm = rest.select_all("dashboard_datasets", "name,payload", order="name", params={"dashboard": "eq.sales", "name": "eq.pum_models"})   # the Sales dashboard's PuM by model: the Overview's PuM chart reads the same rows
     cohorts = {r["ods_code"]: int(r["tier_no"]) for r in rest.select_all("cs_conversion_cohorts", "ods_code,tier_no", order="ods_code")}   # the Freemium conversion groups as the Google sheet sets them
@@ -131,7 +132,7 @@ def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged
     co = with_merged_closed(co, merged_closed)   # shadow only: the Merged/Closed companies from the one-off read, until the sync itself stores them
     synced = now.astimezone(UK).isoformat(timespec="seconds")
     out_tasks = work.build_tasks([work.task_rows(with_routes(snapshot(rest, source or dashboard, "cs_task"), task_routes), lab)])
-    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts)   # practices come from reports or services only
+    out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, areas)   # practices come from reports or services only
     out["tasks"] = {"exported": today, "synced": synced, "tasks": out_tasks}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
     tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
