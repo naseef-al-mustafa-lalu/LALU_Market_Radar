@@ -787,6 +787,41 @@ def pum_drill(pages):
         pages[page][part] = s.replace(old, new)
 
 
+def practice_revenue(pages):
+    """Profile pages for a subscription customer (All reports, SAR only): the report fees are the practice's revenue, not Lalu's, so their labels say practice revenue; Lalu's own money is the subscription,
+    which gets its own tile (the period and the year to date) in place of the Fee paying tile. Freemium and PAYG keep their labels (there the report fees are Lalu's)."""
+    def sub(page, part, old, new, n=1):
+        s = pages[page][part]
+        if s.count(old) != n:
+            raise AssertionError(f"{page} {part}: expected {n} of {old[:70]!r}, found {s.count(old)}")
+        pages[page][part] = s.replace(old, new)
+    for page in ("Portfolio", "Account", "Finance", "ReportMix"):
+        sub(page, "script", "all: 'Revenue & invoicing', sar: 'Revenue & invoicing' }", "all: 'Subscription & practice revenue', sar: 'Subscription & practice revenue' }")
+    # Summary (Portfolio), All reports layout
+    sub("Portfolio", "script", "tile('Net revenue', '', (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2)", "tile('Net practice revenue', '', (CSM.prevShort || '') + ' ' + gbp(P.gross[o - 1] + P.credit[o - 1], 2)")
+    sub("Portfolio", "script", "'Report fees after credit notes. ' + ytdNote)", "'Report fees after credit notes. They are the practice\\u2019s revenue, not Lalu\\u2019s. ' + ytdNote)")
+    s = pages["Portfolio"]["script"]
+    a = s.index("withInfo(pairTile(tile('Fee paying', '', '' + (CSM.prevShort || '') + ' ' + feeS + '%')")
+    if s.count("withInfo(pairTile(tile('Fee paying', '', '' + (CSM.prevShort || '') + ' ' + feeS + '%')") != 1:
+        raise AssertionError("Portfolio: the Fee paying pair tile was not found once")
+    b = s.index(", tatT, sentTile]);", a)
+    tile_js = ("withInfo(pairTile(tile('Subscription (Lalu)', '', P.mrr ? 'MRR ' + gbp(P.mrr, 2) + ' a month' : 'No monthly fee in HubSpot'), P.subM ? gbp(P.subM[o], 2) : '\\u2013', MON[o], "
+               "P.subM ? '\\u00a3' + Math.floor(yS(P.subM) + 0.5 + 1e-9).toLocaleString('en-GB') : '\\u2013', ytdLab), 'The subscription Lalu bills this practice: the monthly fee, pro-rata by day in the month the contract starts or ends. ' + ytdNote + ' Report fees are the practice\\u2019s revenue, not Lalu\\u2019s.')")
+    pages["Portfolio"]["script"] = s[:a] + tile_js + s[b:]
+    # Revenue & invoicing tab (Finance)
+    sub("Finance", "script", "tile('Gross revenue',", "tile('Gross practice revenue',", 2)
+    sub("Finance", "script", "tile('Net revenue', gbp(net[o], 2)", "tile('Net practice revenue', gbp(net[o], 2)", 2)
+    sub("Finance", "script", "tile('Fee paying', P.feeSub + ' / ' + P.feeComp, 'Submitted / completed')",
+        "tile('Subscription (Lalu)', P.subM ? gbp(P.subM[o], 2) : '\\u2013', P.subM ? 'Year to date \\u00a3' + Math.floor(P.subM.slice(0, o + 1).reduce(function (a, b) { return a + b; }, 0) + 0.5 + 1e-9).toLocaleString('en-GB') : 'No monthly fee in HubSpot')")
+    sub("Finance", "script", "tile('SAR only subscription', gbp(P.mrr, 2), 'a month (MRR agreed)')", "tile('Lalu subscription (SAR only)', gbp(P.mrr, 2), 'a month (MRR agreed)')")
+    sub("Finance", "script", ": 'Net revenue by month';", ": 'Net practice revenue by month';")
+    sub("Finance", "script", ": 'Each bar is gross revenue: the blue part", ": 'Each bar is gross practice revenue (report fees the practice keeps): the blue part")
+    sub("Finance", "script", "v.typeTitle = '' + (CSM.monthName || '') + ' gross revenue by report type';", "v.typeTitle = '' + (CSM.monthName || '') + (k === 'all' || k === 'sar' ? ' gross practice revenue by report type' : ' gross revenue by report type');")
+    sub("Finance", "script", "label: 'Year-to-date gross',", "label: 'Year-to-date gross' + (k === 'all' || k === 'sar' ? ' practice revenue' : ''),")
+    sub("Finance", "script", "label: 'Year-to-date net',", "label: 'Year-to-date net' + (k === 'all' || k === 'sar' ? ' practice revenue' : ''),")
+    sub("Finance", "tpl", "</span>Net revenue</span>", "</span>Net practice revenue</span>")
+
+
 def no_reports_wording(pages):
     for page, part, old, new in NO_REPORTS:
         s = pages[page][part]

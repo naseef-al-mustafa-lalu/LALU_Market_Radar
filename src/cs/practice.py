@@ -9,7 +9,7 @@ from .load import PILOT_ENTERED
 from .rules import NV, PLAN, PROFILE_KEY, REP, half_up, pct, sub_cost
 
 CHIP = {"free": "FREEMIUM", "payg": "PAY AS YOU GO", "all": "REPORTSURE · ALL REPORTS", "sar": "REPORTSURE · SAR ONLY", "none": "NO SERVICE"}
-TAB3 = {"free": "Fees & conversion", "payg": "Spend & revenue", "all": "Revenue & invoicing", "sar": "Revenue & invoicing", "none": "Revenue & invoicing"}
+TAB3 = {"free": "Fees & conversion", "payg": "Spend & revenue", "all": "Subscription & practice revenue", "sar": "Subscription & practice revenue", "none": "Revenue & invoicing"}
 MODEL_LABEL = {"free": "Freemium", "payg": "PAYG", "all": "All reports", "sar": "SAR only", "none": "No service"}
 HA = "DWP – Health Assessment"
 
@@ -176,6 +176,7 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
                      "churn": fmt_day(h["Date Churned _d"]) or "–", "current": False} for _, h in hist.iterrows()]
     if key in ("all", "sar") and p["mrr"] and p["start"]:
         p["cover"] = cover(rows, p, svc, settings, months, data_end)
+        p["subM"] = subscription_by_month(p["mrr"], svc["Contract Start Date _d"], svc["Date Churned _d"] if "Date Churned _d" in svc else pd.NaT, months)   # Lalu's subscription per month, for the Summary and Finance tiles
     return p
 
 
@@ -234,6 +235,20 @@ def conversion_block(rows, svc, settings, months):
     return {"tier": tier(contract, dsub, p).replace("–", "-").replace("over 100%", ">100%"), "avgRev": round(mrev, 2), "dsub": round(dsub, 2) if dsub else None,
             "pct": round(p, 1) if p is not None else None, "uplift": round(max(dsub - mrev, 0), 2) if dsub else None,
             "annual": round(max(dsub - mrev, 0) * 12, 2) if dsub else None, "contract": contract, "months": n_m, "nonfee": round(nonfee, 1) if nonfee is not None else None}
+
+
+def subscription_by_month(mrr, start, end, months):
+    """The subscription Lalu bills the practice in each month (the monthly fee, pro-rata by day in the month the contract starts and the month it ends; nothing before the start or after the end).
+    Exact values: the pages add them up and round once."""
+    start = pd.Timestamp(start).normalize()
+    end = pd.Timestamp(end).normalize() if pd.notna(end) else None
+    out = []
+    for mm in months:
+        ms = pd.Timestamp(mm + "-01")
+        me = ms + pd.offsets.MonthEnd(0)
+        first, last = max(ms, start), min(me, end) if end is not None else me
+        out.append(mrr * ((last - first).days + 1) / me.day if last >= first else 0.0)
+    return out
 
 
 def cover(rows, p, svc, settings, months, data_end):

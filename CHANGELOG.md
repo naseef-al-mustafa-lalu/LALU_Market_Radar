@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Customer Success practice profile, subscription customers (All reports, SAR only): report fees are the practice's revenue, not Lalu's, so the labels say so: Net practice revenue (Summary and Revenue tab), Gross practice revenue, Net practice revenue by month, gross practice revenue by report type, year-to-date gross and net practice revenue; the tab is called "Subscription & practice revenue"; the SAR only subscription tile reads "Lalu subscription (SAR only)". The Fee paying tile on the Summary and the Revenue tab becomes "Subscription (Lalu)": the monthly subscription for the period and the year to date (monthly fee, pro-rata by day in the month the contract starts or ends; new profile field `subM`). Freemium and PAYG keep their labels (their report fees are Lalu's). The Reports tab's fee-paying chart and tile are unchanged.
+
+## Unreleased
 - Customer Success Data quality: the "Freemium inactive" issue is removed (a Freemium Inactive service that is live is not a data gap, and PuM now follows Live Service?). New issue "Service not live but stage still open" (Medium): a service with Live Service? = false whose stage is not a closed one (Ceased Contract, Churned/Churn, Converted to Subscription / GP eMR Subscription / eMR+, Renewed, Leaving on 31st Jan, Modality) reads "Service not live but still at '<stage>' - move to Ceased Contract or Churned", with the service's HubSpot link.
 - Preview and test leftovers removed: the two "(preview)" Dashboards menu entries and `?preview=1`, the PR 157 preview wiring (`csOn`/`csId`), `dashboards/cs_shadow/` and `dashboards/sales_shadow/`, `src/cs_probe.py`, `src/cs_shadow_from_snapshot.py`, `src/cs_conv_stages.py`, and the Dashboard sync workflow's `cs_probe`, `cs_from_snapshot` and `cs_conv_stages` jobs with their `probe`, `from_snapshot`, `conv_stages` and `shadow` inputs. Live Sales and Customer Success behave as before.
 
