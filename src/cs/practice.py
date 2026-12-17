@@ -46,20 +46,15 @@ def practice_name(rows, svc, code):
     return code
 
 
-def _key(s):
-    """A name for comparing: lower case, no leading "the", letters and digits only."""
-    return re.sub(r"[^a-z0-9]+", "", re.sub(r"^the\s+", "", str(s or "").lower()))
-
-
 def sources_of(d, code, name):
-    """The ops companies the practice's reports are recorded under, as [{"n": name, "c": code}], only when one of them carries a branch code (not the practice's own code) or a name that differs
-    from the practice's; a practice whose ops company matches gets nothing (no line on its profile)."""
+    """The ops companies the practice's reports are recorded under, as [{"n": name, "c": code}], only when one of them carries a branch code (a code that is not the practice's own);
+    a practice whose ops companies all carry its own code gets nothing (no line on its profile), whatever the company's name."""
     x = d[(d["practice"] == code) & d["bucket"].isin(REP)].drop_duplicates("Company ID")
     out = []
     for _, r in x.iterrows():
         raw = str(r["GP Practice Code"] if str(r["GP Practice Code"]).strip() not in ("", NV) else r.get("ODS code", "")).strip().upper()
         nm = clean_name(r["Company name"]) if r["Company name"] not in ("", NV) else ""
-        item = {"n": nm or "(no name)", "c": raw if raw not in ("", NV.upper()) else code, "flag": (raw not in ("", NV.upper()) and raw != code) or _key(nm) != _key(name)}
+        item = {"n": nm or "(no name)", "c": raw if raw not in ("", NV.upper()) else code, "flag": raw not in ("", NV.upper()) and raw != code}
         if (item["n"], item["c"]) not in [(o["n"], o["c"]) for o in out]:
             out.append(item)
     if not any(o["flag"] for o in out):

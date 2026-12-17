@@ -349,9 +349,11 @@ def top_practices(d, mrows, rep, month, prev, settings, k=6):
     (a company named Patient, PIP assessment providers, insurers), listed apart by top_senders so they do not stand in for practices."""
     rr = rep[rep["practice"] != ""]
     m = rr[rr["month"] == month]
-    cnt = m.groupby("practice")["Deal ID"].nunique().sort_values(ascending=False)
+    cnt = m.groupby("practice")["Deal ID"].nunique()
+    nm = {kk: _nm(kk, g["Company name"].value_counts().index[0]) for kk, g in m.groupby("practice")}
+    order = sorted(cnt.index, key=lambda kk: (-int(cnt[kk]), nm[kk].lower(), kk))   # most reports first; equal counts go by practice name (then code), so a tie never depends on the order of the data
     out = []
-    for kk in list(cnt.index[:k]):
+    for kk in order[:k]:
         x = m[m["practice"] == kk].drop_duplicates("Deal ID")
         allr = rr[rr["practice"] == kk].drop_duplicates("Deal ID")
         out.append(_sender_row(x, allr, prev, kk))

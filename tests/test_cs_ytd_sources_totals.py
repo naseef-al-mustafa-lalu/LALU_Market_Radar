@@ -22,8 +22,7 @@ def test_a_practice_gets_a_recorded_under_line_only_for_a_branch_code_or_a_diffe
                                         _deal(5, "C30003", "c4", "Gamma Group Practice")]))                                                         # a different name only
     assert practice.sources_of(d, "A10001", "Alpha Surgery") == []
     assert practice.sources_of(d, "B20002", "Beta Medical Centre") == [{"n": "Beta Medical Centre", "c": "B20002"}, {"n": "Beta Branch Site", "c": "B20002001"}]
-    assert practice.sources_of(d, "C30003", "Gamma Practice") == [{"n": "Gamma Group Practice", "c": "C30003"}]
-    assert practice.sources_of(d, "C30003", "The Gamma Group Practice") == []      # a leading "The", case and punctuation do not count as a different name
+    assert practice.sources_of(d, "C30003", "Gamma Practice") == []      # a different company name alone gives no line: only a branch code does
 
 
 def _conv_inputs(shared):
@@ -83,3 +82,14 @@ def test_a_deal_linked_to_practices_in_different_areas_is_flagged_once_per_compa
     assert got == [("Alpha [A10001] + Beta [B20002]", 2), ("Alpha [A10001] + Welsh [W95025]", 1)]
     assert rows_out[0][4] == "Deal" and datasets.dq_link({"ops": "6373960"}, "Deal", "1", "x") == "https://app.hubspot.com/contacts/6373960/record/0-3/1"
     assert "Report deal linked to practices in different areas" not in attention.data_quality(d, s, co, "2026-12-10", 2026)      # no area data: no issue, no error
+
+
+def test_top_practices_break_ties_by_practice_name_whatever_the_data_order():
+    from src.cs import datasets
+    from src.cs.rules import REP
+    rows = [_deal(1, "B20002", "c1", "Beta Surgery"), _deal(2, "A10001", "c2", "Alpha Surgery"), _deal(3, "C30003", "c3", "Gamma Surgery"), _deal(4, "C30003", "c3", "Gamma Surgery")]
+    for order in (rows, rows[::-1]):
+        d = load.finish_deals(pd.DataFrame(order))
+        rep = d[d["bucket"].isin(REP)]
+        top = datasets.top_practices(d, None, rep, "2026-11", "2026-10", SETTINGS)
+        assert [r["code"] for r in top] == ["C30003", "A10001", "B20002"]      # two reports first, then the one-report tie by name
