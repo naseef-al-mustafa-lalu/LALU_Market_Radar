@@ -105,3 +105,16 @@ def test_the_conversion_pipeline_read_keeps_the_hubspot_display_order():
 
     _, stages, ids, order = pull.conv_pipeline(Hub())
     assert order == ["Connected", "Awaiting Conversion Decision", "Contract Sent", "Closed Won", "Closed Lost"] and len(stages) == 5 and ids["Closed Won"] == "30"
+
+
+def test_the_pum_row_filter_lists_exactly_the_practices_the_row_counts():
+    from src.cs import datasets
+    base = {"live": True, "stage": "Freemium utilising", "Commercial Model": "eMR+ Freemium"}
+    s = pd.DataFrame([{**base, "Company ID": "1", "GP ODS Code": "A10001"}, {**base, "Company ID": "2", "GP ODS Code": "A10002", "stage": "Freemium Inactive"},        # inactive: not counted
+                      {**base, "Company ID": "3", "GP ODS Code": "A10003", "live": False},                                                                          # not live: not counted
+                      {**base, "Company ID": "4", "GP ODS Code": "A10004", "Commercial Model": "eMR+ Subscription", "stage": "In Contract"},
+                      {**base, "Company ID": "5", "GP ODS Code": "A10005", "Commercial Model": "eMR+ SAR Only", "stage": "In Contract"}])
+    labels = datasets.pum_labels(s)
+    assert sorted(labels) == ["A10001", "A10004", "A10005"]
+    for key, (models, label) in datasets.PUM_ROWS.items():
+        assert sum(1 for v in labels.values() if label in v) == datasets.pum_companies(s)[key]      # a row's filter and its company count agree

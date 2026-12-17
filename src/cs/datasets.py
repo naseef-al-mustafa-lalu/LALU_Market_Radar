@@ -232,6 +232,8 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                 "total": {"patient": pu["total"], "contracted": puc["total"]}, "companies": pu["companies"], "cos": pum_companies(s)}
     if atlas_pum:   # the Sales (commercial) dashboard's own figures, so the two dashboards agree
         pum_rows = atlas_pum
+    lab_of = pum_labels(s)
+    pum_rows = {**pum_rows, "inList": {k: sum(1 for v in lab_of.values() if label in v) for k, (_, label) in PUM_ROWS.items()}, "csCos": pum_companies(s)}   # practices the All practices filter lists per row, and this sync's own company count (to compare with the Sales figures)
     renewal_past = s[s["live"] & (s["Contract Renewal Date _d"] < t)]
     past_by = renewal_past["Contract Renewal Date _d"].dt.strftime("%Y-%m").value_counts()
     reason_counts = {k: (v["services"] if v["services"] is not None else len(v["practices"])) for k, v in attn.items()}
@@ -338,13 +340,32 @@ def _month(d, s, rep, m, prev, today, settings, partial, ty_names, credits=None)
                   "noType": a["type_mix"].get("Not recorded", 0), "practices": a["practices"], "feePct": a["fee_pct_all"], "tat": a["turnaround_days"]}}
 
 
+PUM_ROWS = {"fm": (["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+ PAYG"], "ReportSure Fully Managed"), "sub": (["eMR+ Subscription", "eMR+ SAR Only"], "Subscription"),
+            "ar": (["eMR+ Subscription"], "eMR+ Subscription (All Reports)"), "sar": (["eMR+ SAR Only"], "eMR+ SAR Only"), "fr": (["eMR+ Freemium"], "eMR+ Freemium"),
+            "pg": (["eMR+ PAYG"], "eMR+ PAYG"), "ss": (["GP eMR"], "GP eMR (Self Service)")}   # PuM by product row -> (commercial models, the name the All practices filter chip shows)
+
+
+def pum_services(s):
+    """The services the PuM by product counts: live today, a model that is not blank or Modality's, not Converted to Subscription, not Freemium Inactive."""
+    x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
+    return x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
+
+
 def pum_companies(s):
     """Companies per PuM product row (each company once per row)."""
-    x = s[s["live"] & (s["stage"] != "Converted to Subscription") & ~s["Commercial Model"].isin([NV, ""]) & ~s["Commercial Model"].str.contains("Modality", case=False)]
-    x = x[~(x["Commercial Model"].str.contains("Freemium", case=False) & (x["stage"] == "Freemium Inactive"))]
-    c = lambda models: int(x[x["Commercial Model"].isin(models)]["Company ID"].nunique())   # noqa: E731
-    return {"fm": c(["eMR+ Subscription", "eMR+ SAR Only", "eMR+ Freemium", "eMR+ PAYG"]), "sub": c(["eMR+ Subscription", "eMR+ SAR Only"]), "ar": c(["eMR+ Subscription"]),
-            "sar": c(["eMR+ SAR Only"]), "fr": c(["eMR+ Freemium"]), "pg": c(["eMR+ PAYG"]), "ss": c(["GP eMR"])}
+    x = pum_services(s)
+    return {k: int(x[x["Commercial Model"].isin(models)]["Company ID"].nunique()) for k, (models, _) in PUM_ROWS.items()}
+
+
+def pum_labels(s):
+    """{practice code: [the PuM product rows that count it]}: the All practices filter 'Live service: <product>' lists exactly the practices the chart counts in that row."""
+    x = pum_services(s)
+    x = x[~x["GP ODS Code"].isin([NV, ""])]
+    out = {}
+    for k, (models, label) in PUM_ROWS.items():
+        for code in set(x[x["Commercial Model"].isin(models)]["GP ODS Code"]):
+            out.setdefault(code, []).append(label)
+    return {c: sorted(v) for c, v in out.items()}
 
 
 def top_practices(d, mrows, rep, month, prev, settings, k=6):
@@ -483,6 +504,7 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
     month, prev = P["month"], P["prev"]
     rows = rep[rep["month"].isin([month, prev])]
     codes = (set(rows["practice"]) | set(s["GP ODS Code"])) - {"", NV}
+    pum_of = pum_labels(s)
     tiers = {r["code"]: r["tier"].replace("–", "-").replace("over 100%", ">100%") for _, r in conv_rows.iterrows()}
     fr = s[(s["Pipeline"] == "eMR+ Service (Freemium & PAYG)") & ~s["stage"].isin(["PAYG", "Modality"])]
     act = fr[fr["stage"] != "Ceased Contract"]
@@ -523,6 +545,8 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
             row = {k: v for k, v in row.items() if v is not None}
             if sv["Customer Engagement"] not in (NV, ""):
                 row["en"] = sv["Customer Engagement"]
+        if c in pum_of:
+            row["pm"] = pum_of[c]   # the PuM by product rows that count this practice (live service, same product)
         if c in merged_codes:
             row["hist"] = 1   # a sales-portal company with this code is at Merged/Closed: the practice keeps its own reports and profile, labelled historic
         if c in pilot_of:

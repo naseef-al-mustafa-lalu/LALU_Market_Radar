@@ -221,6 +221,7 @@ pages['Main']['tpl'] = cs_bind.fit_month_chart(pages['Main']['tpl'])   # the Ove
 cs_bind.gross_labels(pages)   # every figure still gross says Gross; the Freemium fees tile is net
 cs_bind.no_reports_wording(pages)   # no reports: say so, no breach or review warning
 cs_bind.historic_label(pages)
+cs_bind.pum_drill(pages)   # the PuM by product click lists exactly the practices the row counts
 cs_bind.profile_ytd(pages)   # period and year to date side by side on the profile; where the reports are recorded; the report-count note   # Merged/Closed (historic) beside the practice
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v

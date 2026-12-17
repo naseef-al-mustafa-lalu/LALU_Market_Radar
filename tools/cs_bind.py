@@ -772,6 +772,20 @@ NO_REPORTS = [   # (page, part, old, new): a practice with no reports says so; m
 ]
 
 
+PUM_DRILL = [   # (page, part, old, new): the PuM by product click opens All practices filtered to the practices that row counts (live service, same product): a 'Live service' filter chip
+    ("Practices", "script", "    m: { label: 'Commercial model', none: 'No linked service' },",
+     "    m: { label: 'Commercial model', none: 'No linked service' },\n    pm: { label: 'Live service', list: true },"),
+]
+
+
+def pum_drill(pages):
+    for page, part, old, new in PUM_DRILL:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:80])
+        pages[page][part] = s.replace(old, new)
+
+
 def no_reports_wording(pages):
     for page, part, old, new in NO_REPORTS:
         s = pages[page][part]

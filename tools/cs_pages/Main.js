@@ -117,15 +117,15 @@ renderVals() {
       const c = self.state.pumMode === 'contracted', V = pumV(); ['ar', 'sar', 'fr', 'pg', 'ss'].forEach(function (k) { V[k] = V[k] || 0; });
       const T = V.ar + V.sar + V.fr + V.pg + V.ss || 1;
       const seg = function (v, col) { return { w: (v / T * 100).toFixed(2) + '%', color: col }; };
-      const go = function (label, f) { return function () { try { window.localStorage.setItem('csmDrill', JSON.stringify({ from: 'Overview · PuM by product', label: 'Product = ' + label, f: f })); } catch (e) {} }; };
+      const go = function (label, f) { return function () { try { window.localStorage.setItem('csmDrill', JSON.stringify({ from: 'Overview · PuM by product', label: 'Live service: ' + ((f && f.pm) || label), f: f })); } catch (e) {} }; };
       const rows = [
-        { label: 'ReportSure Fully Managed', v: V.ar + V.sar + V.fr + V.pg, cos: cos.fm, lvl: 0, bg: '#EEF4FD', segs: [seg(V.ar, '#1F5FC4'), seg(V.sar, '#9DB8E6'), seg(V.fr, '#5B95DE'), seg(V.pg, '#B9D3F2')], dot: false, f: {} },
-        { label: 'Subscription', v: V.ar + V.sar, cos: cos.sub, lvl: 1, bg: '#F7F9FC', segs: [seg(V.ar, '#1F5FC4'), seg(V.sar, '#9DB8E6')], dot: false, f: { m: 'eMR+ Subscription' }, note: c ? 'Contracted' : '' },
-        { label: 'All Reports', v: V.ar, cos: cos.ar, lvl: 2, bg: 'transparent', segs: [seg(V.ar, '#1F5FC4')], dot: '#1F5FC4', f: { m: 'eMR+ Subscription' } },
-        { label: 'SAR Only', v: V.sar, cos: cos.sar, lvl: 2, bg: 'transparent', segs: [seg(V.sar, '#9DB8E6')], dot: '#9DB8E6', f: { m: 'eMR+ SAR Only' } },
-        { label: 'Freemium', v: V.fr, cos: cos.fr, lvl: 1, bg: 'transparent', segs: [seg(V.fr, '#5B95DE')], dot: '#5B95DE', f: { m: 'eMR+ Freemium' }, fixed: true },
-        { label: 'PAYG (eMR+)', v: V.pg, cos: cos.pg, lvl: 1, bg: 'transparent', segs: [seg(V.pg, '#B9D3F2')], dot: '#B9D3F2', f: { m: 'eMR+ PAYG' }, fixed: true },
-        { label: 'ReportSure Self Service', v: V.ss, cos: cos.ss, lvl: 0, bg: '#FDF3E6', segs: [seg(V.ss, '#F0A030')], dot: false, f: { m: 'GP eMR' } }
+        { label: 'ReportSure Fully Managed', v: V.ar + V.sar + V.fr + V.pg, cos: cos.fm, lvl: 0, bg: '#EEF4FD', segs: [seg(V.ar, '#1F5FC4'), seg(V.sar, '#9DB8E6'), seg(V.fr, '#5B95DE'), seg(V.pg, '#B9D3F2')], dot: false, f: { pm: 'ReportSure Fully Managed' } },
+        { label: 'Subscription', v: V.ar + V.sar, cos: cos.sub, lvl: 1, bg: '#F7F9FC', segs: [seg(V.ar, '#1F5FC4'), seg(V.sar, '#9DB8E6')], dot: false, f: { pm: 'Subscription' }, note: c ? 'Contracted' : '' },
+        { label: 'All Reports', v: V.ar, cos: cos.ar, lvl: 2, bg: 'transparent', segs: [seg(V.ar, '#1F5FC4')], dot: '#1F5FC4', f: { pm: 'eMR+ Subscription (All Reports)' } },
+        { label: 'SAR Only', v: V.sar, cos: cos.sar, lvl: 2, bg: 'transparent', segs: [seg(V.sar, '#9DB8E6')], dot: '#9DB8E6', f: { pm: 'eMR+ SAR Only' } },
+        { label: 'Freemium', v: V.fr, cos: cos.fr, lvl: 1, bg: 'transparent', segs: [seg(V.fr, '#5B95DE')], dot: '#5B95DE', f: { pm: 'eMR+ Freemium' }, fixed: true },
+        { label: 'PAYG (eMR+)', v: V.pg, cos: cos.pg, lvl: 1, bg: 'transparent', segs: [seg(V.pg, '#B9D3F2')], dot: '#B9D3F2', f: { pm: 'eMR+ PAYG' }, fixed: true },
+        { label: 'ReportSure Self Service', v: V.ss, cos: cos.ss, lvl: 0, bg: '#FDF3E6', segs: [seg(V.ss, '#F0A030')], dot: false, f: { pm: 'GP eMR (Self Service)' } }
       ];
       return rows.map(function (r) { return { label: r.label + (c && r.fixed ? ' · patient list size' : ''), bg: r.bg, weight: r.lvl === 0 || r.label === 'Subscription' ? '700' : '400', indent: (12 + r.lvl * 20) + 'px', guide: '0', hasDot: !!r.dot, color: r.dot || 'transparent', segs: r.segs, pum: fmt(r.v), share: (r.v / T * 100).toFixed(1) + '%', cos: r.cos, go: go(r.label, r.f) }; });
     })(),
