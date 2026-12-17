@@ -111,10 +111,20 @@ body.in-dash #topnav .nav-bar,body.in-dash #subnav{padding-right:var(--sbw,0px)}
 .cp-v{font-size:24px;font-weight:650;letter-spacing:-.02em;line-height:1.1;color:#232a42}
 .cp-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}.cp-pair>div+div{padding-left:12px;border-left:1px solid #e3e8ef}
 .cp-cap{font-size:11px;font-weight:600;color:#6b7689}.cp-sub{font-size:12px;color:#6b7689}
-.cp-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:12px}.cp-grid>*{grid-column:span 3}.cp-grid>.cp-wide{grid-column:span 4}.cp-grid>.cp-side{grid-column:span 2}
-@media(max-width:1100px){.cp-grid{grid-template-columns:1fr}.cp-grid>*,.cp-grid>.cp-wide,.cp-grid>.cp-side{grid-column:auto}}
+.cp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;align-items:stretch}
+@media(max-width:1100px){.cp-grid{grid-template-columns:1fr}}
 .cp-card{padding:16px 20px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .cp-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cp-h h2{margin:0;font-size:16px;font-weight:650;color:#232a42}
+.cp-i{display:inline-flex;align-items:center;justify-content:center;position:relative;width:18px;height:18px;border-radius:999px;border:1.5px solid #8a949e;color:#56606b;font-size:11px;font-weight:700;cursor:help}
+.cp-i:hover::after,.cp-i:focus::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);width:300px;max-width:80vw;padding:8px 10px;border-radius:8px;background:#15202b;color:#fff;font-size:12px;font-weight:400;line-height:1.4;text-align:left;z-index:50;box-shadow:0 8px 24px rgba(16,24,40,.25)}
+.cp-sg-box{display:flex;flex-direction:column}
+.cp-sg{display:grid;grid-template-columns:minmax(8rem,34%) minmax(3rem,1fr) max-content minmax(5rem,max-content);align-items:center;gap:10px;width:100%;padding:9px 8px;border:0;border-bottom:1px solid #eef1f5;background:transparent;font:inherit;font-size:13px;color:#232a42;text-align:left;cursor:pointer;border-radius:6px}
+.cp-sg:hover{background:#f6f8fb}.cp-sg.on{background:#e6f6f8;box-shadow:inset 3px 0 0 #30b0c0}.cp-sg:focus-visible{outline:2px solid #30b0c0;outline-offset:-2px}
+.cp-sg-h{padding:4px 8px;font-size:11px;font-weight:600;color:#6b7689;cursor:default;border-bottom:1px solid #e3e8ef}
+.cp-sg-l{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}.cp-sg.zero .cp-sg-l{color:#6b7689}
+.cp-sg-t{height:10px;background:#eef2f6;border-radius:999px;overflow:hidden}.cp-sg-t span{display:block;height:100%;background:#30b0c0;border-radius:999px;min-width:0}
+.cp-sg-v{display:inline-flex;align-items:baseline;gap:6px;min-width:3.5rem}.cp-sg-v b{font-size:15px;font-weight:650}.cp-share{font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:#eef2f6;color:#475467}
+.cp-sg-m,.cp-sg-h .cp-num{text-align:right;font-variant-numeric:tabular-nums}
 .cp-stages{display:flex;flex-direction:column}.cp-stage{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eef1f5;font-size:13px}.cp-stage b{font-size:20px;font-weight:650;color:#232a42}
 .cp-bars{display:flex;flex-direction:column;gap:8px}.cp-bar-row{display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr) auto;align-items:center;gap:10px;font-size:13px}
 .cp-bar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#232a42}.cp-bar-t{height:10px;background:#eef2f6;border-radius:999px;overflow:hidden}.cp-bar-t span{display:block;height:100%;background:#30b0c0;border-radius:999px}.cp-bar-v{font-size:12px;color:#475467;white-space:nowrap}
@@ -557,7 +567,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
 <script src="js/dashboards.js?v=20261217q"></script>
 <script src="js/admin.js?v=20261217a"></script>
 <script src="js/tasks.js?v=20261130v2"></script>
-<script src="js/pipeline.js?v=20261130v2"></script>
+<script src="js/pipeline.js?v=20261217a"></script>
 <script src="js/practices.js?v=20261211a"></script>
 <script src="js/referral.js?v=20261210c"></script>
 <script src="js/networks.js?v=20261211a"></script>

@@ -93,3 +93,15 @@ def test_top_practices_break_ties_by_practice_name_whatever_the_data_order():
         rep = d[d["bucket"].isin(REP)]
         top = datasets.top_practices(d, None, rep, "2026-11", "2026-10", SETTINGS)
         assert [r["code"] for r in top] == ["C30003", "A10001", "B20002"]      # two reports first, then the one-report tie by name
+
+
+def test_the_conversion_pipeline_read_keeps_the_hubspot_display_order():
+    from src.cs import pull
+
+    class Hub:
+        def call(self, method, path, **kw):
+            st = lambda i, label, order: {"id": i, "label": label, "displayOrder": order}   # noqa: E731
+            return {"results": [{"id": "9", "label": "Conversion (CS) Pipeline", "stages": [st("30", "Closed Won", 3), st("10", "Connected", 0), st("40", "Closed Lost", 4), st("20", "Awaiting Conversion Decision", 1), st("25", "Contract Sent", 2)]}]}
+
+    _, stages, ids, order = pull.conv_pipeline(Hub())
+    assert order == ["Connected", "Awaiting Conversion Decision", "Contract Sent", "Closed Won", "Closed Lost"] and len(stages) == 5 and ids["Closed Won"] == "30"

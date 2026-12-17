@@ -116,7 +116,7 @@ def with_routes(tasks, routes):
     return {i: dict(p, _routes=routes.get(str(i)) or {}) for i, p in tasks.items()}
 
 
-def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged_closed=None):
+def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged_closed=None, conv_stage_order=None):
     from .cs import datasets
     now = now or (datetime.fromisoformat(os.environ["CS_SYNC_TODAY"]).replace(tzinfo=timezone.utc) if os.environ.get("CS_SYNC_TODAY") else datetime.now(timezone.utc))   # tests only
     st = settings(rest)
@@ -138,7 +138,8 @@ def build(rest, mode, dashboard, now=None, source=None, task_routes=None, merged
     tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
     from .cs import datasets as _ds
     _ds.add_unlinked_tasks(out, tmatch["unlinked"], lab.get("portals") or {})   # each practice profile carries its own tasks
-    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab))}
+    out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab)),
+                       "stages": list(lab.get("conv_stage_order") or conv_stage_order or [])}   # the pipeline's stages in HubSpot's display order (the sync stores it; the preview may be given it from one read)
     out["_settings"] = st
     ck = checks(d, s, co, out, lab, controls)
     out.pop("_settings")

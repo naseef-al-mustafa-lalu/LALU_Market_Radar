@@ -780,7 +780,7 @@ def no_reports_wording(pages):
         pages[page][part] = s.replace(old, new)
 
 
-_INFO_DOT = ('<span title="{INFO}" style="display: {DISP}; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid #8A949E; color: #5B6678; '
+_INFO_DOT = ('<span class="cs-i" tabindex="0" role="img" aria-label="{INFO}" data-tip="{INFO}" style="display: {DISP}; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid #8A949E; color: #5B6678; '
              'font-size: 10px; font-weight: 700; cursor: help">i</span>')
 _YTD_NOTE = "ytdNote"
 _INFO_TOT = "'Reports created in ' + (CSM.monthName || 'the month') + '. ' + ytdNote + ' Excludes cancelled, archived and handed-back reports; cancelled Finance deals still count.'"
