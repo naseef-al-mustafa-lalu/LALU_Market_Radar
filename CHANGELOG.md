@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- PuM by product (and everything on the same set of companies: the click-through filter, header total and Fully Managed total): every live service counts whatever its stage, so a live service at Freemium Inactive is counted. Services that are Converted to Subscription, have no Commercial Model or are Modality's still do not count. The card's footnote says so.
+
 ## 3.5.0 (December 2026)
 - Customer Success practice profile: the period tiles (Total reports, Completed, Rejected, Net revenue, Fee paying %, Avg turnaround) show the selected period and the calendar year to date (1 January to the end of the selected period) side by side in the two-value tile, on the same rules as the period; the "2026: ..." text is gone, the definitions (including the fee and non-fee turnaround) are in an (i). New `ytdTatA/F/N` profile fields (turnaround over every report of the period, not an average of months).
 - Customer Success profile: when a practice's reports are recorded under an ops company that carries a branch code (not the practice's own code), one line under the heading says "Reports recorded under: <company> (<code>)". Nothing changes for other practices.
