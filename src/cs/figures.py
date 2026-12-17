@@ -223,7 +223,8 @@ def conversion(d, s, settings, months, cohorts=None):
     cn = credit_notes(rows, settings)
     f = s[(s["Pipeline"] == FREEMIUM_PIPE) & s["stage"].isin(CONV_STAGES) & ~s["GP ODS Code"].isin(["", NV])]
     out = []
-    for _, v in f.iterrows():
+    seen_r, seen_c = set(), set()   # a deal linked to two practices of this list counts once in the totals (the first practice by code); each practice's own row keeps all its deals
+    for _, v in f.sort_values("GP ODS Code").iterrows():
         c = v["GP ODS Code"]
         r = rep[rep["practice"] == c].drop_duplicates("Deal ID")
         n_m = r["month"].nunique()
@@ -231,23 +232,28 @@ def conversion(d, s, settings, months, cohorts=None):
             continue
         cc = cn[cn["practice"] == c].drop_duplicates("Deal ID")
         net = float(r["amount"][r["amount"] >= 0].sum() + cc["amount"][cc["amount"] < 0].sum())
+        r1, c1 = r[~r["Deal ID"].isin(seen_r)], cc[~cc["Deal ID"].isin(seen_c)]
+        seen_r |= set(r["Deal ID"])
+        seen_c |= set(cc["Deal ID"])
+        net_once = float(r1["amount"][r1["amount"] >= 0].sum() + c1["amount"][c1["amount"] < 0].sum())
         yn = int(r["fee"].isin(["Yes", "No"]).sum())
         nonfee = 100 * int((r["fee"] == "No").sum()) / yn if yn else None
         ls = v["pls"] if pd.notna(v["pls"]) and v["pls"] > 0 else None
         out.append({"code": c, "service_id": v["Service ID"], "name": v["Company"], "stage": v["stage"], "usage": v["eMR+ Freemium Usage"], "months": n_m, "reports": len(r),
-                    "net": net, "monthly_revenue": net / n_m, "nonfee_pct": nonfee, "fee_pct": (100 - nonfee) if nonfee is not None else None, "list_size": ls,
+                    "net": net, "monthly_revenue": net / n_m, "net_once": net_once, "monthly_revenue_once": net_once / n_m, "nonfee_pct": nonfee, "fee_pct": (100 - nonfee) if nonfee is not None else None, "list_size": ls,
                     "sub": sub_cost(ls, settings, "All reports", exact=True)})
-    o = pd.DataFrame(out, columns=["code", "service_id", "name", "stage", "usage", "months", "reports", "net", "monthly_revenue", "nonfee_pct", "fee_pct", "list_size", "sub"])
+    o = pd.DataFrame(out, columns=["code", "service_id", "name", "stage", "usage", "months", "reports", "net", "monthly_revenue", "net_once", "monthly_revenue_once", "nonfee_pct", "fee_pct", "list_size", "sub"])
     lim = 100 - settings["minShare"]
     o["contract"] = ["Breach" if (x is not None and not pd.isna(x) and x > lim) else "Compliant" for x in o["nonfee_pct"]]
     o["pct_sub"] = o["monthly_revenue"] / o["sub"] * 100
     o["tier"] = [cohort_tier(code, tier(c, s_, p), cohorts) for code, c, s_, p in zip(o["code"], o["contract"], o["sub"], o["pct_sub"])]
     o["gap_year"] = ((o["sub"] - o["monthly_revenue"]).clip(lower=0) * 12).fillna(0)
+    o["gap_year_once"] = ((o["sub"] - o["monthly_revenue_once"]).clip(lower=0) * 12).fillna(0)   # for the totals only
     o["converted"] = o["stage"] == "Converted to Subscription"
     nc = o[~o["converted"]]
     return {"practices": len(o), "converted": int(o["converted"].sum()), "in_discussions": int((o["stage"] == "In discussions to convert").sum()),
-            "not_converted": len(nc), "below_subscription": int((nc["gap_year"] > 0).sum()), "opportunity": half_up(nc["gap_year"].sum()),
-            "opportunity_exact": round(float(nc["gap_year"].sum()), 2), "rows": o}
+            "not_converted": len(nc), "below_subscription": int((nc["gap_year"] > 0).sum()), "opportunity": half_up(nc["gap_year_once"].sum()),
+            "opportunity_exact": round(float(nc["gap_year_once"].sum()), 2), "rows": o}
 
 
 TIERS = ["Priority 1 (0–25%)", "Priority 2 (25–50%)", "Priority 3 (50–75%)", "Priority 4 (75–100%)", "Priority 5 (over 100%)", "Priority 6 (Compliant)", "No list size"]

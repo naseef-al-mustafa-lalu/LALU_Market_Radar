@@ -114,7 +114,34 @@ def build(cur, atlas, tiers, settings, today, names):
     return {"params": prm, "rows": rows, "counts": counts, "gaps": gaps, "by": by, "unassessed": unassessed}
 
 
-def offset(profiles, prm, atlas=None):
+def offset_overage(d, settings, rows):
+    """The fees counted twice in the offset totals: a report deal (or credit note) linked to two practices of the list counts in each practice's own row (correct there), but the totals must
+    count it once. `rows` are the offset rows ({'c': code, 'start': 'D Mon YYYY'}); a deal counts for a practice when it was created on or after that practice's contract start.
+    Returns the amount to take off the total fees (and the total surplus)."""
+    import pandas as pd
+
+    from .figures import credit_notes, reports
+    start = {r["c"]: pd.to_datetime(r.get("start"), errors="coerce") for r in rows}
+    start = {c: s for c, s in start.items() if pd.notna(s)}
+    if len(start) < 2:
+        return 0.0
+    x = d[d["practice"].isin(start)]
+    rep, cn = reports(x), credit_notes(x, settings)
+    over = 0.0
+    for part, keep in ((rep, lambda a: a >= 0), (cn, lambda a: a < 0)):
+        if not len(part):
+            continue
+        part = part[pd.Series([bool(created >= start[pr]) for created, pr in zip(part["created"], part["practice"])], index=part.index)]
+        part = part.drop_duplicates(["Deal ID", "practice"])
+        per = part.groupby("Deal ID")["practice"].nunique()
+        for deal, k in per[per > 1].items():
+            amt = part.loc[part["Deal ID"] == deal, "amount"].iloc[0]
+            if pd.notna(amt) and keep(amt):
+                over += float(amt) * (k - 1)
+    return round(over, 2)
+
+
+def offset(profiles, prm, atlas=None, overage=0.0):
     """Practices whose report fees have covered 100% or more of the subscription since go-live, in priority tiers (1 at `off1`% and above, 2 from `off2`%, 3 from 100%).
     `profiles` are the practice profiles (their 'cover' block holds the figures); `atlas` the Atlas rows by ODS code, for patients under management (the NHS list size, the signed size when the
     list is unknown) and the price per patient (the contract's net rate, else ACV over patients). The extra ACV is the ACV times the uplift % set for the priority group.
@@ -138,5 +165,5 @@ def offset(profiles, prm, atlas=None):
     rows.sort(key=lambda r: (r["tier"], -r["since"], r["n"]))
     t = lambda n: sum(1 for r in rows if r["tier"] == n)   # noqa: E731
     return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "uplift": half_up(sum(r["uplift"] for r in rows)),
-                                  "surplus": half_up(sum(r["surplus"] for r in rows)), "fees": half_up(sum(r["fees"] or 0 for r in rows))},
+                                  "surplus": half_up(sum(r["surplus"] for r in rows) - overage), "fees": half_up(sum(r["fees"] or 0 for r in rows) - overage)},   # totals count each deal once
             "params": {k: prm[k] for k in ("off1", "off2", "up1", "up2", "up3")}}

@@ -6,7 +6,7 @@ import pandas as pd
 
 from .figures import TIERS, avg_tat, credit_notes, gross_credit, invoice_counts, rejections, reports, tat_spread, time_saved, tier
 from .load import PILOT_ENTERED
-from .rules import NV, PLAN, PROFILE_KEY, half_up, pct, sub_cost
+from .rules import NV, PLAN, PROFILE_KEY, REP, half_up, pct, sub_cost
 
 CHIP = {"free": "FREEMIUM", "payg": "PAY AS YOU GO", "all": "REPORTSURE · ALL REPORTS", "sar": "REPORTSURE · SAR ONLY", "none": "NO SERVICE"}
 TAB3 = {"free": "Fees & conversion", "payg": "Spend & revenue", "all": "Revenue & invoicing", "sar": "Revenue & invoicing", "none": "Revenue & invoicing"}
@@ -44,6 +44,27 @@ def practice_name(rows, svc, code):
     if svc is not None and svc["Company"] not in ("", NV):
         return clean_name(svc["Company"])
     return code
+
+
+def _key(s):
+    """A name for comparing: lower case, no leading "the", letters and digits only."""
+    return re.sub(r"[^a-z0-9]+", "", re.sub(r"^the\s+", "", str(s or "").lower()))
+
+
+def sources_of(d, code, name):
+    """The ops companies the practice's reports are recorded under, as [{"n": name, "c": code}], only when one of them carries a branch code (not the practice's own code) or a name that differs
+    from the practice's; a practice whose ops company matches gets nothing (no line on its profile)."""
+    x = d[(d["practice"] == code) & d["bucket"].isin(REP)].drop_duplicates("Company ID")
+    out = []
+    for _, r in x.iterrows():
+        raw = str(r["GP Practice Code"] if str(r["GP Practice Code"]).strip() not in ("", NV) else r.get("ODS code", "")).strip().upper()
+        nm = clean_name(r["Company name"]) if r["Company name"] not in ("", NV) else ""
+        item = {"n": nm or "(no name)", "c": raw if raw not in ("", NV.upper()) else code, "flag": (raw not in ("", NV.upper()) and raw != code) or _key(nm) != _key(name)}
+        if (item["n"], item["c"]) not in [(o["n"], o["c"]) for o in out]:
+            out.append(item)
+    if not any(o["flag"] for o in out):
+        return []
+    return [{"n": o["n"], "c": o["c"]} for o in sorted(out, key=lambda o: (o["c"], o["n"]))]
 
 
 def rows_of(d, code):
@@ -130,6 +151,12 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
                    "stage": stg(x["Deal Stage"]), "days": int(x["days"])} for _, x in opn.head(8).iterrows()],
          "openN": len(opn), "ytdFee": fee_pct_flagged(ytd) or 0, "ytdN": len(ytd), "ytdHrs": round(sum(by(lambda x: time_saved(x, settings)["hours"])), 1),
          "inv": invoice_counts(ytd)}
+    # year to date to the END of each month (1 January to that month's end), on the same rules as the month: the average turnaround over every report of the period, not an average of months
+    ytd_to = [r[(r["month"] >= months[0]) & (r["month"] <= mm)] for mm in months]
+    p["ytdTatA"], p["ytdTatF"], p["ytdTatN"] = ([avg_tat(x, fee) or 0 for x in ytd_to] for fee in (None, "Yes", "No"))
+    src = sources_of(d, code, nm)
+    if src:
+        p["sources"] = src
     p.update(month_snapshot(m))   # the latest month, as before
     p["byM"] = [month_snapshot(r[r["month"] == mm]) for mm in months]   # every month, so the Period dropdown moves the report types, rejections, fees and turnaround spread too
     gy, cy = gross_credit(rows[rows["month"].isin(months)], settings)

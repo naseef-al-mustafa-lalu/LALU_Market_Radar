@@ -543,9 +543,9 @@ def conversion_page(d, s, conv, fu, P, settings):
         x = o[o["tier"] == tname]
         if not len(x) and tname == "No list size":
             continue
-        cohorts.append([tname.replace("over 100%", "over 100%"), len(x), int(x["converted"].sum()), gbp0(x["monthly_revenue"].sum()), gbp0(x["net"].sum()),
-                        gbp0(x["sub"].mean()) if x["sub"].notna().any() else None, gbp0(x["gap_year"].sum()) if x["sub"].notna().any() else None])
-    cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue"].sum()), gbp0(o["net"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year"].sum())])
+        cohorts.append([tname.replace("over 100%", "over 100%"), len(x), int(x["converted"].sum()), gbp0(x["monthly_revenue_once"].sum()), gbp0(x["net_once"].sum()),
+                        gbp0(x["sub"].mean()) if x["sub"].notna().any() else None, gbp0(x["gap_year_once"].sum()) if x["sub"].notna().any() else None])   # totals count each deal once
+    cohorts.append(["Total", len(o), int(o["converted"].sum()), gbp0(o["monthly_revenue_once"].sum()), gbp0(o["net_once"].sum()), gbp0(o["sub"].mean()), gbp0(o["gap_year_once"].sum())])
     nc = o[~o["converted"]].sort_values("gap_year", ascending=False)
     short = {t: "P" + t.split(" ")[1] for t in figures.TIERS[:6]}
     rows = [[_nm(r["code"], r["name"]), r["code"], short.get(r["tier"], "–"), int(r["list_size"]) if pd.notna(r["list_size"]) and r["list_size"] else None, gbp0(r["monthly_revenue"]), gbp0(r["sub"]),
@@ -555,7 +555,7 @@ def conversion_page(d, s, conv, fu, P, settings):
     discussions = [[_nm(r["code"], r["name"]), half_up(r["gap_year"]), r["code"]] for _, r in disc.iterrows()]   # the code lets the page open the practice
     return {"funnel": fu, "practices": conv["practices"], "converted": conv["converted"], "inDiscussions": conv["in_discussions"], "notConverted": conv["not_converted"],
             "belowSub": conv["below_subscription"], "opportunity": conv["opportunity"], "cohorts": cohorts, "rows": rows, "discussions": discussions,
-            "discussionsTotal": half_up(sum(x[1] for x in discussions)), "noListSize": int(o["sub"].isna().sum()),
+            "discussionsTotal": sum(half_up(g) for g in disc["gap_year_once"]),   # each deal counted once; rows are rounded as before "noListSize": int(o["sub"].isna().sum()),
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
@@ -594,4 +594,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
         out["p_" + c] = p
         profiles.append(p)
     out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas)
+    ov = expansion.offset_overage(d, settings, out["expansion"]["offset"]["rows"])
+    if ov:
+        out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas, ov)
     return out

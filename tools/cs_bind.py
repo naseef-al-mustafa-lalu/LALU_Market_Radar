@@ -778,3 +778,57 @@ def no_reports_wording(pages):
         if s.count(old) != 1:
             raise AssertionError(f"{page} {part}: text not found once: " + old[:80])
         pages[page][part] = s.replace(old, new)
+
+
+_INFO_DOT = ('<span title="{INFO}" style="display: {DISP}; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid #8A949E; color: #5B6678; '
+             'font-size: 10px; font-weight: 700; cursor: help">i</span>')
+_YTD_NOTE = "ytdNote"
+_INFO_TOT = "'Reports created in ' + (CSM.monthName || 'the month') + '. ' + ytdNote + ' Excludes cancelled, archived and handed-back reports; cancelled Finance deals still count.'"
+_INFO_COMP = "'Completed reports created in ' + (CSM.monthName || 'the month') + '. ' + ytdNote"
+_INFO_REJ = "'Rejected reports created in ' + (CSM.monthName || 'the month') + '. ' + ytdNote"
+_INFO_FEE = "'Fee-paying reports as a share of reports marked fee paying or non-fee. ' + ytdLab + ' is calculated over all reports from 1 January to the end of ' + (CSM.monthName || 'the month') + ', not an average of months.'"
+
+PROFILE_YTD = [   # (page, part, old, new): the profile's period tiles show the period and the calendar year to date side by side (the existing two-value tile), with the definitions in an (i)
+    ("Portfolio", "script", "badge: badge || 'Period', color: color || '#232A42', hasPair: false, valueDisplay: 'block', pairColor: color || '#232A42' }; };",
+     "badge: badge || 'Period', color: color || '#232A42', hasPair: false, valueDisplay: 'block', pairColor: color || '#232A42', info: '', infoDisplay: 'none' }; };"),
+    ("Portfolio", "script", "t.p2n = b; t.p2l = bl; return t; };",
+     "t.p2n = b; t.p2l = bl; return t; };\n"
+     "  var withInfo = function (t, text) { t.info = text; t.infoDisplay = 'inline-flex'; return t; };\n"
+     "  var ytdLab = YRL + ' YTD', ytdNote = ytdLab + ': 1 January to the end of ' + (CSM.monthName || 'the selected month') + ', on the same rules as the month.', fmtN = function (n) { return Number(n || 0).toLocaleString('en-GB'); };"),
+    ("Portfolio", "script", "var r1 = [tile('Total reports', String(oct), sgn(oct - sep) + ' on '", "var r1 = [withInfo(pairTile(tile('Total reports', '', sgn(oct - sep) + ' on '"),
+    ("Portfolio", "script", " + yTxt(yS(P.tot))), tile('Completed', String(P.comp[o]), ",
+     "), String(oct), MON[o], fmtN(yS(P.tot)), ytdLab), " + _INFO_TOT + "), withInfo(pairTile(tile('Completed', '', "),
+    ("Portfolio", "script", " + yTxt(yS(P.comp))), tile('In progress'", "), String(P.comp[o]), MON[o], fmtN(yS(P.comp)), ytdLab), " + _INFO_COMP + "), tile('In progress'"),
+    ("Portfolio", "script", "tile('Rejected', String(P.rej[o]), (oct ?", "withInfo(pairTile(tile('Rejected', '', (oct ?"),
+    ("Portfolio", "script", " + yTxt(yS(P.rej)))];", "), String(P.rej[o]), MON[o], fmtN(yS(P.rej)), ytdLab), " + _INFO_REJ + ")];"),
+    ("Portfolio", "script", "tile('Net revenue', gbp(P.gross[o] + P.credit[o], 2), (CSM.prevShort || '')", "withInfo(pairTile(tile('Net revenue', '', (CSM.prevShort || '')"),
+    ("Portfolio", "script", "+ yTxt('\\u00a3' + Math.floor(yS(P.gross) + yS(P.credit) + 0.5 + 1e-9).toLocaleString('en-GB'))), tile('Fee paying', feeO + '%', '' + (CSM.prevShort || '') + ' ' + feeS + '%' + (yFee === null ? '' : yTxt(yFee + '%'))), tatT, sentTile]);",
+     "), gbp(P.gross[o] + P.credit[o], 2), MON[o], '\\u00a3' + Math.floor(yS(P.gross) + yS(P.credit) + 0.5 + 1e-9).toLocaleString('en-GB'), ytdLab), 'Report fees after credit notes. ' + ytdNote), "
+     "withInfo(pairTile(tile('Fee paying', '', '' + (CSM.prevShort || '') + ' ' + feeS + '%'), feeO + '%', MON[o], yFee === null ? '\\u2013' : yFee + '%', ytdLab), " + _INFO_FEE + "), tatT, sentTile]);"),
+    ("Portfolio", "script", "pairTile(tile('Fee-paying share', feeO + '%', 'Minimum '", "withInfo(pairTile(tile('Fee-paying share', '', 'Minimum '"),
+    ("Portfolio", "script", "'Period', '#8A3B00'), feeO + '%', 'Fee paying', ((P.feeYes || [])[o] == null ? '–' : Number(P.feeYes[o]).toLocaleString('en-GB')), 'Reports'), tatT, sentTile]);",
+     "'Period', '#8A3B00'), feeO + '%', MON[o], yFee === null ? '\\u2013' : yFee + '%', ytdLab), " + _INFO_FEE + "), tatT, sentTile]);"),
+    ("Portfolio", "script", "var tatT = tile('Avg turnaround', tatA ? tatA.toFixed(1) + ' days' : '\\u2013', k === 'free' || k === 'all' ? 'Fee ' + tn(tatF) + ' \\u00b7 non-fee ' + tn(tatN) : 'Completed reports');",
+     "var tatT = withInfo(pairTile(tile('Avg turnaround', '', ''), tatA ? tatA.toFixed(1) : '\\u2013', MON[o] + ' (days)', (P.ytdTatA || [])[o] ? P.ytdTatA[o].toFixed(1) : '\\u2013', ytdLab + ' (days)'), "
+     "'Average days to complete, over completed reports in the period.' + (k === 'free' || k === 'all' ? ' ' + (CSM.monthName || 'Month') + ': fee ' + tn(tatF) + ' \\u00b7 non-fee ' + tn(tatN) + ' days. ' + ytdLab + ': fee ' + tn((P.ytdTatF || [])[o]) + ' \\u00b7 non-fee ' + tn((P.ytdTatN || [])[o]) + ' days, over all reports from 1 January.' : ' ' + ytdNote));"),
+    # the (i) beside a tile's label
+    ("Portfolio", "tpl", '<span style="font-size: 12px; font-weight: 600; color: #475467">{{k.label}}</span>',
+     '<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #475467">{{k.label}}' + _INFO_DOT.replace("{INFO}", "{{k.info}}").replace("{DISP}", "{{k.infoDisplay}}") + '</span>'),
+    # where the reports are recorded: only when an ops company carries a branch code or a different name
+    ("Portfolio", "tpl", "Merged/Closed (historic)</span></h1>",
+     'Merged/Closed (historic)</span></h1><template data-sc="if" value="{{hasSources}}" hint-placeholder-val="{{ false }}"><div style="font-size: 12px; color: #5B6678">Reports recorded under: {{sourcesText}}</div></template>'),
+    ("Portfolio", "script", "v.histDisplay = P.hist ? 'inline-block' : 'none';",
+     "v.histDisplay = P.hist ? 'inline-block' : 'none'; v.hasSources = !!(P.sources && P.sources.length); v.sourcesText = (P.sources || []).map(function (x) { return x.n + ' (' + x.c + ')'; }).join('; ');"),
+    # All practices: the same line about what a report count leaves out, in an (i)
+    ("Practices", "tpl", "<span style=\"color: #5B6678\">Reports and amounts are for {{tx.period}}; “Open now” is today</span>",
+     "<span style=\"display: inline-flex; align-items: center; gap: 6px; color: #5B6678\">Reports and amounts are for {{tx.period}}; “Open now” is today"
+     + _INFO_DOT.replace("{INFO}", "Excludes cancelled, archived and handed-back reports; cancelled Finance deals still count.").replace("{DISP}", "inline-flex").replace("16px; height: 16px", "18px; height: 18px").replace("font-size: 10px", "font-size: 11px") + "</span>"),
+]
+
+
+def profile_ytd(pages):
+    for page, part, old, new in PROFILE_YTD:
+        s = pages[page][part]
+        if s.count(old) != 1:
+            raise AssertionError(f"{page} {part}: text not found once: " + old[:90])
+        pages[page][part] = s.replace(old, new)
