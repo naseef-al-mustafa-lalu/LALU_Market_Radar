@@ -25,24 +25,26 @@ function expStrip() { document.querySelectorAll("#exp-sub [data-ex]").forEach((b
 function setExpSub(v) { expSub = v === "offset" ? "offset" : "growth"; showTab("csexpansion"); }
 document.querySelectorAll("#exp-sub [data-ex]").forEach((b) => (b.onclick = () => setExpSub(b.dataset.ex)));
 const SECTION_LABEL = { Summary: "Overview" };   // the CS Overview's first section is called Overview in Atlas
+const csOn = () => dbCurrent === "cs" || dbCurrent === "cs_shadow";   // the Customer Success dashboard, or its preview copy (only when the preview is the one selected)
+const csId = () => (dbCurrent === "cs_shadow" ? "cs_shadow" : "cs");
 function csGo(page) {   // move the CS frame to a page, unless it is there already or Atlas is following the frame
-  if (dbFollowing || dbCurrent !== "cs") return;
-  const f = dbFrames.cs, cur = dbViews.cs && (dbViews.cs.page || dbViews.cs.tab);
+  if (dbFollowing || !csOn()) return;
+  const id = csId(), f = dbFrames[id], cur = dbViews[id] && (dbViews[id].page || dbViews[id].tab);
   if (cur === page) return;
-  if (f && f.contentWindow && dbViews.cs) f.contentWindow.postMessage({ type: "merge-params", params: { tab: page } }, location.origin); else dbPending.cs = page;
+  if (f && f.contentWindow && dbViews[id]) f.contentWindow.postMessage({ type: "merge-params", params: { tab: page } }, location.origin); else dbPending[id] = page;
 }
 let csPendingPractice = "";
 function csOpenPractice(name) {   // a practice's profile in the CS dashboard (from Tasks): All practices, searched and opened there
   csPendingPractice = name; showTab("cspractices");
-  const f = dbFrames.cs; if (f && f.contentWindow && dbViews.cs) { f.contentWindow.postMessage({ type: "open-practice", name }, location.origin); csPendingPractice = ""; }
+  const f = dbFrames[csId()]; if (f && f.contentWindow && dbViews[csId()]) { f.contentWindow.postMessage({ type: "open-practice", name }, location.origin); csPendingPractice = ""; }
 }
-function openCsPage(tab) { const d = DASHBOARDS.find(x => x.id === "cs"); if (!d) return; dbCurrent = "cs"; setDashboard("cs"); csGo(csPageOf(tab)); csStrip(); }
+function openCsPage(tab) { const id = csId(), d = DASHBOARDS.find(x => x.id === id); if (!d) return; dbCurrent = id; setDashboard(id); csGo(csPageOf(tab)); csStrip(); }   // the selected CS dashboard: live, or the preview copy when that is the one open
 function csStrip() {   // a practice profile on All practices: Atlas's second row shows the back link, the profile's tabs and the sample switcher
   const strip = document.getElementById("cs-sub"), label = document.getElementById("page-sub"); if (!strip) return;
-  const sec = dbSections.cs, on = !!(currentTab === "cspractices" && dbCurrent === "cs" && sec && sec.kind === "profile" && sec.list.length);
+  const sec = dbSections[csId()], on = !!(currentTab === "cspractices" && csOn() && sec && sec.kind === "profile" && sec.list.length);
   strip.classList.toggle("hidden", !on); if (currentTab === "cspractices") label.classList.toggle("hidden", on);
   if (!on) return;
-  const post = (m) => { const f = dbFrames.cs; if (f && f.contentWindow) f.contentWindow.postMessage(m, location.origin); };
+  const post = (m) => { const f = dbFrames[csId()]; if (f && f.contentWindow) f.contentWindow.postMessage(m, location.origin); };
   strip.innerHTML = "";
   const back = document.createElement("button"); back.type = "button"; back.className = "cs-back"; back.textContent = "‹ All practices"; back.onclick = () => post({ type: "merge-params", params: { tab: "Practices" } }); strip.appendChild(back);
   sec.list.forEach((l, i) => {
@@ -89,7 +91,7 @@ function dbStrip() {
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "section-click", i }, location.origin); };
     strip.appendChild(b);
   });
-  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(dbCurrent === "cs" && CS_TAB_OF[t.v]) && !((dbCurrent === "sales" || dbCurrent === "sales_shadow") && (t.v === "targets" || t.v === "recon")))) {   // promoted CS pages are in the top menu instead; Targets and Reconciliation are in Admin > Dashboards and syncs
+  else if (vw && vw.tabs.length) for (const t of vw.tabs.filter(t => !(csOn() && CS_TAB_OF[t.v]) && !((dbCurrent === "sales" || dbCurrent === "sales_shadow") && (t.v === "targets" || t.v === "recon")))) {   // promoted CS pages are in the top menu instead; Targets and Reconciliation are in Admin > Dashboards and syncs
     const b = document.createElement("button"); b.type = "button"; b.dataset.dbpage = t.v; b.textContent = t.label; b.className = "px-3 py-1 rounded-md " + (t.v === vw.tab ? "bg-white shadow-sm" : "text-slate-500");
     if (t.v === vw.tab) b.setAttribute("aria-current", "page");
     b.onclick = () => { const f = dbFrames[dbCurrent]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: t.v } }, location.origin); };
@@ -185,18 +187,18 @@ window.addEventListener("message", e => {
   if (e.origin !== location.origin || !e.data || e.data.source !== "atlas-dashboard") return;
   if (e.data.type === "params") { dbParamsBy[e.data.dashboard] = e.data.params || {}; if (e.data.dashboard === dbCurrent) { dbParams = dbParamsBy[dbCurrent]; if (currentTab === "dashboards") stateToUrl(false); } }
   if (e.data.type === "ready") { dbUpdated[e.data.dashboard] = e.data.updated; dbSynced[e.data.dashboard] = e.data.synced || ""; dbFresh(); dbLoadSync(e.data.dashboard); }
-  if (e.data.type === "ready" && e.data.dashboard === "cs" && csPendingPractice) { const f = dbFrames.cs, n = csPendingPractice; csPendingPractice = ""; delete dbPending.cs; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
+  if (e.data.type === "ready" && e.data.dashboard === csId() && csPendingPractice) { const f = dbFrames[csId()], n = csPendingPractice; csPendingPractice = ""; delete dbPending[csId()]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
   if (e.data.type === "ready" && dbPending[e.data.dashboard]) { const pg = dbPending[e.data.dashboard]; delete dbPending[e.data.dashboard]; const f = dbFrames[e.data.dashboard]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: pg } }, location.origin); }
   if (e.data.type === "open-settings" && typeof openSettings === "function") { openSettings(e.data.scope); return; }
   if (e.data.type === "sections" && !e.data.solo) {
     dbSections[e.data.dashboard] = { list: e.data.list || [], current: e.data.current, kind: e.data.kind, badges: e.data.badges, sample: e.data.sample };
     if (e.data.dashboard === dbCurrent && currentTab === "dashboards") dbStrip();
-    if (e.data.dashboard === "cs") csStrip();
+    if (e.data.dashboard === "cs" || e.data.dashboard === "cs_shadow") csStrip();
   }
   if (e.data.type === "view") {
     dbViews[e.data.dashboard] = { tabs: e.data.tabs || [], tab: e.data.tab, page: e.data.page || e.data.tab }; if (e.data.dashboard === dbCurrent) dbStrip();
     // the CS frame moved (e.g. a practice profile's "All practices" link): Atlas's menu follows
-    if (e.data.dashboard === "cs" && dbCurrent === "cs" && (currentTab === "dashboards" || dbAliasOn(currentTab))) {   // only while the frame is on screen
+    if ((e.data.dashboard === "cs" || e.data.dashboard === "cs_shadow") && e.data.dashboard === dbCurrent && (currentTab === "dashboards" || dbAliasOn(currentTab))) {   // only while the frame is on screen
       const t = CS_TAB_OF[e.data.tab] || "dashboards";
       if (t === "csconversion" && convSub !== "freemium") { convSub = "freemium"; try { localStorage.setItem("atlas.conv", "freemium"); } catch (err) { /* private mode */ } }   // landed on the freemium page from inside the dashboard
       if (t === "csexpansion") { expSub = (e.data.page || e.data.tab) === "ExpansionOffset" ? "offset" : "growth"; expStrip(); }
