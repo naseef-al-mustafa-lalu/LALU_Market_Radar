@@ -5,6 +5,7 @@ const DASHBOARDS = [
   { id: "sales", biz: "care", team: "commercial", title: "Sales performance", blurb: "Origination, marketing, pipeline, targets and forecast from HubSpot", src: "dashboards/sales/index.html" },
   { id: "sales_shadow", biz: "care", team: "commercial", title: "Sales performance (preview)", blurb: "The next version of the Sales dashboard, on a copy of the data: nothing here is live", src: "dashboards/sales_shadow/index.html", preview: true },
   { id: "cs", biz: "care", team: "cs", title: "Customer Success", blurb: "Reports, customers and health, revenue and every practice's profile, synced from HubSpot after the Sales dashboard", src: "dashboards/cs/index.html" },
+  { id: "cs_shadow", biz: "care", team: "cs", title: "Customer Success (preview)", blurb: "The next version of the Customer Success dashboard, on a copy of the data: nothing here is live", src: "dashboards/cs_shadow/index.html", preview: true },
 ];
 /* Customer Success pages that are their own Atlas menu items but run in the CS dashboard frame */
 const DB_ALIAS = { cspractices: "Practices", csconversion: "Conversion", csexpansion: "Expansion" };
