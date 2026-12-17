@@ -110,7 +110,7 @@ def with_merged_closed(co, rows):
 
 
 def with_routes(tasks, routes):
-    """Tasks with the routes the one-off read (src/cs_probe.py) found, for the shadow build; the sync itself stores them on every task."""
+    """Tasks with the routes the sync stores on every task (or the routes a caller passes in)."""
     if not routes:
         return tasks
     return {i: dict(p, _routes=routes.get(str(i)) or {}) for i, p in tasks.items()}

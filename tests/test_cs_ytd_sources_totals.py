@@ -118,3 +118,21 @@ def test_the_pum_row_filter_lists_exactly_the_practices_the_row_counts():
     assert sorted(labels) == ["A10001", "A10002", "A10004", "A10005"]
     for key, (models, label) in datasets.PUM_ROWS.items():
         assert sum(1 for v in labels.values() if label in v) == datasets.pum_companies(s)[key]      # a row's filter and its company count agree
+
+
+def test_a_service_not_live_but_at_an_open_stage_is_flagged_and_a_live_freemium_inactive_one_is_not():
+    from src.cs import attention, datasets
+    cols = {"Pipeline": "Subscription", "live": True, "Commercial Model": "eMR+ Freemium", "GP ODS Code": "A10001", "acv": 5.0, "Actual MRR Agreed": "10", "cpls": None,
+            "Contract Start Date _d": pd.NaT, "Cancellation Notice Date _d": pd.NaT, "Contract Renewal Date _d": pd.NaT, "Pilot End Date _d": pd.NaT}
+    rows = [{**cols, "Service ID": "1", "Company ID": "c1", "Company": "Alpha", "Name": "a", "stage": "Freemium Inactive", "Live Service": "false"},    # not live, open stage: flagged
+            {**cols, "Service ID": "2", "Company ID": "c2", "Company": "Beta", "Name": "b", "stage": "Freemium Inactive", "Live Service": "true"},      # live Freemium Inactive: fine
+            {**cols, "Service ID": "3", "Company ID": "c3", "Company": "Gamma", "Name": "c", "stage": "Ceased Contract", "Live Service": "false"},      # closed stage: expected
+            {**cols, "Service ID": "4", "Company ID": "c4", "Company": "Delta", "Name": "d", "stage": "Leaving on 31st Jan", "Live Service": "false"}]
+    d = load.finish_deals(pd.DataFrame([_deal(1, "A10001", "c1", "Alpha")]))
+    d["bucket"] = "completed"
+    co = pd.DataFrame({"Company ID": ["c1"], "Commercial Model": ["eMR+ Freemium"], "Name": ["Alpha"], "GP ODS Code": ["A10001"]})
+    dq = attention.data_quality(d, pd.DataFrame(rows), co, "2026-12-10", 2026)
+    assert "Freemium inactive" not in dq
+    out = dq["Service not live but stage still open"]
+    assert [(r[0], r[1], r[2], r[5]) for r in out] == [("1", "Alpha", "Service not live but still at 'Freemium Inactive' – move to Ceased Contract or Churned", 2)]
+    assert out[0][4] == "Service" and datasets.dq_link({"sales": "111"}, "Service", "1", "x").endswith("/record/0-162/1")

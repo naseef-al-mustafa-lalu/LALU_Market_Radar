@@ -452,9 +452,6 @@ def attention_rows(d, s, attn, cur, P, settings):
     return rows
 
 
-SALES_COMPANY = ("Freemium inactive",)   # these companies are the sales portal's; the other company issues are the ops portal's (report deals)
-
-
 def add_unlinked_tasks(out, tasks, portals):
     """The CS tasks that reach no practice (no company, service, deal or contact route) become one Data quality issue, each row opening the task in the sales portal."""
     tasks = [t for t in tasks if t.get("open")]   # completed tasks (for example the merger alerts) are not listed
@@ -468,14 +465,14 @@ def add_unlinked_tasks(out, tasks, portals):
 
 
 def dq_link(portals, obj, rid, issue):
-    """The HubSpot record a Data quality row opens: a Service in the sales portal, a Company in the sales portal for the issues above, otherwise in the ops portal."""
+    """The HubSpot record a Data quality row opens: a Service or Task in the sales portal, a Deal or Company in the ops portal."""
     if obj == "Service":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-162/{rid}"
     if obj == "Deal":
         return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-3/{rid}"
     if obj == "Task":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-27/{rid}"
-    return f"https://app.hubspot.com/contacts/{portals.get('sales' if issue in SALES_COMPANY else 'ops', '')}/record/0-2/{rid}"
+    return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-2/{rid}"
 
 
 def credit_by_practice(d, settings):

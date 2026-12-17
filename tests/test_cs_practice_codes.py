@@ -58,7 +58,6 @@ def test_data_quality_link_for_a_practice_code_conflict_is_the_ops_portal_compan
     from src.cs import datasets
     assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c9", "Practice code conflict") == "https://app.hubspot.com/contacts/6373960/record/0-2/c9"
     assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Service", "s1", "No company linked") == "https://app.hubspot.com/contacts/111/record/0-162/s1"
-    assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c1", "Freemium inactive") == "https://app.hubspot.com/contacts/111/record/0-2/c1"
 
 
 
@@ -88,18 +87,6 @@ def test_data_quality_link_for_a_company_issue_is_the_ops_portal_company():
     from src.cs import datasets
     assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c9", "Reporting practice not in Commercial") == "https://app.hubspot.com/contacts/6373960/record/0-2/c9"
     assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Service", "s1", "No company linked") == "https://app.hubspot.com/contacts/111/record/0-162/s1"
-    assert datasets.dq_link({"sales": "111", "ops": "6373960"}, "Company", "c1", "Freemium inactive") == "https://app.hubspot.com/contacts/111/record/0-2/c1"
-
-
-def test_the_stage_comparison_counts_added_removed_renamed_and_trimmed():
-    from src import cs_shadow_from_snapshot as sh
-    live = {"practices": [{"c": "A1", "n": "Old Name"}, {"c": "A2", "n": "Same"}, {"c": "A3", "n": "Gone"}], "p_a1": {}, "p_A2": {}, "p_ B3": {}, "overview": {"dq": [{"i": "X", "a": "acct"}], "n": 5}}
-    new = {"practices": [{"c": "A1", "n": "New Name"}, {"c": "A2", "n": "Same"}, {"c": "A4", "n": "Added"}], "p_A1": {}, "p_A2": {}, "p_B3": {}, "overview": {"dq": [{"i": "X", "a": "acct"}, {"i": "Reporting practice not in Commercial", "a": "acct2", "n": 7, "d": "d"}], "n": 7}}
-    out, summary = sh.compare(live, new, [{"service": "1"}])
-    assert summary["practices_added"] == 1 and summary["practices_removed"] == 1 and summary["practices_renamed"] == 1 and summary["services_moved"] == 1
-    assert summary["dq_added"] == 1 and summary["not_in_commercial_issues"] == 1 and summary["not_in_commercial_report_deals"] == 7 and summary["figures_changed"]["overview"] == 2
-    assert out["profile_keys"]["changed_only_by_trimming_or_case"] == ["p_ B3", "p_a1"] and summary["profile_keys_trim_only"] == 2
-    assert all("name" not in summary and "company" not in str(summary) for _ in [0])
 
 
 def test_a_practice_amount_is_net_of_credit_notes_and_rounds_once(monkeypatch):
