@@ -224,7 +224,8 @@ def conversion(d, s, settings, months, cohorts=None):
     f = s[(s["Pipeline"] == FREEMIUM_PIPE) & s["stage"].isin(CONV_STAGES) & ~s["GP ODS Code"].isin(["", NV])]
     out = []
     seen_r, seen_c = set(), set()   # a deal linked to two practices of this list counts once in the totals (the first practice by code); each practice's own row keeps all its deals
-    for _, v in f.sort_values("GP ODS Code").iterrows():
+    f = f.assign(_pos=range(len(f)))   # rows keep this order; only the shared-deal count below goes by code
+    for _, v in f.sort_values("GP ODS Code", kind="stable").iterrows():
         c = v["GP ODS Code"]
         r = rep[rep["practice"] == c].drop_duplicates("Deal ID")
         n_m = r["month"].nunique()
@@ -239,9 +240,10 @@ def conversion(d, s, settings, months, cohorts=None):
         yn = int(r["fee"].isin(["Yes", "No"]).sum())
         nonfee = 100 * int((r["fee"] == "No").sum()) / yn if yn else None
         ls = v["pls"] if pd.notna(v["pls"]) and v["pls"] > 0 else None
-        out.append({"code": c, "service_id": v["Service ID"], "name": v["Company"], "stage": v["stage"], "usage": v["eMR+ Freemium Usage"], "months": n_m, "reports": len(r),
+        out.append({"_pos": v["_pos"], "code": c, "service_id": v["Service ID"], "name": v["Company"], "stage": v["stage"], "usage": v["eMR+ Freemium Usage"], "months": n_m, "reports": len(r),
                     "net": net, "monthly_revenue": net / n_m, "net_once": net_once, "monthly_revenue_once": net_once / n_m, "nonfee_pct": nonfee, "fee_pct": (100 - nonfee) if nonfee is not None else None, "list_size": ls,
                     "sub": sub_cost(ls, settings, "All reports", exact=True)})
+    out.sort(key=lambda x: x.pop("_pos"))
     o = pd.DataFrame(out, columns=["code", "service_id", "name", "stage", "usage", "months", "reports", "net", "monthly_revenue", "net_once", "monthly_revenue_once", "nonfee_pct", "fee_pct", "list_size", "sub"])
     lim = 100 - settings["minShare"]
     o["contract"] = ["Breach" if (x is not None and not pd.isna(x) and x > lim) else "Compliant" for x in o["nonfee_pct"]]
