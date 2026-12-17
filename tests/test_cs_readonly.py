@@ -61,9 +61,9 @@ def test_the_ops_token_is_used_only_by_the_cs_sync_and_always_behind_the_read_on
                     users.append(str(p.relative_to(ROOT)))
             except UnicodeDecodeError:
                 pass
-    allowed = {"src/cs_sync.py", "src/cs_probe.py", "src/cs/props.py", ".github/workflows/dashboard-sync.yml"} | {u for u in users if u.startswith("ops/n8n/")}
+    allowed = {"src/cs_sync.py", "src/cs/props.py", ".github/workflows/dashboard-sync.yml"} | {u for u in users if u.startswith("ops/n8n/")}
     assert set(users) <= allowed, sorted(set(users) - allowed)
-    for name in ("cs_sync.py", "cs_probe.py"):
+    for name in ("cs_sync.py",):
         src = (ROOT / "src" / name).read_text()
         assert re.search(r'ReadOnlyHub\(Hub\(os\.environ\["OPS_HUBSPOT_TOKEN"\]\)\)', src), "the ops client must be built behind ReadOnlyHub"
         assert not re.search(r'(?<!ReadOnlyHub\()Hub\(os\.environ\["OPS_HUBSPOT_TOKEN"\]\)', src), "an unguarded ops client exists"
@@ -71,7 +71,7 @@ def test_the_ops_token_is_used_only_by_the_cs_sync_and_always_behind_the_read_on
 
 def test_no_write_call_appears_in_the_cs_code():
     bad = []
-    for p in list((ROOT / "src" / "cs").glob("*.py")) + [ROOT / "src" / "cs_sync.py", ROOT / "src" / "cs_probe.py"]:
+    for p in list((ROOT / "src" / "cs").glob("*.py")) + [ROOT / "src" / "cs_sync.py"]:
         for n, line in enumerate(p.read_text().splitlines(), 1):
             if re.search(r'\.call\(\s*"(PUT|PATCH|DELETE)"', line) or re.search(r'requests\.(put|patch|delete|post)\(', line) or re.search(r'\.(put|patch|delete)\(', line) and "hub" in line.lower():
                 bad.append(f"{p.name}:{n}")

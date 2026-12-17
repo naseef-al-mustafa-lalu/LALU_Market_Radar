@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Customer Success Data quality: the "Freemium inactive" issue is removed (a Freemium Inactive service that is live is not a data gap, and PuM now follows Live Service?). New issue "Service not live but stage still open" (Medium): a service with Live Service? = false whose stage is not a closed one (Ceased Contract, Churned/Churn, Converted to Subscription / GP eMR Subscription / eMR+, Renewed, Leaving on 31st Jan, Modality) reads "Service not live but still at '<stage>' - move to Ceased Contract or Churned", with the service's HubSpot link.
+- Preview and test leftovers removed: the two "(preview)" Dashboards menu entries and `?preview=1`, the PR 157 preview wiring (`csOn`/`csId`), `dashboards/cs_shadow/` and `dashboards/sales_shadow/`, `src/cs_probe.py`, `src/cs_shadow_from_snapshot.py`, `src/cs_conv_stages.py`, and the Dashboard sync workflow's `cs_probe`, `cs_from_snapshot` and `cs_conv_stages` jobs with their `probe`, `from_snapshot`, `conv_stages` and `shadow` inputs. Live Sales and Customer Success behave as before.
+
+## Unreleased
 - Storage: migration 169 drops the two unused private backup tables (`dashboard_datasets_backup`, `contact_candidates_backup`) and sets `autovacuum_vacuum_scale_factor = 0.05` on `dashboard_sync_snapshot`. The database went from 402 MB to 208 MB after the clean-up (VACUUM FULL of the snapshot and six small tables, backups emptied).
 
 ## Unreleased

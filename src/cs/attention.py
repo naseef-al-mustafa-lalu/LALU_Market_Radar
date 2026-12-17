@@ -83,6 +83,10 @@ def practice_like(rows, s):
     return rows["practice"].isin(codes) | nm.isin(names) | rows["Company name"].astype(str).str.contains("modality", case=False, na=False)
 
 
+# stages that are finished or not live by design, so a service there with Live Service? = false is expected: Ceased Contract, Churned (and its older spelling Churn), the converted stages, Renewed, Leaving on 31st Jan, and the Modality group's stage
+CLOSED_STAGES = {"Ceased Contract", "Churned", "Churn", "Converted to Subscription", "Converted to GP eMR Subscription", "Converted to eMR+", "Renewed", "Leaving on 31st Jan", "Modality"}
+
+
 def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=None):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
@@ -137,9 +141,8 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=Non
             (sorted(v["deals"])[0], "%s [%s] + %s [%s]" % (v["a"]["Company name"], v["a"]["practice"], v["b"]["Company name"], v["b"]["practice"]),
              "%d report deal%s in %d link these two practices, which are in different areas (%s; %s)" % (len(v["deals"]), "" if len(v["deals"]) == 1 else "s", year, areas[v["a"]["practice"]], areas[v["b"]["practice"]]),
              len(v["deals"]), "Deal", 2) for v in pairs.values()]
-    cm = companies[~companies["Commercial Model"].isin(["", NV])] if len(companies) else companies   # (companies with a model but no service belong to other products, so they are not a check)
-    fz = s[s["stage"] == "Freemium Inactive"]
-    free_cos = set(cm.loc[cm["Commercial Model"].str.contains("Freemium", case=False), "Company ID"]) if len(cm) else set()
-    out["Freemium inactive"] = [(r["Company ID"], r["Company"], "Company still ReportSure Freemium but its service is Freemium Inactive, so it’s left out of PuM (%s patients)" % format(int(r["pls"] or 0), ","),
-                                 1, "Company", 3) for _, r in fz.iterrows() if r["Company ID"] in free_cos]
+    if "Live Service" in s:   # Live Service? = false on a service still at an open stage: it should be moved to Ceased Contract or Churned (a Freemium Inactive service that is live is fine)
+        nl = s[s["Live Service"].astype(str).str.strip().str.lower().eq("false") & ~s["stage"].isin(CLOSED_STAGES)]
+        out["Service not live but stage still open"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "Service not live but still at '%s' – move to Ceased Contract or Churned" % r["stage"], 1, "Service", 2)
+                                                        for _, r in nl.iterrows()]
     return out
