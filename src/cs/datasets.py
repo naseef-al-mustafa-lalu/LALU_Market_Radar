@@ -68,7 +68,7 @@ def _short_stage(st):
     return {NOTICE_STAGE: "Within 4 wks of notice"}.get(st, st)
 
 
-def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset(), areas=None):
+def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=(), atlas_pum=None, merged_ids=frozenset(), areas=None, contact_lookup=None):
     today, month, prev, year = P["today"], P["month"], P["prev"], P["year"]
     t = pd.Timestamp(today)
     a, ap = figures.activity(d, month, today, settings), figures.activity(d, prev, today, settings)
@@ -211,7 +211,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
                      "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                      "reason": r["Churn Reason"] if r["Churn Reason"] != NV else "Not recorded", "detail": r["Churn Reason Other Detail"] if r["Churn Reason Other Detail"] not in ("", NV) else "–"} for _, r in cr.iterrows()]
     models = sorted([[k, v] for k, v in hl["models"].items() if k != "Not recorded"], key=lambda x: -x[1]) + [["Not recorded", hl["models"].get("Not recorded", 0)]]
-    dq = attention.data_quality(d, s, companies, today, year, merged_ids, areas)
+    dq = attention.data_quality(d, s, companies, today, year, merged_ids, areas, contact_lookup)
     if exp_gaps:
         dq[expansion.GAP] = list(exp_gaps)   # customers whose signed size is not on the deal (the Expansion page cannot assess them)
     url = lambda o, rid, issue: dq_link(portals, o, rid, issue)   # noqa: E731
@@ -514,6 +514,31 @@ def pilot_figures(rep, svc, today):
     return {"ps": f"{start.day} {start.strftime('%b %Y')}", "pr": int(len(x)), "pt": figures.avg_tat(x)}
 
 
+def contact_lookup(gp_rows, branch_rows):
+    """What a contact's free-text Company name may be for a practice (Data quality): {"practices": {code: {"name", "codes", "names"}}, "owner": {code: practice name}}. The names that fit a practice are its own, its branch sites
+    (Atlas branch resolution), its provider group, brand, network (PCN, federation), and the names of the other practices of the same provider group."""
+    branches = {}
+    for b in branch_rows or []:
+        if b.get("practice_code"):
+            branches.setdefault(b["practice_code"], []).append(b)
+    by_group = {}
+    for r in gp_rows or []:
+        if r.get("group_name"):
+            by_group.setdefault(r["group_name"], []).append(r["practice_name"])
+    out, owner = {}, {}
+    for r in gp_rows or []:
+        code = r["ods_code"]
+        bs = branches.get(code, [])
+        codes = {code} | {b["branch_code"] for b in bs}
+        owner[code] = r.get("practice_name") or code
+        for b in bs:
+            owner[b["branch_code"]] = r.get("practice_name") or code
+        names = [r.get("practice_name")] + [b.get("branch_name") for b in bs] + [r.get(k) for k in ("group_name", "cqc_provider_name", "cqc_brand_name", "pcn_name", "gp_federation")]
+        names += by_group.get(r.get("group_name"), []) if r.get("group_name") else []
+        out[code] = {"name": r.get("practice_name"), "codes": codes, "names": [n for n in dict.fromkeys(names) if n]}
+    return {"practices": out, "owner": owner}
+
+
 def network_rows(gp_rows, fed_rows):
     """{ODS code: {"pc": PCN code, "pn": PCN name, "ib": ICB, "fd": [federations]}} for the All practices filters and network search: the PCN and ICB Atlas holds for the practice, and its federations (the one Atlas names, plus any federation whose PCN list covers its PCN, joined by ODS code)."""
     by_pcn = {}
@@ -633,7 +658,7 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None, network=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None, network=None, contact_lookup=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -650,7 +675,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     out = {"meta": P}
     out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes, network)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
-    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, areas)   # area of each NHS code (every practice, not only customers): its ICB (Welsh health boards too), else its country
+    out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, areas, contact_lookup)   # area of each NHS code (every practice, not only customers): its ICB (Welsh health boards too), else its country
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
     out["monthly"] = monthly(d, s, P, settings)
     out["overview"]["counts_of"]["practicesAll"] = len(out["practices"])
