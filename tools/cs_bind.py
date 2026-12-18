@@ -909,3 +909,35 @@ def profile_ytd(pages):
         if s.count(old) != 1:
             raise AssertionError(f"{page} {part}: text not found once: " + old[:90])
         pages[page][part] = s.replace(old, new)
+
+
+def tables_b(pages):
+    """One table style for the practice lists: the practice code under the practice name (as the Commercial practices table), fixed column widths, no heavy wrapping, and model, stage and
+    sentiment as pills. The pilot tile's sub-line stays on one line."""
+    m = pages["Main"]
+    old = '<div style="font-size: 12px; color: #6B7689">{{k.sub}}</div>'
+    if m["tpl"].count(old) != 4:
+        raise AssertionError("Main tile sub-line not found four times")
+    m["tpl"] = m["tpl"].replace(old, '<div title="{{k.sub}}" style="font-size: 12px; color: #6B7689; white-space: {{k.subWs}}; overflow: hidden; text-overflow: ellipsis">{{k.sub}}</div>')
+    pg = pages["Practices"]
+    t, s = pg["tpl"], pg["script"]
+    td = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6'
+    name_old = td + '"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="font-weight: 600; text-decoration: none">{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">Merged/Closed (historic)</span></td>\n' + td + '; color: #5B6678">{{r.c}}</td>\n'
+    name_new = td + '; overflow-wrap: anywhere"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="font-weight: 600; text-decoration: none">{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">Merged/Closed (historic)</span><div style="font-size: 11.5px; color: #5B6678">{{r.c}}</div></td>\n'
+    t = sub(t, name_old, name_new, page="Practices")
+    t = sub(t, '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1280px">',
+            '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1280px; table-layout: fixed">\n<colgroup>' + "".join('<col style="width: %s%%">' % w for w in (16, 5, 4.5, 4.5, 6, 4.5, 5.5, 5, 5.5, 6, 11, 10, 8, 8.5)) + '</colgroup>', page="Practices")
+    t = sub(t, 'min-height: 36px; padding: 0 8px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: {{c.color}}; cursor: pointer; white-space: nowrap">{{c.label}}',
+            'min-height: 36px; padding: 0 4px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 600; color: {{c.color}}; cursor: pointer; text-align: inherit">{{c.label}}', page="Practices")
+    pill = '<span style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: %s; color: %s">{{r.%s}}</span>'
+    t = sub(t, td + '">{{r.mL}}</td>', td + '">' + pill % ('#E6EDFB', '#163A87', 'mL') + '</td>', page="Practices")
+    t = sub(t, td + '">{{r.stL}}</td>', td + '">' + pill % ('#EEF2F6', '#3D4752', 'stL') + '</td>', page="Practices")
+    t = sub(t, td + '">{{r.seL}}</td>', td + '">' + pill % ('{{r.seBg}}', '{{r.seFg}}', 'seL') + '</td>', page="Practices")
+    s = sub(s, "['c','Code','left'],", "", page="Practices")
+    s = sub(s, "seL: r.se || '\\u2013',", "seL: r.se || '\\u2013', seBg: ({ Healthy: '#E3F4EE', Evangelist: '#E3F4EE', 'At-Risk': '#FBE7D5' }[r.se] || '#EEF2F6'), seFg: ({ Healthy: '#0F5B45', Evangelist: '#0F5B45', 'At-Risk': '#8A3B00' }[r.se] || '#3D4752'),", page="Practices")
+    t = sub(t, 'background: #FBE7D5; color: #8A3B00; white-space: nowrap">{{r.flagL}}', 'background: #FBE7D5; color: #8A3B00; display: inline-block">{{r.flagL}}', page="Practices")
+    pg["tpl"], pg["script"] = t, s
+    for name in ("Expansion",):
+        e = pages.get(name)
+        if e:   # the Expansion tables' header buttons wrap rather than run past their column
+            e["tpl"] = e["tpl"].replace("font-weight: 600; text-align: {{h.align}}; white-space: nowrap", "font-weight: 600; text-align: {{h.align}}").replace("font-size: 12px; font-weight: 600; color: {{h.color}}; cursor: pointer; white-space: nowrap", "font-size: 12px; font-weight: 600; color: {{h.color}}; cursor: pointer; text-align: inherit")

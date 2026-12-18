@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS tables: one practice-table style (code under the practice name, fixed column widths, model/stage/sentiment as pills) on All practices and both Expansion tables; the pilot tile's sub-line stays on one line.
+
+## Unreleased
 - CS pages, quick wins: Overview Next scrolls to top; removed the Reports no-report-type note and the ReportMix "Grouped as in the freemium workbook" text; Data quality tile buttons aligned; Revenue "100% = fully covered" moved to a legend; Fee offset table fixed column widths; Fee-paying share chart fills its tile; smaller Practice export tick boxes.
 
 ## Unreleased

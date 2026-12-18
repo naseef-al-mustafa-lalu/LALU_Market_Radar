@@ -224,7 +224,8 @@ cs_bind.historic_label(pages)
 cs_bind.pum_drill(pages)   # the PuM by product click lists exactly the practices the row counts
 cs_bind.profile_ytd(pages)
 cs_bind.practice_revenue(pages)
-cs_bind.quick_wins(pages)   # the first batch of the page feedback: texts, alignment, chart fill   # subscription customers: practice revenue labels and a Subscription tile   # period and year to date side by side on the profile; where the reports are recorded; the report-count note   # Merged/Closed (historic) beside the practice
+cs_bind.quick_wins(pages)   # texts, alignment, chart fill
+cs_bind.tables_b(pages)   # one table style: code under the name, fixed widths, pills; the pilot tile line
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)
