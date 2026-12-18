@@ -181,7 +181,8 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None, 
     p["history"] = [{"id": h["Service ID"], "pipeline": str(h["Pipeline"]), "stage": h["stage"], "model": h["Commercial Model"],
                      "churn": fmt_day(h["Date Churned _d"]) or "–", "current": False,
                      "live": bool(h["live_svc"] if "live_svc" in h else h["live"]), "start": fmt_day(h["Contract Start Date _d"]) or "–",
-                     "end": fmt_day(h["Date Churned _d"]) or fmt_day(h["Contract Renewal Date _d"]) or "–", "endLabel": "Churned" if fmt_day(h["Date Churned _d"]) else "Renews" if fmt_day(h["Contract Renewal Date _d"]) else ""} for _, h in hist.iterrows()]
+                     "end": fmt_day(h["Date Churned _d"]) or (fmt_day(h["Contract Renewal Date _d"]) if bool(h["live_svc"] if "live_svc" in h else h["live"]) else None) or "–",
+                     "endLabel": "Ended" if fmt_day(h["Date Churned _d"]) else "Renews" if bool(h["live_svc"] if "live_svc" in h else h["live"]) and fmt_day(h["Contract Renewal Date _d"]) else ""} for _, h in hist.iterrows()]
     if key in ("all", "sar") and p["mrr"] and p["start"]:
         p["cover"] = cover(rows, p, svc, settings, months, data_end)
         p["subM"] = subscription_by_month(p["mrr"], svc["Contract Start Date _d"], svc["Date Churned _d"] if "Date Churned _d" in svc else pd.NaT, months)   # Lalu's subscription per month, for the Summary and Finance tiles
