@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages (layout, no sync): Account & health › Expansion replaces "Contract size and expansion" (verdict pill, contract line with a link to Expansion, List size growth and Fee offset panels with status pills and threshold bars; thresholds from Settings, PuM at the practice's own rate else 8p marked, derived on the page from the data already synced). Revenue › Report fees vs subscription is two tiles with the widths of the row below: the cards (November, Since go-live, projection; whole pounds, "subscription"), the talking point and how it is calculated on the left, and "% covered by month" on the right (fills the tile, bar heights a share of the plot with headroom, dashed 100% line over the bars). The chart says when it shows fewer months than since go-live.
+
+## Unreleased
 - CS pages (layout, no sync): Contract timeline marker labels never overlap (same-day markers merge, labels anchor outward, then a second row with the line extended; white pad); Overview Pilots, Renewals and Churn charts and lists sit in their own tiles, no gap under "Where pilots ended up", renewals table has fixed column widths; profile Reports by month has hover figures and a key that shows or hides each status; Revenue "Covered each month" is its own tile.
 
 ## Unreleased
