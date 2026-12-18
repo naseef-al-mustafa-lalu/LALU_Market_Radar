@@ -1,11 +1,14 @@
 """Opt contacts that Atlas added to HubSpot (enriched by Apollo; Oscar ones only when asked for) into the Marketing Information subscription, as the team decided.
 Left alone: anyone with an opt-out (unsubscribed from all email, or opted out of Marketing Information), and anyone already subscribed. HubSpot-origin contacts are not touched.
 The write is HubSpot's subscribe call with a legal basis and an explanation, so each contact carries the reason. Dry run unless APPLY=1; prints counts only (no names or addresses)."""
+import hashlib
 import json
 import os
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from .common import Rest
 from .hubspot_sync import Hub, read_objects
@@ -25,6 +28,99 @@ def explanation(source=None):
     """Why the contact can be emailed: legitimate interest, who they are, where their details came from, and that they can unsubscribe."""
     return ("Legitimate interest: B2B contact at an NHS practice or network, contacted in their professional role about services relevant to that role. "
             + SOURCE_TEXT.get(source or "", "Source: Oscar data or Apollo.") + " They can unsubscribe at any time.")
+
+
+# ---------------- the status cache: which contacts the incremental run may leave unlooked ----------------
+# Looking up every contact's subscription one by one (about 20,000 calls) takes about 18 minutes a day, and almost all of them are already subscribed. The cache remembers, per HubSpot contact,
+# the last status this job verified: 'S' subscribed, 'O' opted out, with a short hash of the address (an address that changed is looked up again) and the time. It lives in one kv_state row
+# (no schema change, and it never touches contact_hubspot, which the eligibility rules read). Safety rules, whatever the mode:
+#  * the opt-out flags of every candidate are read fresh from HubSpot by id on every run (batch reads, no search lag), so a write never rests on the cache;
+#  * a cached 'S' is trusted only while the address is unchanged and the check is at most CACHE_MAX_AGE_DAYS old; the Monday run (or OPTIN_FULL=1) checks everyone and measures what the cache would have missed;
+#  * a cache that cannot be read means a full check; a failed lookup is never cached.
+CACHE_KEY = "marketing_optin_cache"
+CACHE_MAX_AGE_DAYS = 8
+UK = ZoneInfo("Europe/London")
+
+
+def ehash(email):
+    return hashlib.sha1(str(email or "").strip().lower().encode()).hexdigest()[:10]
+
+
+def load_cache(rest):
+    """{hubspot id: {h, s, at}}; an unreadable cache is {} (so the run checks everyone)."""
+    try:
+        rows = rest.select_all("kv_state", "value", order="key", params={"key": f"eq.{CACHE_KEY}"})
+        return dict(((rows[0]["value"] or {}).get("entries") or {})) if rows else {}
+    except Exception as e:  # noqa: BLE001
+        print("Opt-in cache not read:", type(e).__name__)
+        return {}
+
+
+def skippable(entry, email, now, max_age=CACHE_MAX_AGE_DAYS):
+    """True when a contact may be left unlooked: cached subscribed, the same address, verified within max_age days."""
+    if not entry or entry.get("s") != "S" or entry.get("h") != ehash(email):
+        return False
+    try:
+        at = datetime.fromisoformat(str(entry.get("at")))
+    except ValueError:
+        return False
+    return now - at <= timedelta(days=max_age)
+
+
+def full_check_day(now):
+    """Monday (UK) runs check everyone, as does OPTIN_FULL=1: the weekly ground truth the cache is measured against."""
+    return os.environ.get("OPTIN_FULL") == "1" or now.astimezone(UK).weekday() == 0
+
+
+def measure(cache, nonopt, current, opted_hids, now):
+    """What the cache would have skipped, against what the full check just found. Counts only. `nonopt` is {hubspot id: email} of the candidates that are not opted out; `current` is the full
+    check's {email: (status, basis)}; `opted_hids` the candidates found opted out. A miss is a contact the cache would have skipped whose real status is not 'subscribed'."""
+    skip = {h for h, e in nonopt.items() if skippable(cache.get(h), e, now)}
+    gone_opt = {h for h in opted_hids if h in cache and cache[h].get("s") == "S"}   # cached subscribed, opted out now: a fresh opt-out read always catches these
+    stale = sorted(h for h in skip if (current.get(nonopt[h]) or ("ERROR", ""))[0] in ("NOT_SUBSCRIBED", "MISSING"))   # changed with no opt-out flag: the only case the cache can miss
+    ages = [(now - datetime.fromisoformat(cache[h]["at"])).days for h in skip]
+    return {"cache_entries": len(cache), "would_skip": len(skip), "would_look_up": len(nonopt) - len(skip), "opted_out_since_cached": len(gone_opt), "missed_status_changes": len(stale),
+            "oldest_cached_days": max(ages) if ages else 0}
+
+
+def next_cache(cache, people, opted, have, subscribed_emails, skip, at):
+    """The cache after this run: opted out ('O'), verified subscribed ('S', also just subscribed here), and the entries the incremental run left unlooked, unchanged. Anyone else is dropped."""
+    new = {}
+    for h, e in people.items():
+        if h in opted:
+            new[h] = {"h": ehash(e), "s": "O", "at": at}
+        elif h in skip and h in cache:
+            new[h] = cache[h]
+        elif h in have or e in subscribed_emails:
+            new[h] = {"h": ehash(e), "s": "S", "at": at}
+    return new
+
+
+def search_opted_out(hub, guard=9000):
+    """{hubspot id} of every contact opted out of all email or of Marketing Information, found by property value (not by last-modified, which an opt-out does not move). Fails closed: an
+    error, a short read or a total near HubSpot's 10,000-result search cap raises, and the caller treats the cross-check as not done."""
+    body = {"limit": 100, "properties": ["hs_email_optout"], "filterGroups": [{"filters": [{"propertyName": "hs_email_optout", "operator": "EQ", "value": "true"}]},
+                                                                               {"filters": [{"propertyName": "hs_email_optout_" + MARKETING_INFORMATION, "operator": "EQ", "value": "true"}]}]}
+    out, total, after = set(), None, None
+    while True:
+        if after:
+            body["after"] = after
+        d = hub.call("POST", "/crm/v3/objects/contacts/search", json=body)
+        total = d.get("total") if total is None else total
+        if total is None or total > guard:
+            raise RuntimeError(f"opt-out search total {total!r} is missing or over the guard")
+        out.update(str(r["id"]) for r in d.get("results", []))
+        after = ((d.get("paging") or {}).get("next") or {}).get("after")
+        if not after:
+            break
+    if len(out) != total:
+        raise RuntimeError(f"opt-out search read {len(out)} of {total}")
+    return out
+
+
+def cross_check(people_hids, truth_opted, searched):
+    """The search against the fresh opt-out reads, for the candidates only: contacts opted out that the search did not return, and the reverse."""
+    return {"search_total_candidates_opted_out": len(searched & people_hids), "search_missed_opt_outs": len((truth_opted & people_hids) - searched), "search_extra": len((searched & people_hids) - truth_opted)}
 
 
 def truthy(v):
@@ -157,10 +253,24 @@ def run(rest, hub, apply=False, sources=SOURCES, created_only=False, report=True
                 src_of[email] = "apollo"
     for hid in two:
         people.pop(hid, None)
-    props = read_objects(hub, "contacts", list(people), ["email", "hs_email_optout", "hs_email_optout_" + MARKETING_INFORMATION])
-    current, errs = statuses(hub, {e for h, e in people.items() if not opted_out(props.get(h, {}))})
-    todo, out, have, bad = plan(people, props, current)
+    props = read_objects(hub, "contacts", list(people), ["email", "hs_email_optout", "hs_email_optout_" + MARKETING_INFORMATION])   # fresh, by id, on every run: a write never rests on the cache
+    now = datetime.now(timezone.utc)
+    cache = load_cache(rest)
+    nonopt = {h: e for h, e in people.items() if not opted_out(props.get(h, {}))}
+    full = os.environ.get("OPTIN_INCREMENTAL") != "1" or full_check_day(now) or not cache   # the incremental run is off unless switched on; Monday, an empty cache or OPTIN_FULL=1 check everyone
+    skip = set() if full else {h for h, e in nonopt.items() if skippable(cache.get(h), e, now)}
+    current, errs = statuses(hub, {e for h, e in nonopt.items() if h not in skip})
+    plan_current = {**current, **{nonopt[h]: ("SUBSCRIBED", "cached") for h in skip}}
+    todo, out, have, bad = plan(people, props, plan_current)
     result = {"oscar_not_created_by_atlas": len(others), "candidates": len(people), "left_alone_two_addresses": len(two), "left_alone_opted_out": len(out), "already_subscribed": len(have), "to_subscribe": len(todo), "unreadable": len(bad), "first_read_errors": errs, "apply": apply}
+    try:   # measured on every full check: what the cache would have skipped against what was really found (counts only)
+        result["cache"] = {"mode": "full" if full else "incremental", "skipped_lookups": len(skip), **(measure(cache, nonopt, current, set(out), now) if full else {})}
+    except Exception as e:  # noqa: BLE001
+        result["cache_error"] = type(e).__name__
+    try:   # the by-value opt-out search against the fresh reads: a cross-check only, it never decides anything
+        result["search_check"] = cross_check(set(people), {h for h in people if opted_out(props.get(h, {}))}, search_opted_out(hub))
+    except Exception as e:  # noqa: BLE001
+        result["search_check_error"] = str(e)[:120]
     if rewrite:
         result["explanation_rewrite"] = rewrite_old(hub, {e: src_of.get(e) for e in people.values()}, apply=apply)
     if others and report:
@@ -168,21 +278,31 @@ def run(rest, hub, apply=False, sources=SOURCES, created_only=False, report=True
     if apply:
         done, failed, first = 0, 0, []
 
+        subscribed = set()
+
         def one(email):
             try:
                 subscribe(hub, email, src_of.get(email))
-                return None
+                return email, None
             except RuntimeError as e:
-                return str(e)[:160]
+                return email, str(e)[:160]
         with ThreadPoolExecutor(8) as ex:
-            for err in ex.map(one, sorted(set(todo.values()))):
+            for email, err in ex.map(one, sorted(set(todo.values()))):
                 if err:
                     failed += 1
                     if err not in first and len(first) < 3:
                         first.append(err)
                 else:
                     done += 1
+                    subscribed.add(email)
         result.update({"subscribed_now": done, "failed": failed, "first_write_errors": first})
+        try:   # remember what was verified this run (an unreadable or failed contact is left out, so it is looked up again)
+            at = now.isoformat(timespec="seconds")
+            entries = next_cache(cache, people, set(out), set(have), subscribed, skip, at)
+            rest.upsert("kv_state", [{"key": CACHE_KEY, "value": {"entries": entries, "saved_at": at}}], "key")
+            result["cache_saved"] = len(entries)
+        except Exception as e:  # noqa: BLE001
+            result["cache_save_error"] = type(e).__name__
     return result
 
 

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Marketing opt-in job: a status cache and a measurement, in shadow mode (behaviour unchanged). Each run keeps the verified status of every candidate (subscribed, or opted out, with a hash of the address and the time) in one kv_state row (`marketing_optin_cache`), measures what the cache would have skipped against what the full check really found (counts only, in the activity log detail: `cache.would_skip`, `cache.missed_status_changes`, `cache.opted_out_since_cached`, `cache.oldest_cached_days`), and cross-checks a by-value opt-out search against the fresh opt-out reads (`search_check`, fail-closed; it never decides anything). The incremental run itself (skip the per-contact lookup for a cached subscribed contact with the same address checked in the last 8 days; Monday, an empty cache or `OPTIN_FULL=1` check everyone) is off until the repository variable `OPTIN_INCREMENTAL` is 1. Opt-out flags are always read fresh by id before any write.
+
+## Unreleased
 - Dashboard syncs: the Monday full rebuild runs once (migration 170). A Monday run is full only when the last full run was before today (UK time), so the later Monday runs and retries after a successful full run are changes-only; a failed full run is still retried as full.
 
 ## Unreleased
