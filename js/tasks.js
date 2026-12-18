@@ -96,7 +96,8 @@ function tkCell(t, k) {
   return tkEsc(t[k] || "–");
 }
 function tkList(rows) {
-  const [sk, dir] = tkState.sort; rows = rows.slice().sort(tkCompare(sk, dir));
+  const [sk, dir] = tkState.sort, byKey = tkCompare(sk, dir), byDone = tkCompare("completed", -1);
+  rows = rows.slice().sort((a, b) => (b.open ? 1 : 0) - (a.open ? 1 : 0) || (sk === "due" && !a.open && !b.open ? byDone(a, b) : byKey(a, b)));   // the list: open tasks first, by the chosen sort (due date by default); completed tasks last, the latest completed first when sorting by due date
   const cols = tkState.cols.map((k) => TK_COLS.find((c) => c[0] === k)).filter(Boolean);
   const head = cols.map(([k, l]) => '<th scope="col" aria-sort="' + (k === sk ? (dir > 0 ? "ascending" : "descending") : "none") + '"><button type="button" data-sort="' + k + '">' + l + (k === sk ? (dir > 0 ? " ▲" : " ▼") : "") + "</button></th>").join("");
   const n = tkMore.list || TK_PAGE.list, more = rows.length - n; rows = rows.slice(0, n);

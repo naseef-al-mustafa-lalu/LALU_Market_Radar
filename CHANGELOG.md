@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages (layout): All practices filters are a filter bar of dropdown buttons (Needs attention, Commercial model, Service stage, CSM sentiment, Network) with checkbox popovers (long lists: search, Select all, Clear), the other filters added from + More filters, removable chips with Clear all, months as "Jan 2027" and renewal months newest first. Pilots: "Where pilots ended up" matches Pilot results in height, its bars spread to fill it. Tasks list: open tasks first by due date, completed tasks last. CS Data › Recent runs: "Changes only" no longer wraps. Settings: space under the Report status mapping subtitle; the Expansion review and status tiles no longer stretch into empty grey blocks.
+
+## Unreleased
 - Data quality "Contact's company name doesn't match their linked practice": a contact linked to several services is judged against every one and flagged only when its company name fits none (it was judged against the first service met).
 
 ## Unreleased

@@ -228,7 +228,7 @@ async function csDataOverview(cur) {
   const chipOf = (s) => { const x = SYNC_STATUS[s] || [s, "bg-slate-100 text-slate-700"]; return '<span class="rounded-full px-2 py-0.5 font-semibold ' + x[1] + '">' + aesc(x[0]) + "</span>"; };
   const notes = (r) => r.error ? "Error: " + String(r.error).split("\n")[0].slice(0, 90) : String(r.report || "").split("\n").filter((l) => /^(Checks|Datasets written)/.test(l)).join(" · ");
   runsEl.innerHTML = runs.length ? '<table class="w-full"><thead class="text-slate-500"><tr><th class="text-left font-medium py-1">Started</th><th class="text-left font-medium">Run</th><th class="text-left font-medium">Status</th><th class="text-left font-medium">Notes</th></tr></thead><tbody>'
-    + runs.map((r) => '<tr class="border-t border-slate-100"><td class="py-1 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="text-slate-600">' + (r.mode === "full" ? "Full" : "Changes only") + "</td><td>" + chipOf(r.status) + '</td><td class="text-slate-500">' + aesc(notes(r)) + "</td></tr>").join("") + "</tbody></table>"
+    + runs.map((r) => '<tr class="border-t border-slate-100"><td class="py-1 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="text-slate-600 whitespace-nowrap">' + (r.mode === "full" ? "Full" : "Changes only") + '</td><td class="whitespace-nowrap">' + chipOf(r.status) + '</td><td class="text-slate-500">' + aesc(notes(r)) + "</td></tr>").join("") + "</tbody></table>"
     : '<p class="text-slate-500">No sync runs yet.</p>';
 }
 async function renderOtherScope(cur) {
