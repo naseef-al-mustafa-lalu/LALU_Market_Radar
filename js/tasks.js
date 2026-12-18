@@ -40,7 +40,7 @@ function tkOpenTask(id) {   // from a profile's Tasks tile: Tasks, with that tas
   tkPendingOpen = String(id); showTab("tasks");
   if (TK.loaded) { renderTasks(); tkOpenPending(); }
 }
-function tkOpenPending() { if (!tkPendingOpen) return; const id = tkPendingOpen; tkPendingOpen = ""; if (TK.all.some((x) => x.id === id)) tkDetail(id); }
+function tkOpenPending() { if (!tkPendingOpen) return; const id = tkPendingOpen; tkPendingOpen = ""; if (TK.all.some((x) => x.id === id)) tkDetail(id); }   // opens the panel (never toggles it): a repeated message leaves it open
 async function loadTasks() {
   if (TK.loaded) { renderTasks(); return tkOpenPending(); }
   document.getElementById("tk-body").innerHTML = '<div class="tk-empty">Loading tasks…</div>';

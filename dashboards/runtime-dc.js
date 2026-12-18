@@ -170,7 +170,8 @@
     if (row) profileCache[code] = row.payload;
     return row ? row.payload : null;
   }
-  window.__csOpenTask = function (id) { post({ type: 'open-task', id: String(id) }); };   // a task title on a profile opens that task's side panel in Atlas › Tasks
+  let lastTask = { id: '', at: 0 };
+  window.__csOpenTask = function (id) { const now = Date.now(); if (lastTask.id === String(id) && now - lastTask.at < 800) return; lastTask = { id: String(id), at: now }; post({ type: 'open-task', id: String(id) }); };   // once per click: a repeat inside a moment is ignored   // a task title on a profile opens that task's side panel in Atlas › Tasks
   window.__csPractice = function (code) { CODE = code; try { localStorage.setItem('csmPractice', code); } catch (e) { /* private mode */ } };
   const V2 = () => BUNDLE && BUNDLE.version >= 2;
   const EXPORT_OF = { free: 'ExportFreemium', payg: 'ExportPayg', all: 'Export', sar: 'ExportSar', none: 'Export' };
