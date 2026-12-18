@@ -311,7 +311,7 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
   if ((k === 'all' || k === 'sar') && P.expansion) {
     var exX = P.expansion, EXS = (CSS_.expand || {}), off1 = Number(EXS.off1) || 150, off2 = Number(EXS.off2) >= 100 && Number(EXS.off2) < off1 ? Number(EXS.off2) : 125, fee = exX.fee || null, exFd = function (s) { if (!s) return ''; var q = String(s).slice(0, 10).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return Number(q[2]) + ' ' + m[Number(q[1]) - 1] + ' ' + q[0]; };
     var exN = function (x) { return Math.round(x).toLocaleString('en-GB'); }, exGbp = function (x) { return '\u00a3' + exN(x); }, GREY = ['#EEF2F6', '#3D4752'], GREEN = ['#E3F4EE', '#0F5B45'], AMBER = ['#FBE7D5', '#8A3B00'], RED = ['#FBE3E1', '#8F1D1A'];
-    var dRate = function (r) { return r && r > 0 ? [Number(r), false] : [0.08, true]; };   // the practice's own monthly rate, else 8p marked as the default
+    var dRate = function (r) { return r && r > 0 ? [Number(r), false] : [k === 'sar' ? 0.02 : 0.08, true]; };   // the practice's own monthly rate, else the default (2p SAR only, 8p All reports), marked as such
     var pumOf = function (up, r) { var q = dRate(r); return [up ? Math.round(up / (q[0] * 12)) : null, q[1]]; };
     var listRate = exX.rate || (exX.arr && exX.base ? exX.arr / exX.base / 12 : null);   // data built before the engine carried these: derived here from the contract figures
     if (exX.status === 'due' && exX.uplift && (exX.pumUp === undefined || exX.pumUp === null)) { var lq = pumOf(exX.uplift, listRate); exX = Object.assign({}, exX, { pumUp: lq[0], rateDefault: lq[1] }); }
@@ -320,14 +320,22 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
       var cvRate = P.acv && (exX.now || exX.base) ? P.acv / 12 / (exX.now || exX.base) : null, cq = pumOf(cvUp, cvRate);
       fee = { since: P.cover.since, fees: P.cover.sinceFees, cost: P.cover.sinceCost, off1: off1, off2: off2, tier: cvT, upPct: cvU, uplift: cvUp, pumUp: cq[0], rateDefault: cq[1] };
     }
+    if (k === 'sar') fee = null;   // Fee offset is for All reports only: a SAR only practice gets the upgrade panel instead
+    var upOut = 0, upTot = 0, upN = 0, upDiff = null, upOpp = false;
+    if (k === 'sar') {
+      var othL = (P.oth || []).slice(-12), totL = (P.tot || []).slice(-12), sum12 = function (a, x) { return a + (x || 0); };
+      upOut = othL.reduce(sum12, 0); upTot = totL.reduce(sum12, 0); upN = othL.length;
+      upDiff = P.subAll !== null && P.subAll !== undefined && P.subSar !== null && P.subSar !== undefined ? P.subAll - P.subSar : null; upOpp = upOut > 0 && upDiff > 0;
+    }
     var opps = [];
     if (exX.status === 'due' && exX.uplift) opps.push({ type: 'list size growth', up: exX.uplift, pum: exX.pumUp, dflt: exX.rateDefault });
     if (fee && fee.tier && fee.uplift) opps.push({ type: 'fee offset', up: fee.uplift, pum: fee.pumUp, dflt: fee.rateDefault });
+    if (upOpp) { var uq = pumOf(upDiff * 12, listRate); opps.push({ type: 'upgrade to All reports', up: upDiff * 12, pum: uq[0], dflt: uq[1] }); }
     var listOpp = exX.status === 'due' && !!exX.uplift, feeOpp = !!(fee && fee.tier && fee.uplift);
     var tot = opps.reduce(function (a, o) { return a + o.up; }, 0), pum = opps.reduce(function (a, o) { return a + (o.pum || 0); }, 0), anyD = opps.some(function (o) { return o.dflt; });
-    v.exVerdict = opps.length ? opps.length + (opps.length > 1 ? ' opportunities' : ' opportunity') + ' \u00b7 ' + opps.map(function (o) { return o.type; }).join(' + ') + ' \u00b7 +' + exGbp(tot) + ' a year (\u2248 ' + exN(pum) + ' PuM' + (anyD ? ', 8p default rate' : '') + ')' : 'No expansion opportunity';
+    v.exVerdict = opps.length ? opps.length + (opps.length > 1 ? ' opportunities' : ' opportunity') + ' \u00b7 ' + opps.map(function (o) { return o.type; }).join(' + ') + ' \u00b7 +' + exGbp(tot) + ' a year (\u2248 ' + exN(pum) + ' PuM' + (anyD ? ', ' + (k === 'sar' ? '2p' : '8p') + ' default rate' : '') + ')' : 'No expansion opportunity';
     v.exVerdictBg = opps.length ? GREEN[0] : GREY[0]; v.exVerdictFg = opps.length ? GREEN[1] : GREY[1];
-    v.exVerdictTip = opps.length ? 'Extra ACV as patients under management: extra ACV / (the practice\u2019s monthly rate x 12); 8p where the practice has no rate' : 'No review is due and no fee offset group applies';
+    v.exVerdictTip = opps.length ? 'Extra ACV as patients under management: extra ACV / (the practice\u2019s monthly rate x 12); ' + (k === 'sar' ? '2p' : '8p') + ' where the practice has no rate' : 'No review is due and no fee offset group applies';
     var rate = exX.rate || (fee && fee.rate) || listRate || null;
     v.exMeta = (exX.arr ? exGbp(exX.arr) + ' a year \u00b7 ' : '') + (exX.base ? exN(exX.base) + ' signed \u00b7 ' : '') + (rate ? '\u00a3' + Number(rate).toFixed(2) + ' per patient a month \u00b7 ' : '');
     v.exHref = feeOpp && !listOpp ? 'ExpansionOffset.dc.html' : 'Expansion.dc.html';
@@ -341,7 +349,12 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
       lp = panel('List size growth', st[0], st[1], (exX.pct > 0 ? '+' : exX.pct < 0 ? '\u2212' : '') + Math.abs(exX.pct) + '%', exX.pct >= th ? '#8A3B00' : '#232A42', exN(exX.now) + ' now vs ' + exN(exX.base) + ' signed', pos(exX.now), st[2], [mk(pos(exX.base), 'signed'), mk(pos(exX.base * (1 + th / 100)), '+' + th + '% review')], listOpp);
     }
     var fp;
-    if (!fee || fee.since === null || fee.since === undefined) fp = panel('Fee offset', 'Can\u2019t assess', GREY, '\u2013', '#232A42', 'No subscription cost to cover yet', 0, '#9AA3AE', [], false);
+    if (k === 'sar') {
+      var lsz = exX.now || exX.base || P.patients || 0;
+      fp = panel('Upgrade to All reports', upOut > 0 ? exN(upOut) + ' outside the plan, last ' + upN + ' months' : 'None outside the plan', upOpp ? GREEN : GREY, upDiff !== null ? '+' + exGbp(upDiff) + ' a month' : '\u2013', '#232A42',
+        'All reports ' + (P.subAll !== null && P.subAll !== undefined ? exGbp(P.subAll) : '\u2013') + ' vs SAR only ' + (P.subSar !== null && P.subSar !== undefined ? exGbp(P.subSar) : '\u2013') + ' a month' + (lsz ? ' at ' + exN(lsz) + ' patients' : ''),
+        upTot ? upOut / upTot * 100 : 0, upOpp ? '#2A9D8F' : '#9AA3AE', [], upOpp);
+    } else if (!fee || fee.since === null || fee.since === undefined) fp = panel('Fee offset', 'Can\u2019t assess', GREY, '\u2013', '#232A42', 'No subscription cost to cover yet', 0, '#9AA3AE', [], false);
     else {
       var fhi = Math.max((fee.off1 || 150) + 10, fee.since + 5), fpos = function (x) { return x / fhi * 100; };
       fp = panel('Fee offset', fee.tier ? 'Priority ' + fee.tier + (fee.upPct ? ' \u00b7 +' + fee.upPct + '%' : '') : fee.since >= 100 ? 'Covered' : 'Below 100%', fee.tier ? GREEN : GREY, Math.round(fee.since) + '% covered', '#232A42', exGbp(fee.fees || 0) + ' fees vs ' + exGbp(fee.cost || 0) + ' since go-live', fpos(fee.since), fee.tier ? '#2A9D8F' : '#9AA3AE', [mk(fpos(100), '100%'), mk(fpos(fee.off2 || 125), (fee.off2 || 125) + '%'), mk(fpos(fee.off1 || 150), (fee.off1 || 150) + '%')], feeOpp);
@@ -1152,3 +1165,74 @@ def cover_note(pages):
     """Revenue tab, % covered by month: when the chart holds fewer months than the practice has been live, it says so (the note is part of the chart tile)."""
     f = pages["Finance"]
     f["script"] = sub(f["script"], _COVER_AT_OLD, _COVER_AT_NEW, page="Finance")
+
+
+HOVER_TIP_JS = r"""(function () {   // a styled hover box for charts: any element with data-cs-tip (first line the heading) shows it at once on hover or focus and on tap; Escape, scroll or a tap elsewhere closes it
+  if (window.__csTipInit) return; window.__csTipInit = true;
+  var box = null, cur = null;
+  var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var make = function () { box = document.createElement('div'); box.setAttribute('role', 'tooltip'); box.style.cssText = 'position:fixed;z-index:1000;pointer-events:none;display:none;background:#15202B;color:#fff;border-radius:8px;padding:8px 10px;font:12px/1.5 Montserrat,Inter,system-ui,sans-serif;box-shadow:0 8px 24px rgba(16,24,40,.28);white-space:nowrap'; document.body.appendChild(box); };
+  var hide = function () { if (box) box.style.display = 'none'; cur = null; };
+  var show = function (el) {
+    var t = el.getAttribute('data-cs-tip'); if (!t) { hide(); return; } if (!box) make(); cur = el;
+    box.innerHTML = t.split('\n').map(function (l, i) { return '<div style="' + (i === 0 ? 'font-weight:700;margin-bottom:2px' : '') + '">' + esc(l) + '</div>'; }).join('');
+    box.style.display = 'block'; var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    var x = Math.max(4, Math.min(r.left + r.width / 2 - b.width / 2, window.innerWidth - b.width - 4)), y = r.top - b.height - 8; if (y < 4) y = r.bottom + 8;
+    box.style.left = x + 'px'; box.style.top = y + 'px';
+  };
+  var at = function (e) { return e.target && e.target.closest ? e.target.closest('[data-cs-tip]') : null; };
+  document.addEventListener('mouseover', function (e) { var el = at(e); if (el) show(el); else if (cur) hide(); });
+  document.addEventListener('focusin', function (e) { var el = at(e); if (el) show(el); });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('click', function (e) { var el = at(e); if (el) show(el); else hide(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hide(); });
+  window.addEventListener('scroll', hide, true);
+})();
+"""
+
+
+def hover_tips(pages):
+    """Month charts (profile Summary, Overview renewals and churn, the Overview report-type chart): the native title tooltip becomes a styled box that shows immediately and works on tap."""
+    p = pages["Portfolio"]
+    p["tpl"] = sub(p["tpl"], '<div title="{{m.tip}}" style="display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; height: 100%; gap: 4px; border-left: {{m.mark}}">',
+                   '<div data-cs-tip="{{m.tip}}" tabindex="0" style="display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; height: 100%; gap: 4px; border-left: {{m.mark}}; cursor: default">', page="Portfolio")
+    p["script"] = sub(p["script"], "tip: MON[i] + ': ' + t + ' reports (completed ' + P.comp[i] + ', in progress ' + P.prog[i] + ', rejected ' + P.rej[i] + ')', ",
+                      "tip: MON[i] + '\\nTotal ' + t + ' report' + (t === 1 ? '' : 's') + '\\nCompleted ' + P.comp[i] + '\\nIn progress ' + P.prog[i] + '\\nRejected ' + P.rej[i], ", page="Portfolio")
+    p["script"] = HOVER_TIP_JS + p["script"]
+    m = pages["Main"]
+    t = m["tpl"]
+    for lst in ("renewMonths", "churnMonths"):
+        old = '<template data-sc="for" list="{{%s}}" as="m" hint-placeholder-count="%s">\n<div style="display: flex; flex-direction: column; justify-content: flex-end; height: 100%%; gap: 3px">' % (lst, "7" if lst == "renewMonths" else "11")
+        t = sub(t, old, old.replace('<div style="display: flex;', '<div data-cs-tip="{{m.tip}}" tabindex="0" style="cursor: default; display: flex;'), page="Main " + lst)
+    m["tpl"] = sub(t, '<div title="{{s.tip}}" style="height: {{s.h}}px;', '<div data-cs-tip="{{s.tip}}" tabindex="0" style="height: {{s.h}}px;', page="Main")
+    m["script"] = HOVER_TIP_JS + m["script"]
+
+
+def sar_layout(pages):
+    """Profile Summary, SAR only practices: Requests outside the plan moves to where Tasks is, Tasks to where Report types is, and Report types to where Requests outside the plan was. Other plans keep their layout."""
+    p = pages["Portfolio"]
+    t = p["tpl"]
+    open_if = '<template data-sc="if" value="{{%s}}" hint-placeholder-val="{{ false }}">'
+    i = t.index("Requests outside the plan</h2>")
+    r0 = t.rfind('<template data-sc="if" value="{{isSar}}"', 0, i)
+    r1 = balanced(t, r0, "template")
+    r_div = t[t.index("<div ", r0):r1 - len("</template>")]
+    ti = t.rfind('<div style="background', 0, t.index("Tasks</h2>"))
+    t_end = balanced(t, ti, "div")
+    t_div = t[ti:t_end]
+    yi = t.rfind('<div style="background', 0, t.index("Report types</h2>"))
+    y_end = balanced(t, yi, "div")
+    y_div = t[yi:y_end]
+    if not (r0 < ti < yi):
+        raise AssertionError("the Portfolio SAR blocks are not in the expected order")
+    if r_div.count("flex: 1 1 300px") != 1 or t_div.count("grid-column: {{taskCol}}") != 1 or y_div.count("flex: 3 1 560px") != 1:
+        raise AssertionError("the Portfolio SAR block sizes were not found once")
+    req_in_tasks = r_div.replace("flex: 1 1 300px", "grid-column: {{taskCol}}")
+    types_in_req = y_div.replace("flex: 3 1 560px", "flex: 1 1 300px")
+    tasks_in_types = t_div.replace("grid-column: {{taskCol}}", "flex: 3 1 560px")
+    new_y = open_if % "notSar" + y_div + "</template>" + open_if % "isSar" + tasks_in_types + "</template>"
+    new_t = open_if % "notSar" + t_div + "</template>" + open_if % "isSar" + req_in_tasks + "</template>"
+    new_r = open_if % "isSar" + types_in_req + "</template>"
+    t = t[:r0] + new_r + t[r1:ti] + new_t + t[t_end:yi] + new_y + t[y_end:]
+    p["tpl"] = t
+    p["script"] = sub(p["script"], "isSar: k === 'sar',", "isSar: k === 'sar', notSar: k !== 'sar',", page="Portfolio")

@@ -231,6 +231,8 @@ cs_bind.pilots_layout(pages)   # Overview pilots, renewals and churn: tiles, no 
 cs_bind.profile_chart_key(pages)   # profile: hover and a working key on the monthly reports chart
 cs_bind.cover_note(pages)   # the coverage chart says when it shows fewer months than since go-live
 cs_bind.revenue_fees_tiles(pages)   # revenue: the fees-vs-subscription cards and the coverage chart as two tiles
+cs_bind.hover_tips(pages)   # styled hover boxes on the month charts
+cs_bind.sar_layout(pages)   # SAR only profile: Requests outside the plan, Tasks and Report types change places
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)
