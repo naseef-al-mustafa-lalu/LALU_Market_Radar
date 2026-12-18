@@ -113,8 +113,8 @@ def _norm(n):
 def contact_company_mismatches(live, lookup=None):
     """The contacts linked to a live service whose free-text Company name does not fit the practice the service is linked to: HubSpot workflows copy a service's contact into the notes of its tasks, so a wrong company name there
     follows the contact into the team's tasks. One row per contact, opening the contact record. `lookup` is {practice code: {"name", "codes": {the practice's code and its branch codes}, "names": [names that fit: the practice,
-    its branch sites, its provider group, network, PCN and federation, and the practices of the same provider group]}, "owner": {any code: the practice it belongs to}}. A company name that is an ODS code fits when it is the practice's
-    code or one of its branch codes, otherwise it says which practice the code belongs to; a placeholder (NHSmail, blank-ish) is "not a practice", not a mismatch; a typo or an abbreviation fits.
+    its branch sites, its provider group, network, PCN and federation], "sisters": {another practice of the same group, PCN or federation: that group}}, "owner": {any code: the practice it belongs to}}. A company name that is an ODS code fits when it is the practice's
+    code or one of its branch codes, otherwise it says which practice the code belongs to; a placeholder (NHSmail, blank-ish) is "not a practice", not a mismatch; a typo or an abbreviation fits; a sister practice of the same group is listed as such (Low priority).
     -> [(contact ID, name, detail, 1, "Contact", 3)]"""
     from .codes import resolve
     if "Contacts" not in live:
@@ -139,6 +139,9 @@ def contact_company_mismatches(live, lookup=None):
                 detail = "Company name “%s” isn't a practice (the service is linked to %s)" % (free, company)
             elif any(not names_differ(free, n) or _norm(free) in _norm(n) for n in [company] + list(info.get("names") or [])):
                 continue
+            elif next(((n, g) for n, g in (info.get("sisters") or {}).items() if not names_differ(free, n)), None):
+                n, g = next((n, g) for n, g in info["sisters"].items() if not names_differ(free, n))
+                detail = "Company name “%s” is a sister practice in the same group (%s); the service is linked to %s" % (free, g, company)
             else:
                 detail = "Company name “%s” on the contact; the service is linked to %s" % (free, company)
             seen.add(c.get("id"))

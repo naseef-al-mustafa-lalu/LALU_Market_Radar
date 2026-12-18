@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Data quality "Contact's company name doesn't match their linked practice": a company name that is another practice of the same provider group, PCN or federation is no longer hidden: it is listed (Low priority) as "Company name is a sister practice in the same group (<group>)". Group names, the practice's own name, its branch sites and its codes stay accepted.
+
+## Unreleased
 - Data quality "Contact's company name doesn't match their linked practice": fewer false alarms. A typo no longer counts (a word within an edit distance of 2, or about 80% similar); a company name that is an ODS code fits when it is the practice's code or one of its branch codes, otherwise the row says which practice the code belongs to; the names of the practice's branch sites, provider group, brand, PCN, federation and the other practices of its provider group fit; a placeholder (NHSmail and the like) reads "Company name isn't a practice". The sync reads the Atlas practice and branch tables for this (no HubSpot read).
 
 ## Unreleased

@@ -783,7 +783,8 @@ def test_contact_company_names_that_are_codes_branches_groups_or_placeholders():
     assert "belongs to Northgate Medical Practice" in rows("M82009", "Dawley Medical Practice", "G82060")[0][2]                       # another practice's code
     assert "not a known practice" in rows("M82009", "Dawley Medical Practice", "Z99999")[0][2]
     assert rows("E81044", "Leighton Road Surgery", "Modality") == []                                                                  # the provider group
-    assert rows("E81044", "Leighton Road Surgery", "Other Modality Site") == []                                                       # another practice of the same group
+    s = rows("E81044", "Leighton Road Surgery", "Other Modality Site")                                                                # another practice of the same group: listed, Low priority
+    assert len(s) == 1 and "sister practice in the same group (Modality Partnership)" in s[0][2] and s[0][5] == 3
     assert rows("M82009", "Dawley Medical Practice", "Dawley Annexe") == []                                                           # a branch site
     assert rows("M82009", "Dawley Medical Practice", "Wrekin PCN") == []                                                              # its network
     assert rows("M82009", "Dawley Medical Practice", "Catherdaral Dawly Medicl Practice") == []                                      # typos
