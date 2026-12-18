@@ -69,20 +69,21 @@ renderVals() {
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'expansion-opportunities.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
+  const pumSub = function (c) { return c.pumUp === undefined ? '' : '\u2248 ' + fmt(c.pumUp) + ' PuM at each practice\u2019s own rate' + (c.pumDefault ? ' (' + c.pumDefault + ' at the 8p default)' : ''); };   // extra ACV / (rate x 12), summed per practice
   return __sortTables(this, {
     tx: { lede: isOff ? 'Subscription customers whose report fees have covered the whole subscription since go-live (100% or more), in priority tiers by how far above 100% they are.' : 'Subscription customers whose NHS list is ' + P.pct + '% or more above the size they signed for. A contract review can be raised ' + P.months + ' months after the contract start.',
           count: fmt(rows.length) + ' of ' + fmt(C.over || 0) + ' customers', empty: !rows.length, assessed: fmt(C.customers || 0),
           ovCount: fmt(ovList.length) + ' of ' + fmt(OC.over || 0) + ' practices', ovEmpty: !ovList.length, t1Rule: OP.off1 + '%', t2Rule: OP.off2 + '% to ' + OP.off1 + '%' },
-    kpis: [tile('Customers over ' + P.pct + '%', fmt(C.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers assessed'),
+    kpis: [tile('Estimated extra ACV', gbp(C.uplift || 0), pumSub(C)),
+           tile('Customers over ' + P.pct + '%', fmt(C.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers assessed'),
            tile('Contract review due', fmt(C.due || 0), gbp(C.upliftDue || 0) + ' a year estimated', '#8F1D1A'),
            tile('Waiting out the ' + P.months + ' months', fmt(C.waiting || 0), 'Over ' + P.pct + '%, too soon to review', '#8A3B00'),
-           tile('Size tier moved', fmt(C.moved || 0), 'Now in a larger tier than signed'),
-           tile('Estimated extra ACV', gbp(C.uplift || 0), '')],
+           tile('Size tier moved', fmt(C.moved || 0), 'Now in a larger tier than signed')],
     isGrowth: !isOff, isOffset: isOff, showGrowth: function () { self.setState({ view: 'growth' }); }, showOffset: function () { self.setState({ view: 'offset' }); },
     growthBorder: btn(!isOff)[0], growthBg: btn(!isOff)[1], offsetBorder: btn(isOff)[0], offsetBg: btn(isOff)[1],
-    offKpis: [tile('Practices above 100%', fmt(OC.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers'),
+    offKpis: [tile('Estimated extra ACV', gbp(OC.uplift || 0), pumSub(OC)),
+              tile('Practices above 100%', fmt(OC.over || 0), 'Of ' + fmt(C.customers || 0) + ' subscription customers'),
               trio('By priority', [fmt(OC.t1 || 0), fmt(OC.t2 || 0), fmt(OC.t3 || 0)], [OP.off1 + '%+', OP.off2 + '%+', '100%+'], 'Priority 1, 2 and 3 by fee offset'),
-              tile('Estimated extra ACV', gbp(OC.uplift || 0), ''),
               tile('Fees above the subscription', gbp(OC.surplus || 0), 'Since go-live, across these practices')],
     ovRows: ovList, ovQ: st.ovQ, onOvQuery: function (e) { self.setState({ ovQ: e.target.value }); },
     ovTierOpts: [opt('all', 'Any threshold', st.ovTier), opt('1', TL[1], st.ovTier), opt('2', TL[2], st.ovTier), opt('3', TL[3], st.ovTier)], ovTier: st.ovTier,

@@ -311,7 +311,7 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
   if ((k === 'all' || k === 'sar') && P.expansion) {
     var exX = P.expansion, EXS = (CSS_.expand || {}), off1 = Number(EXS.off1) || 150, off2 = Number(EXS.off2) >= 100 && Number(EXS.off2) < off1 ? Number(EXS.off2) : 125, fee = exX.fee || null, exFd = function (s) { if (!s) return ''; var q = String(s).slice(0, 10).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return Number(q[2]) + ' ' + m[Number(q[1]) - 1] + ' ' + q[0]; };
     var exN = function (x) { return Math.round(x).toLocaleString('en-GB'); }, exGbp = function (x) { return '\u00a3' + exN(x); }, GREY = ['#EEF2F6', '#3D4752'], GREEN = ['#E3F4EE', '#0F5B45'], AMBER = ['#FBE7D5', '#8A3B00'], RED = ['#FBE3E1', '#8F1D1A'];
-    var dRate = function (r) { return r && r > 0 ? [Number(r), false] : [k === 'sar' ? 0.02 : 0.08, true]; };   // the practice's own monthly rate, else the default (2p SAR only, 8p All reports), marked as such
+    var dRate = function (r) { return r && r > 0 ? [Number(r), false] : [k === 'sar' ? 0.05 : 0.08, true]; };   // the practice's own monthly rate, else the default (5p SAR only, 8p All reports), marked as such
     var pumOf = function (up, r) { var q = dRate(r); return [up ? Math.round(up / (q[0] * 12)) : null, q[1]]; };
     var listRate = exX.rate || (exX.arr && exX.base ? exX.arr / exX.base / 12 : null);   // data built before the engine carried these: derived here from the contract figures
     if (exX.status === 'due' && exX.uplift && (exX.pumUp === undefined || exX.pumUp === null)) { var lq = pumOf(exX.uplift, listRate); exX = Object.assign({}, exX, { pumUp: lq[0], rateDefault: lq[1] }); }
@@ -330,12 +330,12 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
     var opps = [];
     if (exX.status === 'due' && exX.uplift) opps.push({ type: 'list size growth', up: exX.uplift, pum: exX.pumUp, dflt: exX.rateDefault });
     if (fee && fee.tier && fee.uplift) opps.push({ type: 'fee offset', up: fee.uplift, pum: fee.pumUp, dflt: fee.rateDefault });
-    if (upOpp) { var uq = pumOf(upDiff * 12, listRate); opps.push({ type: 'upgrade to All reports', up: upDiff * 12, pum: uq[0], dflt: uq[1] }); }
+    if (upOpp) opps.push({ type: 'upgrade to All reports', up: upDiff * 12, pum: null, dflt: false });   // an upgrade adds no patients, so no PuM equivalent
     var listOpp = exX.status === 'due' && !!exX.uplift, feeOpp = !!(fee && fee.tier && fee.uplift);
     var tot = opps.reduce(function (a, o) { return a + o.up; }, 0), pum = opps.reduce(function (a, o) { return a + (o.pum || 0); }, 0), anyD = opps.some(function (o) { return o.dflt; });
-    v.exVerdict = opps.length ? opps.length + (opps.length > 1 ? ' opportunities' : ' opportunity') + ' \u00b7 ' + opps.map(function (o) { return o.type; }).join(' + ') + ' \u00b7 +' + exGbp(tot) + ' a year (\u2248 ' + exN(pum) + ' PuM' + (anyD ? ', ' + (k === 'sar' ? '2p' : '8p') + ' default rate' : '') + ')' : 'No expansion opportunity';
+    v.exVerdict = opps.length ? opps.length + (opps.length > 1 ? ' opportunities' : ' opportunity') + ' \u00b7 ' + opps.map(function (o) { return o.type; }).join(' + ') + ' \u00b7 +' + exGbp(tot) + ' a year' + (opps.some(function (o) { return o.pum !== null; }) ? ' (\u2248 ' + exN(pum) + ' PuM' + (anyD ? ', ' + (k === 'sar' ? '5p' : '8p') + ' default rate' : '') + ')' : '') : 'No expansion opportunity';
     v.exVerdictBg = opps.length ? GREEN[0] : GREY[0]; v.exVerdictFg = opps.length ? GREEN[1] : GREY[1];
-    v.exVerdictTip = opps.length ? 'Extra ACV as patients under management: extra ACV / (the practice\u2019s monthly rate x 12); ' + (k === 'sar' ? '2p' : '8p') + ' where the practice has no rate' : 'No review is due and no fee offset group applies';
+    v.exVerdictTip = opps.length ? 'Extra ACV as patients under management: extra ACV / (the practice\u2019s monthly rate x 12); ' + (k === 'sar' ? '5p' : '8p') + ' where the practice has no rate' : 'No review is due and no fee offset group applies';
     var rate = exX.rate || (fee && fee.rate) || listRate || null;
     v.exMeta = (exX.arr ? exGbp(exX.arr) + ' a year \u00b7 ' : '') + (exX.base ? exN(exX.base) + ' signed \u00b7 ' : '') + (rate ? '\u00a3' + Number(rate).toFixed(2) + ' per patient a month \u00b7 ' : '');
     v.exHref = feeOpp && !listOpp ? 'ExpansionOffset.dc.html' : 'Expansion.dc.html';
@@ -351,9 +351,9 @@ _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
     var fp;
     if (k === 'sar') {
       var lsz = exX.now || exX.base || P.patients || 0;
-      fp = panel('Upgrade to All reports', upOut > 0 ? exN(upOut) + ' outside the plan, last ' + upN + ' months' : 'None outside the plan', upOpp ? GREEN : GREY, upDiff !== null ? '+' + exGbp(upDiff) + ' a month' : '\u2013', '#232A42',
+      fp = panel('Upgrade to All reports', upOut > 0 ? exN(upOut) + ' of ' + exN(upTot) + ' (' + Math.round(upOut / (upTot || 1) * 100) + '%) outside the plan, ' + upN + ' mo' : 'None outside the plan', upOpp ? GREEN : GREY, upDiff !== null ? '+' + exGbp(upDiff * 12) + ' a year' : '\u2013', '#232A42',
         'All reports ' + (P.subAll !== null && P.subAll !== undefined ? exGbp(P.subAll) : '\u2013') + ' vs SAR only ' + (P.subSar !== null && P.subSar !== undefined ? exGbp(P.subSar) : '\u2013') + ' a month' + (lsz ? ' at ' + exN(lsz) + ' patients' : ''),
-        upTot ? upOut / upTot * 100 : 0, upOpp ? '#2A9D8F' : '#9AA3AE', [], upOpp);
+        upTot ? upOut / upTot * 100 : 0, upOpp ? '#2A9D8F' : '#9AA3AE', [mk(0, '0%'), mk(50, '50%'), mk(100, '100%')], upOpp);   // the bar is the share of requests outside the plan
     } else if (!fee || fee.since === null || fee.since === undefined) fp = panel('Fee offset', 'Can\u2019t assess', GREY, '\u2013', '#232A42', 'No subscription cost to cover yet', 0, '#9AA3AE', [], false);
     else {
       var fhi = Math.max((fee.off1 || 150) + 10, fee.since + 5), fpos = function (x) { return x / fhi * 100; };
@@ -1125,8 +1125,8 @@ _FEES_NEW = (
     '<details style="font-size: 13px; color: #3D4752; line-height: 1.55; margin-top: -6px"><summary style="cursor: pointer; font-weight: 600; color: #17808F; min-height: 32px">How this is calculated</summary><p style="margin: 6px 0 0">{{coverCalc}}</p></details></div>\n'
     '<div style="' + _CARD + '; flex: 2 1 380px">'
     '<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">% covered by month</h2><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #6B7689"><span style="display: inline-block; width: 18px; border-top: 2px dashed #3D4752"></span>Dashed line = 100%, fully covered</span></div>\n'
-    '<div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 230px">'
-    '<div style="position: relative; flex: 1 1 auto; min-height: 190px; margin-left: 40px; border-bottom: 1px solid #E3E8EF">'
+    '<div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 150px">'
+    '<div style="position: relative; flex: 1 1 auto; min-height: 120px; margin-left: 40px; border-bottom: 1px solid #E3E8EF">'
     '<div role="img" aria-label="Share of the monthly subscription covered by report fees" style="position: absolute; inset: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 12px; align-items: end"><template data-sc="for" list="{{coverMonths}}" as="m" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-width: 0"><span style="font-size: 12px; font-weight: 600; text-align: center; line-height: 16px">{{m.pct}}</span><div style="height: {{m.h}}%; background: {{m.color}}; border-radius: 4px 4px 0 0"></div></div></template></div>'
     '<div style="position: absolute; left: 0; right: 0; bottom: {{coverLinePct}}%; border-top: 2px dashed #3D4752; z-index: 2; pointer-events: none"></div>'
     '<span style="position: absolute; left: -40px; width: 34px; text-align: right; bottom: calc({{coverLinePct}}% - 8px); font-size: 11px; font-weight: 600; color: #3D4752">100%</span></div>'
@@ -1228,7 +1228,7 @@ def sar_layout(pages):
     if r_div.count("flex: 1 1 300px") != 1 or t_div.count("grid-column: {{taskCol}}") != 1 or y_div.count("flex: 3 1 560px") != 1:
         raise AssertionError("the Portfolio SAR block sizes were not found once")
     req_in_tasks = r_div.replace("flex: 1 1 300px", "grid-column: {{taskCol}}")
-    types_in_req = y_div.replace("flex: 3 1 560px", "flex: 1 1 300px")
+    types_in_req = y_div.replace("flex: 3 1 560px", "flex: 1 1 300px; align-self: flex-start")   # shrinks to its content: no empty space below a short list
     tasks_in_types = t_div.replace("grid-column: {{taskCol}}", "flex: 3 1 560px")
     new_y = open_if % "notSar" + y_div + "</template>" + open_if % "isSar" + tasks_in_types + "</template>"
     new_t = open_if % "notSar" + t_div + "</template>" + open_if % "isSar" + req_in_tasks + "</template>"
@@ -1236,3 +1236,111 @@ def sar_layout(pages):
     t = t[:r0] + new_r + t[r1:ti] + new_t + t[t_end:yi] + new_y + t[y_end:]
     p["tpl"] = t
     p["script"] = sub(p["script"], "isSar: k === 'sar',", "isSar: k === 'sar', notSar: k !== 'sar',", page="Portfolio")
+
+
+def sar_sentence(pages):
+    """SAR only Summary sentence: says "All N were subject access requests; none were other report types" when none are outside the plan, otherwise "N of M were ...; K were other report types, outside the SAR only plan"."""
+    p = pages["Portfolio"]
+    p["tpl"] = sub(p["tpl"], "Only {{sarOct}} was a subject access request: <strong>{{othOct}} were other report types</strong>, which sit outside the SAR only plan.</p>",
+                   "{{sarSentA}} <strong>{{sarSentB}}</strong>{{sarSentC}}</p>", page="Portfolio")
+    p["script"] = sub(p["script"], "v.sarOct = P.sar[o]; v.othOct = P.oth[o];",
+                      "v.sarOct = P.sar[o]; v.othOct = P.oth[o];\n  v.sarSentA = P.oth[o] === 0 ? 'All ' + P.tot[o] + (P.tot[o] === 1 ? ' was a subject access request;' : ' were subject access requests;') : P.sar[o] + ' of ' + P.tot[o] + (P.sar[o] === 1 ? ' was a subject access request;' : ' were subject access requests;');\n"
+                      "  v.sarSentB = P.oth[o] === 0 ? 'none were other report types.' : P.oth[o] + (P.oth[o] === 1 ? ' was another report type' : ' were other report types'); v.sarSentC = P.oth[o] === 0 ? '' : ', outside the SAR only plan.';", page="Portfolio")
+
+
+def deal_links(pages):
+    """Profile Summary, Reports in progress: each deal ID opens that deal in HubSpot (ops portal, deal record) in a new tab; the link was a placeholder to the HubSpot home page."""
+    p = pages["Portfolio"]
+    p["tpl"] = sub(p["tpl"], '<a href="https://app.hubspot.com" style="font-variant-numeric: tabular-nums">{{o.id}}</a>', '<a href="{{o.u}}" target="_blank" rel="noopener" style="font-variant-numeric: tabular-nums">{{o.id}}</a>', page="Portfolio")
+
+
+_TH = '<th scope="col" style="padding: 10px 12px; border-bottom: 1px solid #E3E8EF; font-weight: 600">'
+_TD = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6'
+
+
+def account_details(pages):
+    """Account & health: the Sage customer and supplier codes beside the billing fields, and Service history with live status and start and end dates (churn date for an ended service, renewal date otherwise)."""
+    a = pages["Account"]
+    a["script"] = sub(a["script"], "{ label: 'DD status', v: P.dd || 'Not recorded' },", "{ label: 'DD status', v: P.dd || 'Not recorded' }, { label: 'Sage customer code', v: P.sageCust || 'Not recorded' }, { label: 'Sage supplier code', v: P.sageSupp || 'Not recorded' },", page="Account")
+    a["script"] = sub(a["script"], "churn: h.churn, tag: cur ? 'Current' : 'Converted',", "churn: h.churn, live: h.live === undefined ? '\\u2013' : h.live ? 'Live' : 'Not live', liveBg: h.live ? '#E3F4EE' : '#EEF2F6', liveFg: h.live ? '#0F5B45' : '#3D4752', start: h.start || '\\u2013', end: h.end && h.end !== '\\u2013' ? (h.endLabel ? h.endLabel + ' ' : '') + h.end : '\\u2013', tag: cur ? 'Current' : 'Converted',", page="Account")
+    a["tpl"] = sub(a["tpl"], _TH + "Churn</th></tr></thead>", _TH + "Live</th>" + _TH + "Start</th>" + _TH + "End</th></tr></thead>", page="Account")
+    a["tpl"] = sub(a["tpl"], _TD + '">{{h.churn}}</td></tr>',
+                   _TD + '"><span style="display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{h.liveBg}}; color: {{h.liveFg}}">{{h.live}}</span></td>' + _TD + '; white-space: nowrap">{{h.start}}</td>' + _TD + '; white-space: nowrap">{{h.end}}</td></tr>', page="Account")
+
+
+_PF_SELECT_OLD = ('<label for="{{f.id}}" style="font-size: 12px; font-weight: 600; color: #5B6678">{{f.label}}</label>\n<select id="{{f.id}}" value="{{f.value}}" onChange="{{f.set}}" style="height: 36px; border: 1px solid {{f.border}}; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; background: {{f.bg}}; color: #232A42; min-width: 0">\n'
+                  '<template data-sc="for" list="{{f.opts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></template>\n</select>')
+_PF_SELECT_NEW = ('<span style="font-size: 12px; font-weight: 600; color: #5B6678">{{f.label}}<span style="font-weight: 400"> {{f.count}}</span></span>\n'
+                  '<div role="group" aria-label="{{f.label}}" style="border: 1px solid {{f.border}}; border-radius: 8px; background: {{f.bg}}; max-height: 136px; overflow-y: auto; padding: 4px 8px">'
+                  '<template data-sc="for" list="{{f.opts}}" as="o" hint-placeholder-count="4"><label style="display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: #232A42; cursor: pointer"><input type="checkbox" checked="{{o.on}}" onChange="{{o.toggle}}" style="width: 16px; height: 16px; accent-color: #1F4FB8">{{o.l}}</label></template></div>')
+
+
+def practices_filters(pages):
+    """All practices: every filter takes several values (a practice matches when it has any of them), ICB and Federation join the filters, and the search also finds a PCN (code or name), a federation or an ICB."""
+    p = pages["Practices"]
+    t, s = p["tpl"], p["script"]
+    t = sub(t, _PF_SELECT_OLD, _PF_SELECT_NEW, page="Practices")
+    t = sub(t, 'placeholder="Search practice name or code"', 'placeholder="Search practice, code, PCN, federation or ICB"', page="Practices")
+    s = sub(s, "    fz: { label: 'Freemium pipeline stage', list: true,", "    ib: { label: 'ICB', none: 'No ICB' },\n    fd: { label: 'Federation', list: true },\n    fz: { label: 'Freemium pipeline stage', list: true,", page="Practices")
+    s = sub(s, """  const matches = function (r, k, v) {
+    const d = defs[k]; const x = valOf(r, k);
+    if (d.list) { if (v === '__any') return x && x.length > 0; return !!x && x.indexOf(v) >= 0; }
+    if (v === '__none') return x === null;
+    return String(x) === v;
+  };""", """  const sel = function (k) { const v = st.f[k]; return v === undefined || v === 'All' ? [] : Array.isArray(v) ? v : [v]; };   // a filter holds a list of values (a single value from a drill-down is a list of one)
+  const matchOne = function (r, k, v) {
+    const d = defs[k]; const x = valOf(r, k);
+    if (d.list) { if (v === '__any') return x && x.length > 0; return !!x && x.indexOf(v) >= 0; }
+    if (v === '__none') return x === null;
+    return String(x) === v;
+  };
+  const matches = function (r, k, vs) { return (Array.isArray(vs) ? vs : [vs]).some(function (v) { return matchOne(r, k, v); }); };""", page="Practices")
+    s = sub(s, "const fkeys = Object.keys(st.f).filter(function (k) { return st.f[k] !== undefined && st.f[k] !== 'All'; });", "const fkeys = Object.keys(st.f).filter(function (k) { return sel(k).length > 0; });", page="Practices")
+    s = sub(s, "if (q && r.n.toLowerCase().indexOf(q) < 0 && r.c.toLowerCase().indexOf(q) < 0) return false;",
+            "if (q && [r.n, r.c, r.pc, r.pn, r.ib].concat(r.fd || []).join('\\u0001').toLowerCase().indexOf(q) < 0) return false;   // practice, code, PCN code or name, ICB, federation", page="Practices")
+    s = sub(s, "for (let i = 0; i < fkeys.length; i++) { if (!matches(r, fkeys[i], st.f[fkeys[i]])) return false; }", "for (let i = 0; i < fkeys.length; i++) { if (!matches(r, fkeys[i], sel(fkeys[i]))) return false; }", page="Practices")
+    s = sub(s, "    const opts = [{ v: 'All', l: 'All' }];\n    if (d.any)", "    const opts = [];\n    if (d.any)", page="Practices")
+    i = s.index("  const mkFilter = function (k) {")
+    j = s.index("  const moreKeys")
+    s = s[:i] + """  const mkFilter = function (k) {
+    const cur = sel(k), on = cur.length > 0;
+    return { id: 'pf-' + k, label: defs[k].label, count: on ? '(' + cur.length + ' selected)' : '', border: on ? '#1F4FB8' : '#C5CCD5', bg: on ? '#F5F8FE' : '#FFFFFF',
+      opts: optionsFor(k).map(function (o) { return { v: o.v, l: o.l, on: cur.indexOf(o.v) >= 0, toggle: function () { const n = Object.assign({}, st.f); const a = sel(k).slice(), at = a.indexOf(o.v); if (at >= 0) a.splice(at, 1); else a.push(o.v); if (a.length) n[k] = a; else delete n[k]; self.setState({ f: n, limit: 25 }); } }; }) };
+  };
+  const chips = fkeys.map(function (k) {
+    return { text: defs[k].label + ': ' + sel(k).map(function (v) { return labelFor(k, v); }).join(', '), remove: function () { const n = Object.assign({}, st.f); delete n[k]; self.setState({ f: n, limit: 25 }); } };
+  });
+""" + s[j:]
+    s = sub(s, "allFilters: ['fl','st','m','se','hs','sc','en','pi','ty','ch','ti','fz','fu'].map(mkFilter),", "allFilters: ['fl','st','m','se','ib','fd','hs','sc','en','pi','ty','ch','ti','fz','fu'].map(mkFilter),", page="Practices")
+    p["tpl"], p["script"] = t, s
+
+
+def renewals_and_links(pages):
+    """Overview › Renewals and Churn: the renewals table gains pilot start, reports in the pilot and pilot turnaround; the month charts open All practices at that month; the past-renewal warning links to the practices."""
+    m = pages["Main"]
+    t = m["tpl"]
+    nd = '<td style="padding: 8px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap">{{r.nd}}</td>\n'
+    t = sub(t, nd, nd + '<td style="padding: 8px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap">{{r.ps}}</td>\n<td style="padding: 8px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.prL}}</td>\n<td style="padding: 8px 12px; border-bottom: 1px solid #EEF2F6; text-align: right; font-variant-numeric: tabular-nums">{{r.ptL}}</td>\n', page="Main")
+    old_cols = "".join(f'<col style="width: {w}%">' for w in (24, 10, 10, 13, 15, 10, 9, 9))
+    t = sub(t, old_cols, "".join(f'<col style="width: {w}%">' for w in (18, 8, 8, 8, 6, 7, 10, 11, 8, 8, 8)), page="Main")
+    t = sub(t, "border-collapse: collapse; font-size: 13.5px; min-width: 1000px; table-layout: fixed", "border-collapse: collapse; font-size: 13.5px; min-width: 1200px; table-layout: fixed", page="Main")
+    for lst in ("renewMonths", "churnMonths"):
+        a = t.index('list="{{%s}}" as="m"' % lst)
+        s0 = t.index('<div data-cs-tip="{{m.tip}}" tabindex="0" style="cursor: default; display: flex;', a)
+        e0 = balanced(t, s0, "div")
+        el = t[s0:e0]
+        el = el.replace('<div data-cs-tip="{{m.tip}}" tabindex="0" style="cursor: default; display: flex;', '<a href="Practices.dc.html" onClick="{{m.go}}" data-cs-tip="{{m.tip}}" style="text-decoration: none; color: inherit; cursor: pointer; display: flex;', 1)
+        el = el[:-len("</div>")] + "</a>"
+        t = t[:s0] + el + t[e0:]
+    a = t.index('list="{{h_renewals}}"')
+    b = t.index("</template>", a)
+    t = t[:a] + t[a:b].replace("white-space: nowrap", "white-space: normal; line-height: 1.25") + t[b:]   # long headers (Pilot turnaround) wrap
+    m["tpl"] = t
+    i = t.index("{{tx.pastShow}}")
+    j = t.index("</div>", t.index('role="status"', i))
+    m["tpl"] = t[:j] + ' <a href="Practices.dc.html" onClick="{{pastGo}}" style="font-weight: 600">Show these practices</a>' + t[j:]
+    pr = pages["Practices"]
+    pr["script"] = sub(pr["script"], "    ib: { label: 'ICB', none: 'No ICB' },", "    ib: { label: 'ICB', none: 'No ICB' },\n    rm: { label: 'Renewal month', list: true },\n    rp: { label: 'Renewal date passed', list: true },\n    cm: { label: 'Churned in month', list: true },", page="Practices")
+    pr["script"] = sub(pr["script"], "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; return v; };",
+                       "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; if ((k === 'rm' || k === 'cm') && /^\\d{4}-\\d{2}$/.test(v)) return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(v.slice(5)) - 1] + ' ' + v.slice(0, 4); return v; };", page="Practices")
+    pr["script"] = sub(pr["script"], "allFilters: ['fl','st','m','se','ib','fd',", "allFilters: ['fl','st','m','se','ib','fd','rm','rp','cm',", page="Practices")

@@ -62,14 +62,18 @@ def notice_after_renewal(live):
 
 def renewal_leftovers(live):
     """Live services with no Commercial Model that sit beside a current service (one with a Commercial Model) of the same company: the old Service a renewal left in a live
-    stage when it created a new one. A renewal should extend the existing Service. -> [(old Service row, the current Service row)]"""
+    stage when it created a new one. A renewal should extend the existing Service. Only the same pipeline counts: a Freemium or PAYG service beside the subscription it converted to is not a leftover.
+    -> [(old Service row, the current Service row)]"""
     out = []
     for _, g in live[~live["Company ID"].isin(["", NV])].groupby("Company ID"):
         cur = g[~g["Commercial Model"].isin(["", NV])]
         old = g[g["Commercial Model"].isin(["", NV])]
         if len(cur) and len(old):
             c = cur.sort_values("Contract Start Date _d").iloc[-1]
-            out += [(r, c) for _, r in old.iterrows()]
+            for _, r in old.iterrows():
+                if "Pipeline" in g and (r["Pipeline"] == FREEMIUM_PIPE or r["Pipeline"] != c["Pipeline"]):
+                    continue   # a Freemium or PAYG service beside the subscription it converted to, or a service in another pipeline, is not a renewal's leftover
+                out.append((r, c))
     return out
 
 
