@@ -8,7 +8,7 @@ from src import dashboard_sync as ds
 
 class FakeRest:
     def __init__(self, mode="changes", state=None):
-        self.mode, self.state = mode, state or {"dashboard": "sales_shadow", "last_cut": "2026-11-27T06:00:00+00:00"}
+        self.mode, self.state = mode, state or {"dashboard": "sales", "last_cut": "2026-11-27T06:00:00+00:00"}
         self.runs, self.patches, self.rpcs, self.states = {}, [], [], []
 
     def rpc(self, name, args=None):
@@ -40,28 +40,29 @@ def go(rest, checks, **kw):
     posted, written = [], []
     out = ds.run(rest, lambda r, m, s, i: {"records": {"contacts": 12}, "cut": "2026-12-01T06:15:00+00:00"},
                  lambda r, m: {"datasets": {"deals_won": [1], "leads": [2]}, "checks": checks, "open": []},
-                 lambda d, t: written.append((sorted(d), t)), env=kw.pop("env", {}), now=NOW, post=posted.append, **kw)
+                 lambda d, t: written.append((sorted(d), t)), env=kw.pop("env", {"DASHBOARD_SYNC_PUBLISH": "1"}), now=NOW, post=posted.append, **kw)
     return out, posted, written
 
 
-def test_shadow_by_default_and_live_only_when_switched_on():
-    assert ds.target_dashboard(False) == "sales_shadow" and ds.target_dashboard(True) == "sales"
+def test_nothing_is_published_unless_switched_on_and_the_run_is_recorded_under_the_live_dashboard():
     assert not ds.publish_enabled({}) and not ds.publish_enabled({"DASHBOARD_SYNC_PUBLISH": "0"}) and ds.publish_enabled({"DASHBOARD_SYNC_PUBLISH": "1"})
     rest = FakeRest()
-    out, _, written = go(rest, OK)
-    assert out["dashboard"] == "sales_shadow" and written[0][1] == "sales_shadow"
+    out, posted, written = go(rest, OK, env={})
+    assert out["dashboard"] == "sales" and out["status"] == "ok" and written == [] and out["written"] == 0 and rest.states == [] and "Publishing is switched off" in posted[0]   # pulled, built and checked; nothing written, the cut did not move
     rest = FakeRest(state={"dashboard": "sales", "last_cut": None})
     out, _, written = go(rest, OK, env={"DASHBOARD_SYNC_PUBLISH": "1"})
     assert out["dashboard"] == "sales" and written[0][1] == "sales"
+    out, _, written = go(FakeRest(), OK, env={}, publish_on=True)       # the caller (the Customer Success sync) says publishing is on
+    assert written and written[0][1] == "sales"
 
 
 def test_mode_comes_from_the_database_and_can_be_forced():
-    assert ds.choose_mode(FakeRest("full"), "sales_shadow") == "full"
-    assert ds.choose_mode(FakeRest("full"), "sales_shadow", "changes") == "changes"
+    assert ds.choose_mode(FakeRest("full"), "sales") == "full"
+    assert ds.choose_mode(FakeRest("full"), "sales", "changes") == "changes"
     with pytest.raises(ValueError):
-        ds.choose_mode(FakeRest(), "sales_shadow", "weekly")
+        ds.choose_mode(FakeRest(), "sales", "weekly")
     with pytest.raises(RuntimeError):
-        ds.choose_mode(FakeRest("sometimes"), "sales_shadow")
+        ds.choose_mode(FakeRest("sometimes"), "sales")
     assert go(FakeRest("changes"), OK, env={"DASHBOARD_SYNC_MODE": "full"})[0]["mode"] == "full"
 
 
@@ -85,17 +86,17 @@ def test_92_of_93_publishes_nothing_and_keeps_the_previous_datasets():
 def test_a_good_run_publishes_moves_the_cut_and_records_the_report():
     rest = FakeRest("changes")
     out, posted, written = go(rest, OK)
-    assert out["status"] == "ok" and out["written"] == 2 and written == [(["deals_won", "leads"], "sales_shadow")]
+    assert out["status"] == "ok" and out["written"] == 2 and written == [(["deals_won", "leads"], "sales")]
     assert rest.states[0]["last_cut"] == "2026-12-01T06:15:00+00:00"
     run = rest.runs[1]
     assert run["status"] == "ok" and run["checks_total"] == 93 and run["report"] == posted[0] and datetime.fromisoformat(run["finished_at"]) >= NOW and run["records"] == {"contacts": 12}   # finished at or after the start
-    assert ("dashboard_sync_prune", {"p_dashboard": "sales_shadow", "p_run": 1}) not in rest.rpcs   # only a full run prunes
+    assert ("dashboard_sync_prune", {"p_dashboard": "sales", "p_run": 1}) not in rest.rpcs   # only a full run prunes
 
 
 def test_a_full_run_prunes_records_hubspot_no_longer_has():
     rest = FakeRest("full")
     go(rest, OK)
-    assert ("dashboard_sync_prune", {"p_dashboard": "sales_shadow", "p_run": 1}) in rest.rpcs
+    assert ("dashboard_sync_prune", {"p_dashboard": "sales", "p_run": 1}) in rest.rpcs
 
 
 def test_an_error_publishes_nothing_alerts_and_marks_the_run_failed(monkeypatch):
@@ -112,7 +113,7 @@ def test_an_error_publishes_nothing_alerts_and_marks_the_run_failed(monkeypatch)
 
 
 def test_the_report_has_checks_changes_and_open_items():
-    t = ds.report_text("sales_shadow", "changes", "ok", 93, 93, {"deals": 4, "contacts": 120}, 12, ["2 leads have no contact"], 7)
+    t = ds.report_text("sales", "changes", "ok", 93, 93, {"deals": 4, "contacts": 120}, 12, ["2 leads have no contact"], 7)
     assert "run #7" in t and "Checks: 93 of 93 agree" in t and "contacts 120, deals 4" in t and "Datasets written: 12" in t and "- 2 leads have no contact" in t
 
 
@@ -126,29 +127,14 @@ def test_the_current_run_is_added_before_publishing_and_only_when_the_gate_passe
         return {"datasets": {"deals_won": {"x": 1}, "sync_runs": [{"id": "2026-11-18-build", "at": "2026-11-18 10:38"}]}, "checks": [{"agree": ok}] * 2, "open": []}
     seen = {}
     rest = FakeRest()
-    out = ds.run(rest, lambda r, m, s, i: {"records": {"contact": 5, "api_calls": 9}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
+    out = ds.run(rest, lambda r, m, s, i: {"records": {"contact": 5, "api_calls": 9}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "1"}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
     rows = seen["d"]["sync_runs"]
     assert out["status"] == "ok" and [r["id"] for r in rows] == ["2026-11-18-build", "2026-12-01"]
     assert rows[-1]["at"] == "2026-12-01 06:15" and rows[-1]["pass"] == 2 and rows[-1]["total"] == 2 and rows[-1]["calls"] == 9 and "Checks: 2 of 2 agree" in rows[-1]["note"]
     # a failing gate publishes nothing and adds nothing
     seen.clear()
-    out = ds.run(FakeRest(), lambda r, m, s, i: {"records": {}, "cut": "c"}, lambda r, m: build(r, m, False), lambda d, t: seen.update(d=d), env={}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
+    out = ds.run(FakeRest(), lambda r, m, s, i: {"records": {}, "cut": "c"}, lambda r, m: build(r, m, False), lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "1"}, now=datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc), add_run=SB.add_current_run)
     assert out["status"] == "checks_failed" and not seen
-
-
-def test_a_failed_build_is_kept_in_the_shadow_for_inspection_only_when_asked():
-    def build(rest, mode):
-        return {"datasets": {"a": 1}, "checks": [{"agree": True}, {"agree": False, "name": "x", "hubspot": 1, "dashboard": 2}], "open": []}
-    seen = {}
-    pull = lambda r, m, s, i: {"records": {}, "cut": "c"}  # noqa: E731
-    rest = FakeRest()
-    out = ds.run(rest, pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_KEEP_FAILED": "1"})
-    assert out["status"] == "checks_failed" and seen["d"] == {"a": 1} and not rest.states   # written to the shadow, the cut did not move
-    seen.clear()
-    ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={})
-    assert not seen
-    ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_KEEP_FAILED": "1", "DASHBOARD_SYNC_PUBLISH": "1"})
-    assert not seen   # never for the live dashboard
 
 
 def test_every_check_must_agree_including_the_two_event_checks():
@@ -167,7 +153,7 @@ def test_a_slack_failure_never_changes_how_the_run_is_recorded():
         raise RuntimeError("Slack rejected the message: invalid_auth")
     seen = {}
     rest = FakeRest()
-    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=bad_post)
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "1"}, post=bad_post)
     assert out["status"] == "ok" and seen["d"] == {"a": 1} and rest.runs[1]["status"] == "ok"
 
 
@@ -217,7 +203,7 @@ def test_a_failed_run_records_where_it_stopped_without_any_data():
     def build(rest, mode):
         raise KeyError("123")
     rest = FakeRest()
-    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "1"}, post=lambda t: None)
     assert out["status"] == "failed" and out["error"].startswith("KeyError: '123' (at test_dashboard_sync.py:")
 
 
@@ -232,7 +218,7 @@ def test_a_failed_gate_is_settled_by_reading_what_changed_and_building_again():
         calls["build"] += 1
         return {"datasets": {"a": 1}, "checks": [{"agree": calls["build"] >= 2, "name": "Deliverable contacts"}], "open": []}
     seen = {}
-    out = ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    out = ds.run(FakeRest(), pull, build, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "1"}, post=lambda t: None)
     assert out["status"] == "ok" and seen["d"] == {"a": 1}
     assert len(calls["pull"]) == 2 and calls["pull"][1] == ("changes", "cut1")   # the second read is a changes read that starts from the first pull's cut
     # a check that never agrees is retried twice and then still blocks the publish
@@ -243,7 +229,7 @@ def test_a_failed_gate_is_settled_by_reading_what_changed_and_building_again():
         return {"datasets": {"a": 1}, "checks": [{"agree": False, "name": "Closed-won deals"}], "open": []}
     rest = FakeRest()
     seen.clear()
-    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build_bad, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "0"}, post=lambda t: None)
+    out = ds.run(rest, lambda r, m, s, i: {"records": {}, "cut": "c"}, build_bad, lambda d, t: seen.update(d=d), env={"DASHBOARD_SYNC_PUBLISH": "1"}, post=lambda t: None)
     assert out["status"] == "checks_failed" and calls2["build"] == 3 and not seen and "still did not agree" in rest.runs[1]["report"]
 
 
@@ -261,7 +247,7 @@ def test_a_run_records_how_long_it_took(monkeypatch):
         return {"datasets": {"a": 1}, "checks": [{"agree": True}], "open": []}
     rest = FakeRest()
     start = datetime(2026, 12, 1, 6, 15, tzinfo=timezone.utc)
-    ds.run(rest, pull, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "0"}, now=start, post=lambda t: None)
+    ds.run(rest, pull, build, lambda d, t: None, env={"DASHBOARD_SYNC_PUBLISH": "1"}, now=start, post=lambda t: None)
     r = rest.runs[1]
     assert (datetime.fromisoformat(r["finished_at"]) - start).total_seconds() == 320
 

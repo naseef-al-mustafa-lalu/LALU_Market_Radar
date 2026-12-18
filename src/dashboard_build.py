@@ -92,8 +92,8 @@ def write_pulls(snap, labels, d, PW, SB):
 
 def build_datasets(rest, mode, hub=None, today=None, workdir=None, target=None):
     """-> {'datasets': {name: payload}, 'checks': [...], 'open': [...]} for dashboard_sync.run."""
-    from .dashboard_sync import publish_enabled, target_dashboard
-    target = target or target_dashboard(publish_enabled(os.environ))
+    from .dashboard_sync import LIVE
+    target = target or LIVE
     workdir = workdir or tempfile.mkdtemp(prefix="dashsync_")
     today = today or datetime.now(timezone.utc).date()
     AG, gate, PL, PW, SB, SY = _tools(workdir)

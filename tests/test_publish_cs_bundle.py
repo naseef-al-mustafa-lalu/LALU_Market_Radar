@@ -63,11 +63,11 @@ def test_the_committed_bundle_passes_its_own_checks_and_holds_no_data():
     assert pub.check_bundle(b) is None and b["data"] == "datasets"
 
 
-def test_the_preview_copy_is_published_without_a_backup_and_may_start_empty():
-    r = Rest()
-    r.ds = {}
-    ok, lines = pub.run(r, GOOD, True, dashboard="cs_shadow")
-    assert ok and r.ds[("cs_shadow", "_dc")]["version"] == 1 and r.ds[("cs_shadow", "_dc")]["payload"] == GOOD and r.kv == {} and all(c[0] != "rpc" for c in r.calls)
+def test_the_live_bundle_is_backed_up_first_and_there_is_nothing_to_publish_over_without_a_live_row():
     r = Rest()
     ok, _ = pub.run(r, GOOD, True)
-    assert ok and ("cs", "_dc") in r.ds        # the live default still backs up first
+    assert ok and ("cs", "_dc") in r.ds        # backs up first
+    r = Rest()
+    r.ds = {}
+    ok, lines = pub.run(r, GOOD, True)
+    assert not ok and "no live _dc row" in lines[0] and r.calls == []

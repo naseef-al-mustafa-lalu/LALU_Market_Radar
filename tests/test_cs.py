@@ -187,7 +187,7 @@ def run_sync(rest, ops, sales, now):
     def guard(m):
         return GuardedHub(ops, "ops", m)
     return dashboard_sync.run(rest, lambda r, mode, state, run_id: P.pull(r, mode, dict(state, dashboard="cs_shadow"), run_id, GuardedHub(ops, "ops"), GuardedHub(sales, "sales"), now=now, guard=guard),
-                              lambda r, mode: cs_sync.build(r, mode, "cs_shadow", now=now), lambda ds, tgt: cs_sync.publish(ds, tgt, rest), dashboard="cs_shadow", env={}, now=now, post=lambda t: None)
+                              lambda r, mode: cs_sync.build(r, mode, "cs_shadow", now=now), lambda ds, tgt: cs_sync.publish(ds, tgt, rest), dashboard="cs_shadow", env={}, now=now, post=lambda t: None, publish_on=True)
 
 
 def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
@@ -198,7 +198,7 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     out = run_sync(rest, ops, sales, now)
     assert out["status"] == "ok", out
     pub = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
-    assert {"meta", "overview", "practices", "conversion", "p_A10001", "p_A10002", "_dc", "settings"} <= set(pub)
+    assert {"meta", "overview", "practices", "conversion", "p_A10001", "p_A10002"} <= set(pub)
     assert pub["meta"]["month"] == "2026-10"
     mo = pub["monthly"]["by"]["2026-10"]                                       # the Period dropdown's figures for the latest month agree with the overview
     assert mo["c"]["monthReports"] == 2 and mo["c"]["net"] == 30 and mo["kpis"][0]["value"] == pub["overview"]["kpis"][0]["value"]

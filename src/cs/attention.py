@@ -1,7 +1,7 @@
 """Needs-attention reasons and data quality checks (Calculations sheet), with the thresholds from the team's settings."""
 import pandas as pd
 
-from .figures import reports
+from .figures import live_service, reports
 from .rules import BREACH_SIG, FREEMIUM_PIPE, LEAVING, MODEL_RANK, ENDED, NOTICE_STAGE, NV, PILOT, REP, money
 
 REASONS = ["Notice date soon", "Notice date passed", "Renewal due", "Volume drop", "Backlog", "Breaching freemium", "Pilot ending", "Pilot overdue",
@@ -124,9 +124,9 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=Non
     out["Reporting practice not in Commercial"] = [(k[0], k[1], "%d report deals in %d under practice code %s, which has no company in the Commercial (sales) portal, so its name comes from the NHS list" % (n, year, k[2]), int(n), "Company", 2)
                                                    for k, n in nc.items()]
     if merged_ids:
-        on = live[live["Company ID"].isin(set(merged_ids))]   # the company Atlas files the service under (its practice), not every company it is linked to
+        on = s[live_service(s) & s["Company ID"].isin(set(merged_ids))]   # Live Service? = true (as PuM and the "not live" rule), whatever the stage; the company Atlas files the service under (its practice), not every company it is linked to
         out["Live service on a Merged/Closed company"] = [(r["Service ID"], r["Company"] if r["Company"] not in ("", NV) else r["Name"], "A live service (%s) is filed under a company whose lifecycle stage is Merged/Closed" % r["stage"], 1, "Service", 2)
-                                                          for _, r in on.iterrows()]   # a Ceased Contract service on such a company is expected: not live, so no row
+                                                          for _, r in on.iterrows()]   # a service with Live Service? = false on such a company is expected, so no row
     if areas:   # a deal linked to two NHS practices in different areas (ICB; Wales, Scotland and the like are their own area); a non-NHS code is left out
         from itertools import combinations
         rp = d[d["bucket"].isin(REP) & (d["created"].dt.year == year) & (d["practice"] != "")].drop_duplicates(["Deal ID", "Company ID"])

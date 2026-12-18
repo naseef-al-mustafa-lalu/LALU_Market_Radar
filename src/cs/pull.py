@@ -454,10 +454,10 @@ def read_open_old(hub, P, keep_pl, open_ids, deal_props, start_ms):
 
 
 def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
-    """The `pull` of dashboard_sync.run for dashboard state['dashboard'] ('cs' or 'cs_shadow'). hub_ops / hub_sales are GuardedHub clients
+    """The `pull` of dashboard_sync.run for dashboard state['dashboard'] ('cs'). hub_ops / hub_sales are GuardedHub clients
     (guard(props_map) re-wraps the ops one once its properties are resolved)."""
     now = now or datetime.now(timezone.utc)
-    dashboard = state.get("dashboard") or "cs_shadow"
+    dashboard = state.get("dashboard") or "cs"
     notes, counts = [], {}
     steps, mark = [], [time.monotonic(), 0]
 
