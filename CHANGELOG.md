@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Dashboard syncs: the Monday full rebuild runs once (migration 170). A Monday run is full only when the last full run was before today (UK time), so the later Monday runs and retries after a successful full run are changes-only; a failed full run is still retried as full.
+
+## Unreleased
 - Customer Success Data quality: "Live service on a Merged/Closed company" counts a service as live by Live Service? (`live_service` = true), not by stage, the same as PuM by product and "Service not live but stage still open".
 - Sync: with the publish variable off (DASHBOARD_SYNC_PUBLISH for Sales, CS_SYNC_PUBLISH for Customer Success) the run still pulls, builds and checks but publishes nothing and moves no cut; the `sales_shadow` and `cs_shadow` fallbacks are gone, so runs are always recorded under `sales` and `cs`. Removed the unused `task_routes`, `merged_closed` and `conv_stage_order` options of the CS build (and `with_merged_closed`, `with_routes`), the shadow-copy branch of the CS publish, `DASHBOARD_SYNC_KEEP_FAILED`, and the `dashboard` input of the Publish CS bundle workflow (it publishes `cs` only).
 
