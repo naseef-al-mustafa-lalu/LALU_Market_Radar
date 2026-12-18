@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages, quick wins: Overview Next scrolls to top; removed the Reports no-report-type note and the ReportMix "Grouped as in the freemium workbook" text; Data quality tile buttons aligned; Revenue "100% = fully covered" moved to a legend; Fee offset table fixed column widths; Fee-paying share chart fills its tile; smaller Practice export tick boxes.
+
+## Unreleased
 - Main HubSpot sync, subscription lookup: a cache of verified subscribed addresses (one kv_state row, `subscription_sync_cache`, a hash of each address and the time) and a measurement, in shadow mode (behaviour unchanged). Every full lookup records, as counts in the run summary (`subscription_cache`), how many lookups the cache would have skipped and how many of those had really changed (`missed_status_changes`). The incremental run is off until the repository variable `SUBSCRIPTION_INCREMENTAL` is 1: it leaves out only addresses that are cached subscribed, unchanged, verified in the last 8 days and still SUBSCRIBED in Atlas; Monday and an empty cache look everyone up. Opt-outs never depend on the cache (the contact-state step just before reads every contact's flags fresh).
 
 ## Unreleased

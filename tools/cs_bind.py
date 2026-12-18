@@ -822,6 +822,33 @@ def practice_revenue(pages):
     sub("Finance", "tpl", "</span>Net revenue</span>", "</span>Net practice revenue</span>")
 
 
+def quick_wins(pages):
+    """The first batch of the CS page feedback (text and layout only): two explanatory texts removed, the Services tile button on the same line as the others, the 'Covered each month' legend moved off the bars,
+    the Fee-paying share chart filling its tile (bar heights and the minimum line as shares of the chart), and shorter Practice export rows."""
+    def sub(page, part, old, new, n=1):
+        s = pages[page][part]
+        if s.count(old) != n:
+            raise AssertionError(f"{page} {part}: expected {n} of {old[:70]!r}, found {s.count(old)}")
+        pages[page][part] = s.replace(old, new)
+    sub("Main", "tpl", '<p style="margin: 0; font-size: 12px; color: #5B6678">{{tx.noType}}</p>', '')
+    sub("ReportMix", "tpl", '<p style="margin: 0; font-size: 12px; color: #5B6678">Grouped as in the freemium workbook. Click a bar on the live dashboard to filter the page.</p>', '')
+    sub("Main", "tpl", 'align-self: flex-start; margin-top: 4px; height: 32px', 'align-self: flex-start; margin-top: auto; height: 32px')   # the button sits at the foot of its tile, so tiles in a row line up
+    sub("Finance", "tpl", '<span style="position: absolute; right: 0; bottom: {{coverLineLabel}}px; font-size: 11px; font-weight: 600; color: #3D4752">100% = fully covered</span>', '')
+    sub("Finance", "tpl", '<h3 style="margin: 0; font-size: 15px">Covered each month</h3>',
+        '<h3 style="margin: 0; font-size: 15px">Covered each month</h3><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #5B6678"><span style="display: inline-block; width: 18px; border-top: 2px dashed #8A949E"></span>100% = fully covered</span>')
+    sub("Settings", "tpl", 'width: 40px; height: 40px; cursor: pointer', 'width: 32px; height: 32px; cursor: pointer')
+    # Fee-paying share by month: fills the tile; the bars and the minimum line are shares of the chart height (a 14px value label sits above each bar)
+    sub("ReportMix", "tpl", '<div style="position: relative"><div role="img" aria-label="Fee-paying share by month"',
+        '<div style="position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 200px"><div role="img" aria-label="Fee-paying share by month"', 2)
+    sub("ReportMix", "tpl", 'gap: 8px; align-items: end; height: 200px; border-bottom: 1px solid #E3E8EF"><template data-sc="for" list="{{feeBars}}"',
+        'gap: 8px; align-items: stretch; flex: 1 1 auto; min-height: 200px; border-bottom: 1px solid #E3E8EF"><template data-sc="for" list="{{feeBars}}"', 2)
+    sub("ReportMix", "tpl", '<span style="font-size: 11px; text-align: center; font-weight: 600">{{b.v}}</span><div style="height: {{b.h}}px; background: {{b.color}}; border-radius: 4px 4px 0 0"></div>',
+        '<span style="font-size: 11px; line-height: 14px; height: 14px; text-align: center; font-weight: 600; align-self: center; position: relative; z-index: 1; background: #FFFFFF; padding: 0 3px">{{b.v}}</span><div style="height: calc({{b.pct}} * (100% - 17px) / 100); background: {{b.color}}; border-radius: 4px 4px 0 0"></div>', 2)
+    sub("ReportMix", "tpl", 'bottom: {{minLine}}px; border-top: 2px dashed #8A3B00', 'bottom: calc({{minPct}} * (100% - 17px) / 100 + 1px); border-top: 2px dashed #8A3B00')
+    sub("ReportMix", "tpl", 'bottom: {{minLabel}}px; font-size: 11px', 'bottom: calc({{minPct}} * (100% - 17px) / 100 + 4px); font-size: 11px')
+    sub("ReportMix", "script", "v.minLabel = v.minLine + 3;", "v.minLabel = v.minLine + 3; v.feeBars.forEach(function (b, i) { b.pct = P.fee[i] ? Math.max(1, P.fee[i] / feeTop * 100) : 0; }); v.minPct = Math.min(100, (CSS_.minShare || 60) / feeTop * 100);")
+
+
 def no_reports_wording(pages):
     for page, part, old, new in NO_REPORTS:
         s = pages[page][part]

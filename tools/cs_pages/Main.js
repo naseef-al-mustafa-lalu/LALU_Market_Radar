@@ -69,7 +69,6 @@ renderVals() {
       lastSync: 'Last sync ' + (M.todayLabel || ''), period: M.monthLabel || '', quarter: M.quarter || '', pumCos: fmt((O.pum || {}).companies),
       curShort: selShort, prevLabel: M.prevShort ? 'vs ' + M.prevShort : '', periodLabel: M.monthLabel || '', monthReports: fmt(C.monthReports), monthChg: (O.kpis && O.kpis[0] ? (O.kpis[0].sub.match(/\(([^)]*)\)/) || ['', ''])[1] : ''), gross: gbp(C.gross || 0), credit: 'Credit notes ' + gbp(C.credit || 0),
       net: 'Net ' + gbp(C.net || 0), grossPrev: (M.prevShort || '') + ' gross ' + gbp(C.grossPrev || 0),
-      noType: 'Click a report type to see which practices send it. ' + fmt(C.noType) + ' ' + (M.monthName || '') + ' reports have no report type recorded.',
       hsSub: fmt(C.services) + ' services · today', scSub: fmt(C.scored) + ' scored · today', hsStatus: 'Customer Health Score status · ' + fmt(C.services) + ' services', atRisk: fmt(C.atRiskStatus), notScored: fmt(C.notScored), scored: 'Customer Health Score · ' + fmt(C.scored) + ' scored',
       pilotStages: 'Current stage of the ' + fmt(C.pilotEntered) + ' services that entered the 90-day pilot', pilotAcross: 'Across the ' + fmt(C.pilotEntered) + ' services that entered the pilot',
       renewNote: (C.renewNoDecision === C.renewals ? 'None of the ' + C.renewals + ' has a renewal decision recorded (Contract Renewal is blank)' : (C.renewals - C.renewNoDecision) + ' of the ' + C.renewals + ' have a renewal decision recorded')
@@ -147,7 +146,7 @@ renderVals() {
     }),
     hasNext: this.state.tab !== 'data',
     nextLabel: { summary: 'Reports', reports: 'Customers & health', customers: 'Pilots & Retention', retention: 'Data quality', data: '' }[this.state.tab],
-    goNext: function () { self.setState({ tab: { summary: 'reports', reports: 'customers', customers: 'retention', retention: 'data', data: 'data' }[self.state.tab] }); },
+    goNext: function () { self.setState({ tab: { summary: 'reports', reports: 'customers', customers: 'retention', retention: 'data', data: 'data' }[self.state.tab] }); const top = function () { try { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) {} }; top(); setTimeout(top, 0); },   // the next page opens at its top
     months: lab.map(function (l, i) {
       const shown = typeSeries.filter(function (t) { return !hidden[t[0]]; });
       const totals = lab.map(function (x, j) { return shown.reduce(function (a, t) { return a + t[2][j]; }, 0); });
