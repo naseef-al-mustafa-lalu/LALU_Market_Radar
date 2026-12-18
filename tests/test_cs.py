@@ -737,6 +737,10 @@ def test_contact_company_names_are_compared_with_the_linked_practice():
     assert attention.names_differ("Hastings &amp; Rother Healthcare", "Hastings & Rother Healthcare") is False
     assert attention.names_differ("Brynteg Surgery", "Brynteg Medical Practice") is False                    # the same distinctive word
     assert attention.names_differ("", "Elm House Surgery") is False and attention.names_differ("Cator Medical Centre", "") is False
+    assert attention.names_differ("Catherdaral medical group", "Cathedral Medical Group") is False             # a typo: within an edit distance of 2
+    assert attention.names_differ("Granville Medicacal Centre", "Granville Medical Centre") is False
+    assert attention.names_differ("Cator Medical Centre", "Cathedral Medical Group") is True                  # a different practice with a similar start
+    assert attention.names_differ("glastonbury health centre", "Millbrook Surgery, Castle Cary") is True
     live = pd.DataFrame({"Company": ["Elm House Surgery", "Elm House Surgery", "Other Practice"],
                          "Contacts": [[{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}, {"id": "8", "name": "Sam", "email": "s@x.nhs", "company": "Elm House"}],
                                       [{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}], []]})

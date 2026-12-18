@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Data quality "Contact's company name doesn't match their linked practice": a typo no longer counts as a different practice (a word within an edit distance of 2, or about 80% similar, of a word in the practice's name matches).
+
+## Unreleased
 - Tasks and the profile's Tasks tile: the practice is always the one the task's links give; the contact is the linked HubSpot contact if there is one, otherwise the name and email from the task's notes, labelled "from task notes" (the notes' Practice line is not used). Data quality: "Task notes name a different practice" is replaced by "Contact's company name doesn't match their linked practice": the contacts linked to a live service whose free-text Company name shares no significant word with the service's company, one row per contact, opening the contact record, so the text field can be fixed at the source. The sync now also reads each service's contacts (services -> contacts association and the contact's name, email and Company name: added to the HubSpot read allowlist). Needs a CS sync.
 
 ## Unreleased
