@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages (layout, no sync): a styled hover box (instant, works on tap, Esc closes) replaces the native tooltip on the profile's Reports submitted by month, the Overview renewals and churn month charts and the report-type chart; SAR only profiles: Requests outside the plan, Tasks and Report types change places; SAR only Expansion tile: Fee offset is replaced by "Upgrade to All reports" (reports outside the plan in the last months of data, subscription difference at the list size) and the default PuM rate is 2p for SAR only (8p All reports), marked as the default.
+
+## Unreleased
 - CS pages (layout, no sync): Account & health › Expansion replaces "Contract size and expansion" (verdict pill, contract line with a link to Expansion, List size growth and Fee offset panels with status pills and threshold bars; thresholds from Settings, PuM at the practice's own rate else 8p marked, derived on the page from the data already synced). Revenue › Report fees vs subscription is two tiles with the widths of the row below: the cards (November, Since go-live, projection; whole pounds, "subscription"), the talking point and how it is calculated on the left, and "% covered by month" on the right (fills the tile, bar heights a share of the plot with headroom, dashed 100% line over the bars). The chart says when it shows fewer months than since go-live.
 
 ## Unreleased
