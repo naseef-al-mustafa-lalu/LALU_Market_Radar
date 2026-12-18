@@ -170,6 +170,7 @@
     if (row) profileCache[code] = row.payload;
     return row ? row.payload : null;
   }
+  window.__csOpenTask = function (id) { post({ type: 'open-task', id: String(id) }); };   // a task title on a profile opens that task's side panel in Atlas › Tasks
   window.__csPractice = function (code) { CODE = code; try { localStorage.setItem('csmPractice', code); } catch (e) { /* private mode */ } };
   const V2 = () => BUNDLE && BUNDLE.version >= 2;
   const EXPORT_OF = { free: 'ExportFreemium', payg: 'ExportPayg', all: 'Export', sar: 'ExportSar', none: 'Export' };

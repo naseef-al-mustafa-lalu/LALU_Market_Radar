@@ -656,6 +656,9 @@ def test_practice_tasks_follow_company_then_service_then_deal_then_contact_never
     assert r["matched"] == 4 and r["total"] == 5 and r["routes"] == {"company": 1, "service": 1, "deal": 1, "contact": 1} and [t["id"] for t in r["unlinked"]] == ["5"]
     assert [t["t"] for t in out["p_A10001"]["tasks"]] == ["Open title", "t1"] and out["p_A10001"]["tasks"][0]["x"] is True
     assert [t["t"] for t in out["p_A10002"]["tasks"]] == ["t3", "t4"]
+    r2 = work.attach_practice_tasks(out, tasks, portals={"sales": "111"})
+    assert out["p_A10001"]["tasks"][0]["i"] == "2" and out["p_A10001"]["tasks"][0]["u"] == "https://app.hubspot.com/contacts/111/record/0-27/2"   # each task carries its HubSpot ID and the link to it
+    assert work.attach_practice_tasks(out, tasks)["matched"] == r2["matched"] and out["p_A10001"]["tasks"][0]["u"] == ""
 
 
 def test_unlinked_tasks_become_one_data_quality_issue_that_opens_the_task():

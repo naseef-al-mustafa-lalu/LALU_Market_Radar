@@ -189,7 +189,13 @@ def _norm_practice(n):
 ROUTES = ("company", "service", "deal", "contact")
 
 
-def attach_practice_tasks(out, tasks, cap=40):
+def task_url(portals, task_id):
+    """The HubSpot record of a CS task (sales portal, task object), as the Data quality rows build theirs; '' when the portal id is not known."""
+    sales = (portals or {}).get("sales")
+    return f"https://app.hubspot.com/contacts/{sales}/record/0-27/{task_id}" if sales and task_id else ""
+
+
+def attach_practice_tasks(out, tasks, cap=40, portals=None):
     """Each practice profile (out['p_<code>']) gets the CS tasks linked to it: open first (soonest due), then completed (latest first).
     A task reaches a practice through its HubSpot associations, in this order, the first that gives a practice: its company, its service's company, its deal's company,
     its contact's primary company (each company's practice code, branch codes rolled up). No name is ever matched.
@@ -211,6 +217,6 @@ def attach_practice_tasks(out, tasks, cap=40):
         ts = mine.get(name[2:], [])
         op = sorted((t for t in ts if t["open"]), key=lambda t: t["due"] or "9999")
         done = sorted((t for t in ts if not t["open"]), key=lambda t: t["completed"] or t["due"] or "", reverse=True)
-        prof["tasks"] = [{"t": t["step"] or t["title"], "d": (t["due"] or "")[:10], "o": t["owner"], "s": t["status"] or ("Open" if t["open"] else "Completed"), "x": bool(t["open"]), "p": t["priority"], "f": t["flow"]}
+        prof["tasks"] = [{"t": t["step"] or t["title"], "d": (t["due"] or "")[:10], "o": t["owner"], "s": t["status"] or ("Open" if t["open"] else "Completed"), "x": bool(t["open"]), "p": t["priority"], "f": t["flow"], "i": t["id"], "u": task_url(portals, t["id"])}
                          for t in (op + done)[:cap]]
     return {"matched": len(used), "total": len(tasks), "routes": {r: sum(1 for v in used.values() if v == r) for r in ROUTES}, "unlinked": [t for t in tasks if t["id"] not in used]}

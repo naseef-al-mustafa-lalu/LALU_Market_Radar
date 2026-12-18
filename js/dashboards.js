@@ -192,6 +192,7 @@ window.addEventListener("message", e => {
   if (e.data.type === "ready" && e.data.dashboard === "cs" && csPendingPractice) { const f = dbFrames.cs, n = csPendingPractice; csPendingPractice = ""; delete dbPending.cs; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "open-practice", name: n }, location.origin); }
   if (e.data.type === "ready" && dbPending[e.data.dashboard]) { const pg = dbPending[e.data.dashboard]; delete dbPending[e.data.dashboard]; const f = dbFrames[e.data.dashboard]; if (f && f.contentWindow) f.contentWindow.postMessage({ type: "merge-params", params: { tab: pg } }, location.origin); }
   if (e.data.type === "open-settings" && typeof openSettings === "function") { openSettings(e.data.scope); return; }
+  if (e.data.type === "open-task" && typeof tkOpenTask === "function") { tkOpenTask(e.data.id); return; }   // a task on a CS profile: Atlas › Tasks with its side panel open
   if (e.data.type === "sections" && !e.data.solo) {
     dbSections[e.data.dashboard] = { list: e.data.list || [], current: e.data.current, kind: e.data.kind, badges: e.data.badges, sample: e.data.sample };
     if (e.data.dashboard === dbCurrent && currentTab === "dashboards") dbStrip();

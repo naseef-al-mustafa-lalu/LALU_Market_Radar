@@ -35,8 +35,14 @@ const tkFmt = (iso, time) => { if (!iso) return "–"; const d = new Date(iso), 
 const tkInitials = (n) => (n || "?").split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 const tkMe = () => { const em = (ACCESS && ACCESS.email) || ""; const nm = em.split("@")[0].split(/[._-]+/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" "); return TK.all.some((t) => t.owner === nm) ? nm : ""; };
 
+let tkPendingOpen = "";
+function tkOpenTask(id) {   // from a profile's Tasks tile: Tasks, with that task's side panel open (once the tasks are loaded)
+  tkPendingOpen = String(id); showTab("tasks");
+  if (TK.loaded) { renderTasks(); tkOpenPending(); }
+}
+function tkOpenPending() { if (!tkPendingOpen) return; const id = tkPendingOpen; tkPendingOpen = ""; if (TK.all.some((x) => x.id === id)) tkDetail(id); }
 async function loadTasks() {
-  if (TK.loaded) return renderTasks();
+  if (TK.loaded) { renderTasks(); return tkOpenPending(); }
   document.getElementById("tk-body").innerHTML = '<div class="tk-empty">Loading tasks…</div>';
   try {
     const { data, error } = await db.from("dashboard_datasets").select("name,payload,updated_at").eq("dashboard", "cs");
@@ -45,7 +51,7 @@ async function loadTasks() {
     TK.all = row ? row.payload.tasks || [] : []; TK.exported = row ? row.payload.exported : ""; TK.synced = row ? row.payload.synced || "" : ""; TK.loaded = true;
     if (!row) TK.error = "No tasks have been published yet.";
   } catch (e) { TK.error = "Could not load tasks: " + (e.message || e); }
-  renderTasks();
+  renderTasks(); tkOpenPending();
 }
 function tkFiltered() {
   const f = tkState.f, q = (f.q || "").toLowerCase(), me = tkMe();
