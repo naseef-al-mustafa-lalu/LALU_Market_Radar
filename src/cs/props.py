@@ -25,7 +25,7 @@ SALES = {
                   "type": "dealtype", "amount": "amount", "created": "createdate", "close": "closedate", "signed": "contract_signed_date",
                   "contracted_size": "contracted_patient_list_size", "term": "term_length_years", "days_to_close": "days_to_close",
                   "open": "hs_is_open_count", "probability": "hs_deal_stage_probability", "modified": "hs_lastmodifieddate"},
-    "contact": {"first": "firstname", "last": "lastname", "email": "email", "phone": "phone"},
+    "contact": {"first": "firstname", "last": "lastname", "email": "email", "phone": "phone", "company": "company"},   # company: the free-text Company name on the contact (it can disagree with the company the contact is linked to)
     "company": {"name": "name", "practice_code": "partner_organisation_code", "commercial_model": "current_subscription", "list_size": "patient_list_size", "lifecycle": "lifecyclestage", "modified": "hs_lastmodifieddate"},
 }
 MERGED_CLOSED = "6366279924"   # the sales portal company lifecyclestage option "Merged/Closed"
@@ -41,7 +41,7 @@ OPS_LABELS = {
              "report_type": (None, "Report Type"), "turnaround": (None, "Turnaround time"), "rejection_reason": (None, "Rejection reason"), "fee_paying": (None, "Fee Paying Deal?")},
     "company": {"name": ("name", None), "modified": ("hs_lastmodifieddate", None), "practice_code": (None, "GP Practice Code"), "ods_code": (None, "ODS code")},
 }
-ASSOCIATIONS = {("ops", "deals"): ["companies"], ("sales", "0-162"): ["companies"],   # report deals: no contacts, notes, emails or files
+ASSOCIATIONS = {("ops", "deals"): ["companies"], ("sales", "0-162"): ["companies", "contacts"],   # services: their contacts too (Data quality compares the contact's free-text company name with the linked practice); report deals: no contacts, notes, emails or files
                 ("sales", "tasks"): ["contacts", "companies", "0-162", "deals"], ("sales", "contacts"): ["companies"], ("ops", "companies"): ["deals"], ("sales", "deals"): ["contacts", "companies"]}
 SALES_OBJECTS = {"0-162": "service", "companies": "company", "tasks": "task", "deals": "conv_deal", "contacts": "contact"}
 TASK_ENUMS = ["hs_task_status", "hs_task_type", "hs_task_priority", "hs_created_by_user_id"]

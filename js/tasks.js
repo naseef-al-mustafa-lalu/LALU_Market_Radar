@@ -33,6 +33,7 @@ const tkVal = (t, k) => k === "due" ? tkDueBucket(t) : (t[k] || (k === "priority
 const tkFmt = (iso, time) => { if (!iso) return "–"; const d = new Date(iso), yr = d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {};   // the year shows for other years
   return d.toLocaleString("en-GB", Object.assign(time ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short" }, yr)); };
 const tkInitials = (n) => (n || "?").split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+const tkNoteTag = (t) => (t.contactSrc === "notes" ? "from task notes" : "");   // a contact read from the task's notes (its Practice line matches the practice from the links) is labelled
 const tkMe = () => { const em = (ACCESS && ACCESS.email) || ""; const nm = em.split("@")[0].split(/[._-]+/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" "); return TK.all.some((t) => t.owner === nm) ? nm : ""; };
 
 let tkPendingOpen = "";
@@ -90,7 +91,8 @@ function tkCell(t, k) {
   if (k === "created" || k === "modified" || k === "completed") return t[k] ? tkFmt(t[k], true) : "–";
   if (k === "practice" && !t.practice) return '<span class="tk-mute">Not named</span>';
   if (k === "notes") { const first = (t.notes || "").split("\n")[0]; return '<span class="tk-note-cell" title="' + tkEsc(t.notes) + '">' + tkEsc(first.length > 70 ? first.slice(0, 70) + "…" : first || "–") + "</span>"; }
-  if (k === "email") return t.email ? '<a href="mailto:' + tkEsc(t.email) + '">' + tkEsc(t.email) + "</a>" : "–";
+  if (k === "email") return t.email ? '<a href="mailto:' + tkEsc(t.email) + '">' + tkEsc(t.email) + "</a>" + (tkNoteTag(t) ? ' <span class="tk-mute" title="' + tkNoteTag(t) + '">(notes)</span>' : "") : "–";
+  if (k === "contact") return t.contact ? tkEsc(t.contact) + (tkNoteTag(t) ? ' <span class="tk-mute" title="' + tkNoteTag(t) + '">(notes)</span>' : "") : "–";
   return tkEsc(t[k] || "–");
 }
 function tkList(rows) {
@@ -113,7 +115,7 @@ function tkCardHtml(t) {
   const who = t.practice ? "<b>" + tkEsc(t.practice) + "</b>" : '<b class="tk-mute">' + tkEsc(t.email || "Practice not named") + "</b>";
   return '<article class="tk-kcard" tabindex="0" data-task="' + t.id + '"><div class="tk-kc-top">' + who + (t.priority && t.priority !== "None" ? tkPri(t.priority) : "") + '</div><p class="tk-kc-step">' + tkEsc(t.step) + "</p>"
     + (t.product || t.flow ? '<p class="tk-kc-meta">' + tkEsc([t.product, t.flow].filter(Boolean).join(" · ")) + "</p>" : "")
-    + (t.contact ? '<p class="tk-kc-meta">' + tkIcon("user") + tkEsc(t.contact) + "</p>" : "")
+    + (t.contact ? '<p class="tk-kc-meta"' + (tkNoteTag(t) ? ' title="' + tkNoteTag(t) + '"' : "") + ">" + tkIcon("user") + tkEsc(t.contact) + (tkNoteTag(t) ? ' <span class="tk-mute">(notes)</span>' : "") + "</p>" : "")
     + '<div class="tk-kc-foot">' + (t.open ? tkDueChip(t) : '<span class="tk-done">' + tkIcon("check") + "Done " + tkFmt(t.completed || t.modified) + "</span>") + '<span class="tk-kc-type">' + tkIcon(t.type === "Email" ? "mail" : t.type === "Call" ? "phone" : "check") + tkEsc(t.type) + '</span><span class="tk-av" title="' + tkEsc(t.owner) + '">' + tkInitials(t.owner) + "</span></div></article>";
 }
 function tkBoard(rows) {
@@ -161,7 +163,7 @@ function tkDetail(id) {
   p.innerHTML = '<div class="tk-d-head"><div class="tk-d-title"><h3>' + plink + '</h3><p class="tk-d-sub">' + tkEsc([t.flow, t.step].filter(Boolean).join(" · ")) + '</p></div><button type="button" class="tk-x" aria-label="Close" title="Close (Esc)">✕</button></div><div class="tk-d-body"><dl>'
     + row("Status", tkEsc(t.status)) + row("Priority", tkPri(t.priority)) + row("Due", tkDueChip(t)) + row("Type", tkEsc(t.type)) + row("Owner", tkEsc(t.owner)) + row("Product", tkEsc(t.product))
     + row("Service", tkEsc(t.service)) + row("Completed", t.completed ? tkFmt(t.completed, true) : "") + row("Created by", tkEsc(t.created_by))
-    + row("Contact", tkEsc(t.contact)) + row("Phone", t.phone ? '<a href="tel:' + tkEsc(t.phone.replace(/[^0-9+]/g, "")) + '">' + tkEsc(t.phone) + "</a>" : "") + row("Email", t.email ? '<a href="mailto:' + tkEsc(t.email) + '">' + tkEsc(t.email) + "</a>" : "") + row("Created", tkFmt(t.created, true)) + row("Last modified", tkFmt(t.modified, true)) + row("HubSpot record", tkEsc(t.id))
+    + row("Contact", tkEsc(t.contact) + (t.contact && tkNoteTag(t) ? ' <span class="tk-mute">' + tkNoteTag(t) + "</span>" : "")) + row("Phone", t.phone ? '<a href="tel:' + tkEsc(t.phone.replace(/[^0-9+]/g, "")) + '">' + tkEsc(t.phone) + "</a>" : "") + row("Email", t.email ? '<a href="mailto:' + tkEsc(t.email) + '">' + tkEsc(t.email) + "</a>" + (tkNoteTag(t) ? ' <span class="tk-mute">' + tkNoteTag(t) + "</span>" : "") : "") + row("Created", tkFmt(t.created, true)) + row("Last modified", tkFmt(t.modified, true)) + row("HubSpot record", tkEsc(t.id))
     + '</dl><h4>Task notes</h4><p class="tk-notes">' + (t.notes ? tkEsc(t.notes) : '<span class="tk-mute">No notes</span>') + "</p></div>";   // the full notes, as written in HubSpot
   p.hidden = false; p.querySelector(".tk-x").onclick = () => { p.hidden = true; }; p.querySelector(".tk-x").focus();
   const pl = p.querySelector("[data-practice]"); if (pl) pl.onclick = (e) => { e.preventDefault(); p.hidden = true; csOpenPractice(pl.dataset.practice); };

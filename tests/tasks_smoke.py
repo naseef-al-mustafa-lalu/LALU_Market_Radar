@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 T = lambda i, **k: dict({"id": str(i), "title": f"Practice {i} - Check-in", "practice": f"Practice {i}", "postcode": "", "product": "eMR+ · Subscription", "step": "Month 7 Check-in",
                          "flow": "In-contract success flow", "type": "To Do", "priority": "Medium", "status": "Not Started", "stage": "", "owner": "Test Owner", "due": "2030-01-0%dT08:00:00" % i,
                          "created": "2026-11-20T09:00:00", "modified": "2026-11-20T09:00:00", "open": True, "contact": "Sam", "email": "sam@example.org", "action": "Review usage.", "notes": "Review usage.", "source": "Workflow"}, **k)
-TASKS = {"exported": "2026-11-27", "synced": "2026-11-27T15:30:00+00:00", "tasks": [T(1), T(2, priority="High", type="Email"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer")]}
+TASKS = {"exported": "2026-11-27", "synced": "2026-11-27T15:30:00+00:00", "tasks": [T(1), T(2, priority="High", type="Email", contactSrc="notes"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer")]}
 FAKE = """window.supabase = { createClient: () => { const TK = %s;
   const chain = (t) => { let rows = []; const c = new Proxy({}, { get: (_, k) => {
       if (k === 'then') return (f, r) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(f, r);
@@ -31,6 +31,7 @@ def main():
             for _ in range(2):   # a task title on a CS profile: the dashboard frame posts open-task (a repeat must not close the panel)
                 pg.evaluate("window.postMessage({ source: 'atlas-dashboard', dashboard: 'cs', type: 'open-task', id: '2' }, location.origin)"); pg.wait_for_timeout(400)
             pg.wait_for_selector("#tk-detail:not([hidden])", timeout=8000)
+            check("from task notes" in pg.inner_text("#tk-detail"), "a contact read from the notes is labelled \"from task notes\"")
             check(pg.is_visible("#view-tasks") and "Practice 2" in pg.inner_text("#tk-detail"), "open-task switches to Tasks and opens that task's panel, also when sent twice: " + pg.inner_text("#tk-detail")[:40].replace("\n", " "))
             pg.click("#tk-detail .tk-x"); pg.wait_for_timeout(200)
             pg.click("#tab-tasks"); pg.wait_for_selector(".tk-board", timeout=8000)

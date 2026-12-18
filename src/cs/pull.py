@@ -119,7 +119,7 @@ def embed_people(hub, recs, links, company_links=None):
         cs = []
         for c in links.get(i, []):
             p = people.get(c, {})
-            cs.append({"name": " ".join(x for x in (p.get("firstname"), p.get("lastname")) if x), "email": p.get("email") or "", "phone": p.get("phone") or ""})
+            cs.append({"id": c, "name": " ".join(x for x in (p.get("firstname"), p.get("lastname")) if x), "email": p.get("email") or "", "phone": p.get("phone") or "", "company": p.get("company") or ""})
         if cs:
             props["_contacts"] = cs
         if company_links is not None and company_links.get(i):
@@ -573,8 +573,9 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     drop_unseen(rest, dashboard, "ops_company", {str(c["id"]) for c in co})
     lap("practice companies read, store")
     # services and the sales companies: all of them, every run
-    sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies"])
-    counts["service"] = store(rest, dashboard, "service", [keep(r) for r in sv], run_id, now)
+    sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies", "contacts"])
+    s_links = {str(r["id"]): [str(x["id"]) for x in ((r.get("associations") or {}).get("contacts") or {}).get("results", [])] for r in sv}
+    counts["service"] = store(rest, dashboard, "service", embed_people(hub_sales, sv, s_links), run_id, now)   # each service keeps its contacts (name, email, the free-text company name): Data quality compares that name with the linked practice
     drop_unseen(rest, dashboard, "service", {str(r["id"]) for r in sv})
     sc_ids = set()
     for r in sv:

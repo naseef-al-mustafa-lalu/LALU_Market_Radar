@@ -8,12 +8,11 @@ practices   the All practices list, one row per practice code, with its needs-at
 conversion  the Freemium conversion page
 p_<CODE>    one practice's profile and practice report figures, loaded when that practice is opened
 Nothing here is typed in: every value comes from the HubSpot records of the run."""
-import html
 import re
 
 import pandas as pd
 
-from . import attention, expansion, figures, names, practice, work
+from . import attention, expansion, figures, names, practice
 from .codes import resolve
 from .props import MERGED_CLOSED
 from .rules import BREACH_SIG, NOTICE_STAGE, NV, PILOT, half_up, pct
@@ -466,19 +465,6 @@ def add_unlinked_tasks(out, tasks, portals):
     dq.sort(key=lambda r: (r["s"], r["i"], r["a"]))
 
 
-def add_task_note_mismatches(out, tasks, portals, today, days=90):
-    """The CS tasks whose notes name a different practice from the one their HubSpot links give (a HubSpot workflow fills the notes from the contact it enrolled, which can belong to another practice): one Data quality issue, a row
-    per task that is open or was created in the last `days` days, each opening the task in the sales portal."""
-    cut = (pd.Timestamp(today) - pd.Timedelta(days=days)).strftime("%Y-%m-%d")
-    rows = [t for t in tasks if work.notes_name_differs(t.get("notesPractice"), t.get("practice")) and (t.get("open") or (t.get("created") or "") >= cut)]
-    dq = out["overview"]["dq"]
-    for t in rows:
-        dq.append({"a": t["practice"], "i": "Task notes name a different practice", "d": f"“{t['title']}”: its notes say “{html.unescape(t['notesPractice'])}”, its HubSpot links give {t['practice']}", "n": 1,
-                   "u": dq_link(portals, "Task", t["id"], "Task notes name a different practice"), "o": "Task", "s": 3})
-    dq.sort(key=lambda r: (r["s"], r["i"], r["a"]))
-    return len(rows)
-
-
 def dq_link(portals, obj, rid, issue):
     """The HubSpot record a Data quality row opens: a Service or Task in the sales portal, a Deal or Company in the ops portal."""
     if obj == "Service":
@@ -487,6 +473,8 @@ def dq_link(portals, obj, rid, issue):
         return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-3/{rid}"
     if obj == "Task":
         return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-27/{rid}"
+    if obj == "Contact":
+        return f"https://app.hubspot.com/contacts/{portals.get('sales', '')}/record/0-1/{rid}"
     return f"https://app.hubspot.com/contacts/{portals.get('ops', '')}/record/0-2/{rid}"
 
 
