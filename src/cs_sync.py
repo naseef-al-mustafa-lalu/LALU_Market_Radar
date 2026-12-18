@@ -116,7 +116,7 @@ def build(rest, mode, dashboard, now=None, source=None):
     out = datasets.build(d, s, co, today, st, lab.get("portals") or {}, atlas, tiers, pm[0]["payload"] if pm else None, cohorts, areas, network)   # practices come from reports or services only
     out["tasks"] = {"exported": today, "synced": synced, "tasks": out_tasks}
     out["meta"]["synced"] = synced   # the shell's bar reads "Data to 9 Dec 2026 · synced 10 Dec, 17:25"
-    tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"])
+    tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"], portals=lab.get("portals") or {})
     from .cs import datasets as _ds
     _ds.add_unlinked_tasks(out, tmatch["unlinked"], lab.get("portals") or {})   # each practice profile carries its own tasks
     out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab)),

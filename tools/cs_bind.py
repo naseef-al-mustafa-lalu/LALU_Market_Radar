@@ -455,10 +455,10 @@ _TASKS_TILE = (
     '<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Tasks</h2>'
     '<div role="group" aria-label="Which tasks" style="display: inline-flex; gap: 4px"><template data-sc="for" list="{{taskTabs}}" as="tb" hint-placeholder-count="2">'
     '<button type="button" onClick="{{tb.on}}" aria-pressed="{{tb.pressed}}" style="min-height: 28px; padding: 0 10px; border: 1px solid {{tb.bd}}; border-radius: 999px; background: {{tb.bg}}; color: {{tb.fg}}; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">{{tb.label}}</button></template></div></div>'
-    '<template data-sc="if" value="{{hasTasks}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; overscroll-behavior: contain">'
+    '<template data-sc="if" value="{{hasTasks}}" hint-placeholder-val="{{ true }}"><div style="position: relative; flex: 1 1 auto; min-height: 232px"><div style="position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain">'
     '<template data-sc="for" list="{{taskRows}}" as="t" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; gap: 2px; padding: 7px 0; border-bottom: 1px solid #EEF2F6">'
-    '<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600"><span style="min-width: 0">{{t.title}}</span><span style="white-space: nowrap; color: {{t.dueColor}}">{{t.due}}</span></div>'
-    '<div style="font-size: 12px; color: #5B6678">{{t.sub}}</div></div></template></div></template>'
+    '<div style="display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600"><span style="min-width: 0"><a href="#" onClick="{{t.open}}" title="Open this task in Atlas \u203a Tasks" style="display: {{t.linkDisp}}; color: inherit; text-decoration: none">{{t.title}}</a><span style="display: {{t.textDisp}}">{{t.title}}</span> <a href="{{t.hs}}" target="_blank" rel="noopener" style="display: {{t.hsDisp}}; font-size: 11px; font-weight: 600; white-space: nowrap">HubSpot &nearr;</a></span><span style="white-space: nowrap; color: {{t.dueColor}}">{{t.due}}</span></div>'
+    '<div style="font-size: 12px; color: #5B6678">{{t.sub}}</div></div></template></div></div></template>'
     '<template data-sc="if" value="{{noTasks}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 13px; color: #6B7689">{{taskEmpty}}</p></template>'
     '<span style="font-size: 12px; color: #6B7689">{{taskNote}}</span></div>')
 
@@ -472,7 +472,7 @@ Component.prototype.renderVals = function () {
   var shown = all ? tk : open;
   v.chartSpan = v.isAll ? 2 : 4; v.rejCol = v.isAll ? '3' : '1 / span 2'; v.taskCol = v.isAll ? '4' : '3 / span 2';
   v.taskTabs = [[false, 'Open (' + open.length + ')'], [true, 'All (' + tk.length + ')']].map(function (x) { var on = all === x[0]; return { label: x[1], pressed: on ? 'true' : 'false', bg: on ? '#1F4FB8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#3D4752', bd: on ? '#1F4FB8' : '#CBD3DE', on: function () { self_.setState({ taskAll: x[0] }); } }; });
-  v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
+  v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, open: function (e) { if (e && e.preventDefault) e.preventDefault(); if (t.i && window.__csOpenTask) window.__csOpenTask(t.i); }, linkDisp: t.i ? 'inline' : 'none', textDisp: t.i ? 'none' : 'inline', hs: t.u || '', hsDisp: t.u ? 'inline' : 'none', due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
   v.hasTasks = shown.length > 0; v.noTasks = !v.hasTasks;
   v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks are linked to this practice.';
   v.taskNote = 'Customer Success tasks linked in HubSpot to this practice\u2019s company, service, deal or contact.';
