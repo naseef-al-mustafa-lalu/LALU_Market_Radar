@@ -119,6 +119,7 @@ def build(rest, mode, dashboard, now=None, source=None):
     tmatch = work.attach_practice_tasks(out, out["tasks"]["tasks"], portals=lab.get("portals") or {})
     from .cs import datasets as _ds
     _ds.add_unlinked_tasks(out, tmatch["unlinked"], lab.get("portals") or {})   # each practice profile carries its own tasks
+    _ds.add_task_note_mismatches(out, out["tasks"]["tasks"], lab.get("portals") or {}, today)   # tasks whose notes name another practice than their links
     out["pipeline"] = {"exported": today, "synced": synced, "deals": work.build_pipeline(work.conv_rows(snapshot(rest, source or dashboard, "conv_deal"), lab)),
                        "stages": list(lab.get("conv_stage_order") or [])}   # the pipeline's stages in HubSpot's display order (the sync stores it on every run)
     out["_settings"] = st

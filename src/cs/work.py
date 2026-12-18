@@ -74,6 +74,7 @@ def build_tasks(sources):
                  'routes': r.get('Routes') or {}, 'service': '' if snap else field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if snap or not FIELD_LINE.match(l)).strip())}
             if snap:
                 snap_ids.add(t['id'])
+                t['notesPractice'] = field(notes, 'Practice')   # kept only to flag a task whose notes name another practice than its links (Data quality); never used as the practice
             have = tasks.get(t['id'])
             if not have: tasks[t['id']] = t
             else:
@@ -200,6 +201,21 @@ def task_url(portals, task_id):
     """The HubSpot record of a CS task (sales portal, task object), as the Data quality rows build theirs; '' when the portal id is not known."""
     sales = (portals or {}).get("sales")
     return f"https://app.hubspot.com/contacts/{sales}/record/0-27/{task_id}" if sales and task_id else ""
+
+
+NAME_STOP = {"medical", "centre", "center", "surgery", "surgeries", "practice", "group", "health", "healthcare", "the", "partnership", "modality", "general", "family", "road", "street"}
+
+
+def _name_tokens(n):
+    return {w for w in re.sub(r"[^a-z0-9 ]", " ", html.unescape(n or "").lower()).split() if len(w) >= 4 and w not in NAME_STOP}
+
+
+def notes_name_differs(notes_name, practice):
+    """True when a task's notes name a practice that shares no significant word with the practice its HubSpot links give (a typo or a different practice; abbreviations of the same name do not count)."""
+    if not notes_name or not practice:
+        return False
+    a, b = re.sub(r"[^a-z0-9]", "", html.unescape(notes_name).lower()), re.sub(r"[^a-z0-9]", "", html.unescape(practice).lower())
+    return not (a in b or b in a or _name_tokens(notes_name) & _name_tokens(practice))
 
 
 def attach_practice_tasks(out, tasks, cap=40, portals=None):

@@ -729,3 +729,18 @@ def test_pilot_figures_count_the_practices_reports_between_pilot_start_and_end()
     svc = pd.Series({PILOT_ENTERED: "2026-03-01 09:00", "Pilot End Date _d": pd.Timestamp("2026-05-30"), "GP ODS Code": "A1"})
     assert datasets.pilot_figures(rep, svc, pd.Timestamp("2026-12-01")) == {"ps": "1 Mar 2026", "pr": 2, "pt": 5.0}      # the June report is after the pilot
     assert datasets.pilot_figures(rep, pd.Series({PILOT_ENTERED: "", "GP ODS Code": "A1"}), pd.Timestamp("2026-12-01")) == {"ps": "–", "pr": None, "pt": None}
+
+
+def test_notes_naming_another_practice_are_flagged_but_abbreviations_and_entities_are_not():
+    from src.cs import datasets, work
+    assert work.notes_name_differs("Cator Medical Centre", "Elm House Surgery") is True
+    assert work.notes_name_differs("Hastings &amp; Rother Healthcare", "Hastings & Rother Healthcare") is False
+    assert work.notes_name_differs("Brynteg Surgery", "Brynteg Medical Practice") is False                    # the same distinctive word
+    assert work.notes_name_differs("", "Elm House Surgery") is False and work.notes_name_differs("Cator Medical Centre", "") is False
+    out = {"overview": {"dq": []}}
+    tasks = [{"id": "1", "title": "9 Month Account Review", "practice": "Elm House Surgery", "notesPractice": "Cator Medical Centre", "open": True, "created": "2026-12-16"},
+             {"id": "2", "title": "Old", "practice": "Elm House Surgery", "notesPractice": "Cator Medical Centre", "open": False, "created": "2025-01-01"},
+             {"id": "3", "title": "Fine", "practice": "Elm House Surgery", "notesPractice": "Elm House", "open": True, "created": "2026-12-16"}]
+    assert datasets.add_task_note_mismatches(out, tasks, {"sales": "111"}, "2026-12-18") == 1                  # open or created in the last 90 days, and only a real mismatch
+    r = out["overview"]["dq"][0]
+    assert r["i"] == "Task notes name a different practice" and r["a"] == "Elm House Surgery" and r["u"].endswith("/record/0-27/1") and "Cator" in r["d"]

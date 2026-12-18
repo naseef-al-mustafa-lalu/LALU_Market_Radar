@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Expansion pages: a company name opens that practice's Account & health tab. Data quality: new issue "Task notes name a different practice" (a task whose notes name a practice that shares no significant word with the practice its HubSpot links give; open tasks and tasks created in the last 90 days). Needs a CS sync.
+
+## Unreleased
 - Tasks page: a task's practice is the one the profile rule gives (its company, else its service's company, else its deal's company, else its contact's primary company) and its contact is the linked HubSpot contact; the "Practice:", "Name:" and "Contact:" lines in a task's notes are no longer read (a HubSpot workflow had written another practice and person into one task's notes), and the notes show in full. A task with no link has no practice and is listed under Data quality. Needs a CS sync.
 - CS Data (Atlas › Data › Customer Success): the same layout as Commercial's Data overview: Data freshness, Recent runs (from the Sync log), then Sources. "% covered by month" labels sit on a white pad so they never clash with the 100% line.
 
