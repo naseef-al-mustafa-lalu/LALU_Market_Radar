@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages (H, I and fixes): Tasks board lanes show 20 cards and scroll inside the lane (Show more adds 20); the task side panel uses the practice side panel's shell (navy header, 34rem); the CS page keeps its scrollbar space (no 8px shift in Fee offset); Fee offset columns re-balanced (Practice wider); Settings: roomier cards, Expansion review in two tiles, report status buckets as tiles, Practice export rows shorter.
+
+## Unreleased
 - CS tables: one practice-table style (code under the practice name, fixed column widths, model/stage/sentiment as pills) on All practices and both Expansion tables; the pilot tile reads "N not scored · N ending ≤30 days · N overdue" with the unknown/not-recorded split in an (i).
 
 ## Unreleased

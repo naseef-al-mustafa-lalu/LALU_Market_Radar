@@ -5,6 +5,7 @@ Two additions, both kept out of the generic helpers in cs_bind.py:
   * the hand-over to Atlas: the page has no Save button of its own. Atlas shows one in its Settings header (the same on every tab) and sends 'cs-save' to the frame; the page exposes its save as
     window.__csDoSave and tells Atlas how it went.
 apply(tpl, script) -> (tpl, script) does both and refuses to run if the design's anchors are not each found once."""
+import re
 import sys
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
@@ -16,7 +17,7 @@ EXPAND_FIELDS = (("pct", _n(DEFAULTS["pct"]), False), ("months", _n(DEFAULTS["mo
                  ("up1", 0, False), ("up2", 0, False), ("up3", 0, False))
 
 CARD = ("background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); "
-        "padding: 20px 24px; display: flex; flex-direction: column; gap: 14px")
+        "padding: 24px 28px; display: flex; flex-direction: column; gap: 18px")
 HEADING = "margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px"
 INPUT = "height: 36px; width: 88px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 14px; color: #232A42"
 MUTED = "color: #5B6678"
@@ -37,7 +38,7 @@ def _text(s):
 
 def _row(label, *cells):
     """A labelled row of inline cells: text and inputs."""
-    return (f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 14px"><span style="width: 190px; font-weight: 600">{label}</span>'
+    return (f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; font-size: 14px"><span style="flex: 0 0 170px; font-weight: 600">{label}</span>'
             + "".join(cells) + "</div>")
 
 
@@ -48,7 +49,7 @@ def _groups():
     rows = [("Priority 1", cell(number("off1"), _text("% covered or more")), cell(number("up1"), _text("%"))),
             ("Priority 2", cell(number("off2"), _text("% up to Priority 1")), cell(number("up2"), _text("%"))),
             ("Priority 3", cell(_text("100% up to Priority 2")), cell(number("up3"), _text("%")))]
-    grid = ('<div style="display: grid; grid-template-columns: 190px 260px 160px; gap: 10px 16px; align-items: center">'
+    grid = ('<div style="display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 12px 16px; align-items: center">'
             + head("Group") + head("Starts at, of the subscription covered") + head("Fee uplift to propose"))
     return grid + "".join(f'<span style="font-size: 14px; font-weight: 600">{name}</span>{start}{up}' for name, start, up in rows) + "</div>"
 
@@ -61,10 +62,12 @@ def section():
               "to propose to each group; 0 leaves a group out. The Fee offset above 100% page uses these.")
     p = lambda text: f'<p style="margin: 0; font-size: 14px; color: #3D4752">{text}</p>'   # noqa: E731
     stack = lambda *rows: '<div style="display: flex; flex-direction: column; gap: 10px">' + "".join(rows) + "</div>"   # noqa: E731
-    return (f'<section id="expansion" aria-labelledby="h-expansion" style="{CARD}">\n<h2 id="h-expansion" style="{HEADING}">Expansion review</h2>\n' + p(intro) + "\n"
-            + stack(_row("Growth to flag", number("pct"), _text("% above the signed size")), _row("Wait after the contract starts", number("months", True), _text("months"))) + "\n"
-            + p(offset) + "\n"
-            + _groups() + "\n</section>\n\n")
+    tile = lambda title, *parts: ('<div style="border: 1px solid #E3E8EF; border-radius: 12px; background: #F8FAFC; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0">'   # noqa: E731
+                                  f'<h3 style="margin: 0; font-size: 15px; font-weight: 650">{title}</h3>' + "".join(parts) + "</div>")
+    return (f'<section id="expansion" aria-labelledby="h-expansion" style="{CARD}">\n<h2 id="h-expansion" style="{HEADING}">Expansion review</h2>\n'
+            '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px">\n'
+            + tile("Contract review", p(intro), stack(_row("Growth to flag", number("pct"), _text("% above the signed size")), _row("Wait after the contract starts", number("months", True), _text("months")))) + "\n"
+            + tile("Fee offset above 100%", p(offset), _groups()) + "\n</div>\n</section>\n\n")
 
 
 def script_values():
@@ -106,5 +109,28 @@ def apply(tpl, script):
               .replace(SAVE_CALL, "minShare: st.minShare, review: st.review, expand: st.expand, mx: st.mx, tasks: st.tasks })", 1)
               .replace(SAVED, NOTIFY, 1)
               .replace(RETURN, script_values() + "  window.__csDoSave = save;\n  return {\n    ...expandVals,\n    saveSettings: save,", 1))
+    tpl = _spacing(tpl)
     tpl = tpl.replace(SAVE_BUTTON, "", 1).replace(MENU_AT, MENU_ITEM + MENU_AT, 1).replace(SECTION_AT, section() + SECTION_AT, 1)   # a menu entry in page order, or the section shows under every tab
     return tpl, script
+
+
+def _spacing(tpl):
+    """Atlas-style spacing for the whole Settings page: roomier cards and gaps between them, and the report status buckets as tiles on a grid."""
+    if "{{buckets}}" not in tpl:   # a page without the status mapping (the unit tests' small design) has none of these
+        return tpl
+    def once(text, old, new):
+        if text.count(old) != 1:
+            raise AssertionError("the Settings spacing anchor was not found once: " + old[:60])
+        return text.replace(old, new)
+    tpl = once(tpl, "flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 20px", "flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 24px")
+    tpl = tpl.replace("padding: 20px; display: flex; flex-direction: column; gap: 14px", "padding: 24px 28px; display: flex; flex-direction: column; gap: 18px")   # every card
+    tpl, c = re.subn(r'<div style="display: flex; flex-wrap: wrap; gap: 12px">(\s*<[^>]*list="\{\{buckets\}\}")', r'<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px">\1', tpl)
+    if c != 1:
+        raise AssertionError("the Settings status bucket row was not found once")
+    i = tpl.index('list="{{buckets}}"')
+    head, rest = tpl[:i], tpl[i:]
+    m = re.search(r"flex: 1 1 220px; border: 1px solid (#\w+); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0", rest)
+    if not m:
+        raise AssertionError("the Settings status bucket tile was not found")
+    rest = rest[:m.start()] + f"border: 1px solid {m.group(1)}; border-radius: 12px; background: #F8FAFC; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; min-width: 0" + rest[m.end():]
+    return head + rest

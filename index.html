@@ -86,6 +86,7 @@ body.in-dash #topnav .nav-bar,body.in-dash #subnav{padding-right:var(--sbw,0px)}
 .tk-table td{padding:9px 12px;border-bottom:1px solid #eef1f5;line-height:18px;white-space:nowrap;vertical-align:middle}
 .tk-table tbody tr{cursor:pointer}.tk-table tbody tr:hover td{background:#f8fafc}.tk-table tbody tr:focus-visible{outline:2px solid #30b0c0;outline-offset:-2px}
 .tk-board{display:flex;gap:12px;overflow-x:auto;align-items:flex-start;padding-bottom:8px}
+.tk-lane-cards{display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 230px);overflow-y:auto;overscroll-behavior:contain}
 .tk-lane{flex:1 1 0;min-width:260px;background:#e9eef4;border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:8px}
 .tk-lane header{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;font-size:13px;font-weight:700;color:#232a42}
 .tk-count{font-size:11px;font-weight:600;background:#fff;color:#475467;border-radius:999px;padding:2px 8px}
@@ -138,9 +139,10 @@ body.in-dash #topnav .nav-bar,body.in-dash #subnav{padding-right:var(--sbw,0px)}
 .tk-pop-row{display:flex;justify-content:space-between;align-items:center;padding:4px;border-radius:6px;font-size:13px;color:#232a42}.tk-pop-row:hover{background:#f8fafc}
 .tk-pop-row label{display:flex;align-items:center;gap:8px;cursor:pointer}
 .tk-pop-row button{border:0;background:none;width:24px;height:24px;border-radius:6px;cursor:pointer;color:#475467}.tk-pop-row button:hover{background:#eef2f6}.tk-pop-row button:disabled{opacity:.3;cursor:default}
-.tk-detail{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);background:#fff;box-shadow:-12px 0 32px rgba(16,24,40,.16);z-index:60;padding:20px;overflow:auto}.tk-detail[hidden]{display:none}
-.tk-d-head{display:flex;justify-content:space-between;gap:12px}.tk-d-head h3{margin:2px 0;font-size:18px;font-weight:700}.tk-d-head p{margin:0}
-.tk-x{border:0;background:#eef2f6;width:32px;height:32px;border-radius:8px;font-size:20px;line-height:1;cursor:pointer;flex:none}
+.tk-detail{position:fixed;top:0;right:0;bottom:0;width:min(34rem,100vw);background:#fff;border-left:1px solid #e2e8f0;box-shadow:-12px 0 32px rgba(16,24,40,.16);z-index:60;display:flex;flex-direction:column;overflow:hidden}.tk-detail[hidden]{display:none}   /* the same shell as the practice side panel: navy header, white body */
+.tk-d-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px;background:var(--lalu-navy);color:#fff}.tk-d-head h3{margin:0;font-size:18px;font-weight:700;line-height:1.25}.tk-d-head .tk-plink,.tk-detail .tk-d-head h3 .tk-plink{color:#fff}.tk-d-sub{margin:4px 0 0;font-size:12px;color:#cbd5e1}
+.tk-d-body{flex:1;overflow-y:auto;padding:16px}
+.tk-x{border:0;background:transparent;color:#cbd5e1;width:32px;height:32px;border-radius:8px;font-size:18px;line-height:1;cursor:pointer;flex:none}.tk-x:hover{color:#fff}
 .tk-detail dl{display:grid;grid-template-columns:120px 1fr;gap:8px 12px;margin:16px 0;font-size:13px}.tk-detail dt{color:#6b7689}.tk-detail dd{margin:0}
 .tk-detail h4{font-size:13px;font-weight:700;margin:12px 0 4px}.tk-notes{font-size:13px;line-height:1.5;white-space:pre-wrap;margin:0}
 /* Dashboards: full-bleed frame, no page padding or max width, and the page itself doesn't scroll (the dashboard does) */
@@ -566,7 +568,7 @@ body.ro #view-data .upload-box,body.ro #view-data [data-upload]{display:none !im
 <script src="js/data-load.js?v=20261211a"></script>
 <script src="js/dashboards.js?v=20261217u"></script>
 <script src="js/admin.js?v=20261217b"></script>
-<script src="js/tasks.js?v=20261130v2"></script>
+<script src="js/tasks.js?v=20261218a"></script>
 <script src="js/pipeline.js?v=20261217b"></script>
 <script src="js/practices.js?v=20261211a"></script>
 <script src="js/referral.js?v=20261210c"></script>

@@ -17,7 +17,7 @@ const TK_STANDARD = {      // lanes that exist even when no task is in them yet 
 };
 const TK_PRI = { High: 3, Medium: 2, Low: 1, None: 0 };
 const TK_SORTS = [["due", "Due date"], ["completed", "Recently completed"], ["priority", "Priority"], ["practice", "Practice"], ["created", "Created"]];
-const TK_PAGE = { lane: 50, list: 100 }; let tkMore = {};   // long lanes and lists show more on request
+const TK_PAGE = { lane: 20, list: 100 }; let tkMore = {};   // long lanes and lists show more on request
 let TK = { all: [], exported: "", loaded: false, error: "" };
 let tkState = { view: "board", cols: TK_DEFAULT_COLS.slice(), sort: ["due", 1], group: "status", lanes: {}, cardSort: "due", f: { q: "", owner: "", status: "", priority: "", type: "", flow: "", due: "" } };
 try { Object.assign(tkState, JSON.parse(localStorage.getItem(TK_KEY) || "{}")); } catch (e) { /* defaults */ }
@@ -115,7 +115,7 @@ function tkBoard(rows) {
   const sorterFor = (k) => tkCompare(k, k === "priority" || k === "completed" ? -1 : 1);
   return '<div class="tk-board">' + lanes.map((v) => {
     const cards = rows.filter((t) => tkVal(t, g) === v).sort(sorterFor(tkState.cardSort)), n = tkMore["lane:" + v] || TK_PAGE.lane, more = cards.length - n;
-    return '<section class="tk-lane" aria-label="' + tkEsc(v) + '"><header><span>' + tkEsc(v) + '</span><span class="tk-count">' + cards.length.toLocaleString("en-GB") + "</span></header>" + (cards.length ? cards.slice(0, n).map(tkCardHtml).join("") : '<p class="tk-lane-empty">No tasks</p>') + (more > 0 ? '<button type="button" class="tk-more" data-more="lane:' + tkEsc(v) + '">Show ' + Math.min(more, TK_PAGE.lane) + " more of " + more.toLocaleString("en-GB") + "</button>" : "") + "</section>";
+    return '<section class="tk-lane" aria-label="' + tkEsc(v) + '"><header><span>' + tkEsc(v) + '</span><span class="tk-count">' + cards.length.toLocaleString("en-GB") + "</span></header>" + '<div class="tk-lane-cards">' + (cards.length ? cards.slice(0, n).map(tkCardHtml).join("") : '<p class="tk-lane-empty">No tasks</p>') + (more > 0 ? '<button type="button" class="tk-more" data-more="lane:' + tkEsc(v) + '">Show ' + Math.min(more, TK_PAGE.lane) + " more of " + more.toLocaleString("en-GB") + "</button>" : "") + "</div></section>";
   }).join("") + "</div>";
 }
 
@@ -152,11 +152,11 @@ function tkDetail(id) {
   const row = (l, v) => v ? "<dt>" + l + "</dt><dd>" + v + "</dd>" : "";
   const p = document.getElementById("tk-detail");
   const plink = t.practice ? '<a href="#" class="tk-plink" data-practice="' + tkEsc(t.practice) + '" title="Open this practice\'s profile">' + tkEsc(t.practice) + ' <span aria-hidden="true">›</span></a>' : '<span class="tk-mute">Practice not named</span>';
-  p.innerHTML = '<div class="tk-d-head"><div><p class="tk-mute">' + tkEsc(t.flow) + "</p><h3>" + plink + "</h3><p>" + tkEsc(t.step) + '</p></div><button type="button" class="tk-x" aria-label="Close">×</button></div><dl>'
+  p.innerHTML = '<div class="tk-d-head"><div class="tk-d-title"><h3>' + plink + '</h3><p class="tk-d-sub">' + tkEsc([t.flow, t.step].filter(Boolean).join(" · ")) + '</p></div><button type="button" class="tk-x" aria-label="Close" title="Close (Esc)">✕</button></div><div class="tk-d-body"><dl>'
     + row("Status", tkEsc(t.status)) + row("Priority", tkPri(t.priority)) + row("Due", tkDueChip(t)) + row("Type", tkEsc(t.type)) + row("Owner", tkEsc(t.owner)) + row("Product", tkEsc(t.product))
     + row("Service", tkEsc(t.service)) + row("Completed", t.completed ? tkFmt(t.completed, true) : "") + row("Created by", tkEsc(t.created_by))
     + row("Contact", tkEsc(t.contact)) + row("Phone", t.phone ? '<a href="tel:' + tkEsc(t.phone.replace(/[^0-9+]/g, "")) + '">' + tkEsc(t.phone) + "</a>" : "") + row("Email", t.email ? '<a href="mailto:' + tkEsc(t.email) + '">' + tkEsc(t.email) + "</a>" : "") + row("Created", tkFmt(t.created, true)) + row("Last modified", tkFmt(t.modified, true)) + row("HubSpot record", tkEsc(t.id))
-    + '</dl><h4>Task notes</h4><p class="tk-notes">' + (t.notes ? tkEsc(t.notes) : '<span class="tk-mute">No notes</span>') + "</p>";   // the full notes, as written in HubSpot
+    + '</dl><h4>Task notes</h4><p class="tk-notes">' + (t.notes ? tkEsc(t.notes) : '<span class="tk-mute">No notes</span>') + "</p></div>";   // the full notes, as written in HubSpot
   p.hidden = false; p.querySelector(".tk-x").onclick = () => { p.hidden = true; }; p.querySelector(".tk-x").focus();
   const pl = p.querySelector("[data-practice]"); if (pl) pl.onclick = (e) => { e.preventDefault(); p.hidden = true; csOpenPractice(pl.dataset.practice); };
 }
