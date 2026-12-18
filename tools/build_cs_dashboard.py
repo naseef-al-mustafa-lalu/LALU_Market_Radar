@@ -229,7 +229,8 @@ cs_bind.tables_b(pages)   # one table style: code under the name, fixed widths, 
 cs_bind.timeline_labels(pages)   # contract timeline labels do not overlap
 cs_bind.pilots_layout(pages)   # Overview pilots, renewals and churn: tiles, no gap, table widths
 cs_bind.profile_chart_key(pages)   # profile: hover and a working key on the monthly reports chart
-cs_bind.revenue_tiles(pages)   # revenue: the coverage chart in its own tile
+cs_bind.cover_note(pages)   # the coverage chart says when it shows fewer months than since go-live
+cs_bind.revenue_fees_tiles(pages)   # revenue: the fees-vs-subscription cards and the coverage chart as two tiles
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)

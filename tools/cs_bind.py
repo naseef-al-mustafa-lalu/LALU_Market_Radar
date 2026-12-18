@@ -292,26 +292,62 @@ def expansion_page(conversion_tpl, html, script, main_script):
 _ACCOUNT_AFTER = '</template>\n</section>\n<template data-sc="if" value="{{isSub}}"'
 _ACCOUNT_SECTION = """</template>
 </section>
-<template data-sc="if" value="{{hasExpansion}}"><section aria-label="Contract size and expansion" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
-<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Contract size and expansion</h2><span style="font-size: 12px; color: #6B7689">{{exNote}}</span></div>
-<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 24px">
-<template data-sc="for" list="{{exRows}}" as="r" hint-placeholder-count="6"><div style="display: flex; flex-direction: column; gap: 4px; min-width: 0"><span style="font-size: 12px; font-weight: 600; color: #475467">{{r.label}}</span><span style="display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 18px; font-weight: 650; color: {{r.color}}">{{r.value}}<span style="display: {{r.chipDisplay}}; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{r.chipBg}}; color: {{r.chipFg}}">{{r.chip}}</span></span></div></template>
+<template data-sc="if" value="{{hasExpansion}}"><section aria-label="Expansion" style="background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 14px 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 18px">Expansion</h2><span title="{{exVerdictTip}}" style="display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: {{exVerdictBg}}; color: {{exVerdictFg}}">{{exVerdict}}</span></div>
+<span style="font-size: 12px; color: #5B6678">{{exMeta}} <a href="{{exHref}}" style="font-weight: 600; text-decoration: none">Open on Expansion &rarr;</a></span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px">
+<template data-sc="for" list="{{exPanels}}" as="p" hint-placeholder-count="2"><div style="border: {{p.border}}; background: {{p.bg}}; border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><span style="font-size: 12px; font-weight: 600; color: #475467">{{p.title}}</span><span style="display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; background: {{p.pillBg}}; color: {{p.pillFg}}">{{p.pill}}</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0"><span style="font-family: Montserrat, Inter, system-ui, 'Segoe UI', sans-serif; font-size: 20px; font-weight: 700; line-height: 1.2; color: {{p.bigColor}}">{{p.big}}</span><span style="font-size: 12px; color: #5B6678">{{p.line}}</span></div>
+<div style="position: relative; height: 6px; margin-bottom: 14px; border-radius: 3px; background: #EEF2F6"><div style="height: 6px; width: {{p.fill}}%; border-radius: 3px; background: {{p.fillColor}}"></div><template data-sc="for" list="{{p.marks}}" as="k" hint-placeholder-count="2"><div style="position: absolute; top: -3px; left: {{k.left}}%; width: 1px; height: 12px; background: #8A949E"></div><span style="position: absolute; top: 10px; left: {{k.left}}%; transform: translateX(-50%); font-size: 10px; color: #5B6678; white-space: nowrap">{{k.label}}</span></template></div>
+</div></template>
 </div>
 </section></template>
 """ + '<template data-sc="if" value="{{isSub}}"'
 _ACCOUNT_SCRIPT_AT = "if (k === 'all' || k === 'sar') { var dn ="
 _ACCOUNT_SCRIPT = r"""v.hasExpansion = false;
   if ((k === 'all' || k === 'sar') && P.expansion) {
-    var exX = P.expansion, exFd = function (s) { if (!s) return ''; var q = String(s).slice(0, 10).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return Number(q[2]) + ' ' + m[Number(q[1]) - 1] + ' ' + q[0]; };
-    var exRow = function (label, value, chip, bg, fg, color) { return { label: label, value: value, chip: chip || '', chipDisplay: chip ? 'inline-flex' : 'none', chipBg: bg || '#EEF2F6', chipFg: fg || '#3D4752', color: color || '#232A42' }; };
-    var exSt = exX.status === 'due' ? exRow('Expansion review', 'Contract review due', '', '', '', '#8F1D1A') : exX.status === 'waiting' ? exRow('Expansion review', 'Over ' + exX.pctLimit + '%, review from ' + exFd(exX.from), '', '', '', '#8A3B00')
-      : exX.status === 'under' ? exRow('Expansion review', 'Under ' + exX.pctLimit + '%') : exRow('Expansion review', 'No contracted list size');
+    var exX = P.expansion, EXS = (CSS_.expand || {}), off1 = Number(EXS.off1) || 150, off2 = Number(EXS.off2) >= 100 && Number(EXS.off2) < off1 ? Number(EXS.off2) : 125, fee = exX.fee || null, exFd = function (s) { if (!s) return ''; var q = String(s).slice(0, 10).split('-'), m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return Number(q[2]) + ' ' + m[Number(q[1]) - 1] + ' ' + q[0]; };
+    var exN = function (x) { return Math.round(x).toLocaleString('en-GB'); }, exGbp = function (x) { return '\u00a3' + exN(x); }, GREY = ['#EEF2F6', '#3D4752'], GREEN = ['#E3F4EE', '#0F5B45'], AMBER = ['#FBE7D5', '#8A3B00'], RED = ['#FBE3E1', '#8F1D1A'];
+    var dRate = function (r) { return r && r > 0 ? [Number(r), false] : [0.08, true]; };   // the practice's own monthly rate, else 8p marked as the default
+    var pumOf = function (up, r) { var q = dRate(r); return [up ? Math.round(up / (q[0] * 12)) : null, q[1]]; };
+    var listRate = exX.rate || (exX.arr && exX.base ? exX.arr / exX.base / 12 : null);   // data built before the engine carried these: derived here from the contract figures
+    if (exX.status === 'due' && exX.uplift && (exX.pumUp === undefined || exX.pumUp === null)) { var lq = pumOf(exX.uplift, listRate); exX = Object.assign({}, exX, { pumUp: lq[0], rateDefault: lq[1] }); }
+    if (!fee && P.cover && P.cover.since !== null && P.cover.since !== undefined) {
+      var cvT = P.cover.since >= off1 ? 1 : P.cover.since >= off2 ? 2 : P.cover.since >= 100 ? 3 : null, cvU = cvT ? Number(EXS['up' + cvT]) || 0 : 0, cvUp = cvT && P.acv ? Math.round(P.acv * cvU / 100) : 0;
+      var cvRate = P.acv && (exX.now || exX.base) ? P.acv / 12 / (exX.now || exX.base) : null, cq = pumOf(cvUp, cvRate);
+      fee = { since: P.cover.since, fees: P.cover.sinceFees, cost: P.cover.sinceCost, off1: off1, off2: off2, tier: cvT, upPct: cvU, uplift: cvUp, pumUp: cq[0], rateDefault: cq[1] };
+    }
+    var opps = [];
+    if (exX.status === 'due' && exX.uplift) opps.push({ type: 'list size growth', up: exX.uplift, pum: exX.pumUp, dflt: exX.rateDefault });
+    if (fee && fee.tier && fee.uplift) opps.push({ type: 'fee offset', up: fee.uplift, pum: fee.pumUp, dflt: fee.rateDefault });
+    var listOpp = exX.status === 'due' && !!exX.uplift, feeOpp = !!(fee && fee.tier && fee.uplift);
+    var tot = opps.reduce(function (a, o) { return a + o.up; }, 0), pum = opps.reduce(function (a, o) { return a + (o.pum || 0); }, 0), anyD = opps.some(function (o) { return o.dflt; });
+    v.exVerdict = opps.length ? opps.length + (opps.length > 1 ? ' opportunities' : ' opportunity') + ' \u00b7 ' + opps.map(function (o) { return o.type; }).join(' + ') + ' \u00b7 +' + exGbp(tot) + ' a year (\u2248 ' + exN(pum) + ' PuM' + (anyD ? ', 8p default rate' : '') + ')' : 'No expansion opportunity';
+    v.exVerdictBg = opps.length ? GREEN[0] : GREY[0]; v.exVerdictFg = opps.length ? GREEN[1] : GREY[1];
+    v.exVerdictTip = opps.length ? 'Extra ACV as patients under management: extra ACV / (the practice\u2019s monthly rate x 12); 8p where the practice has no rate' : 'No review is due and no fee offset group applies';
+    var rate = exX.rate || (fee && fee.rate) || listRate || null;
+    v.exMeta = (exX.arr ? exGbp(exX.arr) + ' a year \u00b7 ' : '') + (exX.base ? exN(exX.base) + ' signed \u00b7 ' : '') + (rate ? '\u00a3' + Number(rate).toFixed(2) + ' per patient a month \u00b7 ' : '');
+    v.exHref = feeOpp && !listOpp ? 'ExpansionOffset.dc.html' : 'Expansion.dc.html';
+    var mk = function (left, label) { return { left: Math.max(0, Math.min(100, left)), label: label }; };
+    var panel = function (title, pill, pc, big, bigColor, line, fill, fillColor, marks, hl) { return { title: title, pill: pill, pillBg: pc[0], pillFg: pc[1], big: big, bigColor: bigColor, line: line, fill: Math.max(0, Math.min(100, fill)), fillColor: fillColor, marks: marks, border: hl ? '1.5px solid #2A9D8F' : '1px solid #E3E8EF', bg: hl ? '#F3FBF8' : '#FFFFFF' }; };
+    var lp;
+    if (!exX.base || !exX.now || exX.pct === null || exX.pct === undefined) lp = panel('List size growth', 'Can\u2019t assess', GREY, '\u2013', '#232A42', exX.base ? 'No NHS list size' : 'No contracted list size', 0, '#9AA3AE', [], false);
+    else {
+      var th = exX.pctLimit || 5, lo = exX.base * (1 - th * 2 / 100), hi = exX.base * (1 + th * 2 / 100), pos = function (x) { return (x - lo) / (hi - lo) * 100; };
+      var st = exX.status === 'due' ? ['Review due', RED, '#C2410C'] : exX.status === 'waiting' ? ['Not yet: from ' + exFd(exX.from), AMBER, '#E8A33D'] : ['Not due', GREY, '#9AA3AE'];
+      lp = panel('List size growth', st[0], st[1], (exX.pct > 0 ? '+' : exX.pct < 0 ? '\u2212' : '') + Math.abs(exX.pct) + '%', exX.pct >= th ? '#8A3B00' : '#232A42', exN(exX.now) + ' now vs ' + exN(exX.base) + ' signed', pos(exX.now), st[2], [mk(pos(exX.base), 'signed'), mk(pos(exX.base * (1 + th / 100)), '+' + th + '% review')], listOpp);
+    }
+    var fp;
+    if (!fee || fee.since === null || fee.since === undefined) fp = panel('Fee offset', 'Can\u2019t assess', GREY, '\u2013', '#232A42', 'No subscription cost to cover yet', 0, '#9AA3AE', [], false);
+    else {
+      var fhi = Math.max((fee.off1 || 150) + 10, fee.since + 5), fpos = function (x) { return x / fhi * 100; };
+      fp = panel('Fee offset', fee.tier ? 'Priority ' + fee.tier + (fee.upPct ? ' \u00b7 +' + fee.upPct + '%' : '') : fee.since >= 100 ? 'Covered' : 'Below 100%', fee.tier ? GREEN : GREY, Math.round(fee.since) + '% covered', '#232A42', exGbp(fee.fees || 0) + ' fees vs ' + exGbp(fee.cost || 0) + ' since go-live', fpos(fee.since), fee.tier ? '#2A9D8F' : '#9AA3AE', [mk(fpos(100), '100%'), mk(fpos(fee.off2 || 125), (fee.off2 || 125) + '%'), mk(fpos(fee.off1 || 150), (fee.off1 || 150) + '%')], feeOpp);
+    }
+    v.exPanels = [lp, fp];
     v.hasExpansion = true;
-    v.exNote = 'List sizes from the won deal and the NHS ODS list · review raised ' + exX.months + ' months after the contract start' + (exX.start ? ' (' + exFd(exX.start) + ')' : '');
-    v.exRows = [exRow('Contracted list size (won deal)', exX.base ? Number(exX.base).toLocaleString('en-GB') : 'not set', exX.tierBase, '#E6EDFB', '#163A87'),
-      exRow('List size now (NHS)', exX.now ? Number(exX.now).toLocaleString('en-GB') : 'not set', exX.tierNow, '#E6EDFB', '#163A87'),
-      exRow('Change since', exX.diff === null || exX.diff === undefined ? '–' : (exX.diff > 0 ? '+' : exX.diff < 0 ? '−' : '') + Math.abs(exX.diff).toLocaleString('en-GB') + ' (' + (exX.pct > 0 ? '+' : '') + exX.pct + '%)', exX.tierMoved ? exX.tierBase + ' → ' + exX.tierNow : '', '#FBE7D5', '#8A3B00', exX.pct >= exX.pctLimit ? '#8A3B00' : '#232A42'),
-      exSt, exRow('Contracted ARR', exX.arr ? '£' + Math.round(exX.arr).toLocaleString('en-GB') : '–'), exRow('Estimated extra a year', exX.uplift ? '£' + Math.round(exX.uplift).toLocaleString('en-GB') : '–')];
   }
   if (k === 'all' || k === 'sar') { var dn ="""
 
@@ -1060,10 +1096,59 @@ def profile_chart_key(pages):
     p["script"] = sub(p["script"], _STACK_OLD, _STACK_NEW, page="Portfolio")
 
 
-def revenue_tiles(pages):
-    """Revenue tab: "Covered each month" is a tile of its own beside the Report fees vs subscription figures."""
+_COVER_AT_OLD = "v.coverLine = Math.round(100 / coverMax * 130);"
+_COVER_AT_NEW = ("var cvFirst = (function () { var d = new Date(P.start || ''); return isNaN(d.getTime()) ? null : d; })(), cvLast = (CSM.month || '').split('-'), cvSince = cvFirst && cvLast.length === 2 ? (Number(cvLast[0]) * 12 + Number(cvLast[1])) - (cvFirst.getFullYear() * 12 + cvFirst.getMonth() + 1) + 1 : 0;\n"
+                 "    v.coverNoteShow = cvSince > C.months.length && C.months.length > 0; v.coverNote = 'Shows the latest ' + C.months.length + ' of the ' + cvSince + ' months since go-live (' + P.start + '). The percentages above cover the whole period since go-live.';\n    " + _COVER_AT_OLD)
+
+
+_CARD = ("background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 14px; box-shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.04); padding: 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0")
+_FEES_NEW = (
+    '<template data-sc="if" value="{{isAll}}" hint-placeholder-val="{{ false }}"><section aria-label="Report fees vs subscription" style="display: flex; flex-wrap: wrap; gap: 16px">\n'
+    '<template data-sc="if" value="{{hasCover}}" hint-placeholder-val="{{ true }}">\n'
+    '<div style="' + _CARD + '; flex: 3 1 560px">'
+    '<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Report fees vs subscription</h2><span style="font-size: 11px; font-weight: 600; color: #0F5B45; background: #E3F4EE; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px">In the practice export</span></div><span style="font-size: 12px; color: #6B7689">All report fees go to the practice; Lalu keeps only the subscription</span></div>\n'
+    '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px"><template data-sc="for" list="{{cover}}" as="c" hint-placeholder-count="3"><div style="border: {{c.border}}; background: {{c.bg}}; border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0"><div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 20px"><span style="font-size: 12px; font-weight: 600; color: #475467; white-space: nowrap">{{c.label}}</span><span style="font-size: 11px; font-weight: 600; color: #1F4FB8; background: #E8EFFC; display: {{c.badgeDisp}}; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; white-space: nowrap">{{c.badge}}</span></div><span style="font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.1">{{c.value}}</span><span style="font-size: 13px; color: #3D4752">{{c.sub}}</span></div></template></div>\n'
+    '<div style="background: #F5F8FE; border-radius: 10px; padding: 12px 16px; font-size: 14px; line-height: 1.55; color: #232A42"><strong>Talking point:</strong> {{coverTalk}}</div>\n'
+    '<details style="font-size: 13px; color: #3D4752; line-height: 1.55; margin-top: -6px"><summary style="cursor: pointer; font-weight: 600; color: #17808F; min-height: 32px">How this is calculated</summary><p style="margin: 6px 0 0">{{coverCalc}}</p></details></div>\n'
+    '<div style="' + _CARD + '; flex: 2 1 380px">'
+    '<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">% covered by month</h2><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #6B7689"><span style="display: inline-block; width: 18px; border-top: 2px dashed #3D4752"></span>Dashed line = 100%, fully covered</span></div>\n'
+    '<div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; min-height: 230px">'
+    '<div style="position: relative; flex: 1 1 auto; min-height: 190px; margin-left: 40px; border-bottom: 1px solid #E3E8EF">'
+    '<div role="img" aria-label="Share of the monthly subscription covered by report fees" style="position: absolute; inset: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 12px; align-items: end"><template data-sc="for" list="{{coverMonths}}" as="m" hint-placeholder-count="4"><div style="display: flex; flex-direction: column; justify-content: flex-end; height: 100%; min-width: 0"><span style="font-size: 12px; font-weight: 600; text-align: center; line-height: 16px">{{m.pct}}</span><div style="height: {{m.h}}%; background: {{m.color}}; border-radius: 4px 4px 0 0"></div></div></template></div>'
+    '<div style="position: absolute; left: 0; right: 0; bottom: {{coverLinePct}}%; border-top: 2px dashed #3D4752; z-index: 2; pointer-events: none"></div>'
+    '<span style="position: absolute; left: -40px; width: 34px; text-align: right; bottom: calc({{coverLinePct}}% - 8px); font-size: 11px; font-weight: 600; color: #3D4752">100%</span></div>'
+    '<div style="margin-left: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 12px"><template data-sc="for" list="{{coverMonths}}" as="m" hint-placeholder-count="4"><span style="font-size: 12px; text-align: center; color: #5B6678">{{m.label}}</span></template></div>'
+    '<template data-sc="if" value="{{coverNoteShow}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #5B6678">{{coverNote}}</span></template></div></div>\n'
+    '</template>\n'
+    '<template data-sc="if" value="{{noCover}}" hint-placeholder-val="{{ false }}"><div style="' + _CARD + '; flex: 1 1 100%"><h2 style="margin: 0; font-family: Montserrat, Inter, system-ui, \'Segoe UI\', sans-serif; font-size: 18px">Report fees vs subscription</h2><p style="margin: 0; background: #F5F8FE; border-radius: 10px; padding: 14px 16px; font-size: 14px; line-height: 1.55; color: #3D4752">{{coverNone}}</p></div></template>\n'
+    '</section></template>\n')
+_COVER_OLD = "v.cover = [{ label: '' + (CSM.monthName || '') + '', value: (C.mrr ? Math.round(net[o] / C.mrr * 100) : C.oct) + '%', sub: gbp(net[o], 2) + ' of ' + gbp(C.mrr, 2) + ' a month', badge: 'Period', border: '1px solid #E3E8EF', bg: '#FFFFFF' }, "
+_COVER_NEW = ("v.cover = [{ label: '' + (CSM.monthName || '') + '', value: (C.mrr ? Math.round(net[o] / C.mrr * 100) : C.oct) + '% covered', sub: gbp(Math.round(net[o])) + ' fees vs ' + gbp(Math.round(C.mrr || 0)) + ' subscription', badge: 'Period', badgeDisp: 'inline-flex', border: '1px solid #E3E8EF', bg: '#FFFFFF' }, ")
+
+
+def _esc(x):
+    return x.replace("\\", "\\\\")
+
+
+def revenue_fees_tiles(pages):
+    """Revenue tab, All reports: "Report fees vs subscription" (the cards, the talking point, how it is calculated) and "% covered by month" are two tiles with the same widths and gap as the row below; the chart fills its tile, bar heights are a share of the plot, the dashed 100% line is drawn over the bars with its label in a margin; whole pounds."""
     f = pages["Finance"]
-    t = sub(f["tpl"], '<div style="display: flex; flex-wrap: wrap; gap: 24px">\n<div style="flex: 2 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start">',
-            '<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">\n<div style="flex: 2 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start">', page="Finance")
-    f["tpl"] = sub(t, '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">\n<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h3 style="margin: 0; font-size: 15px">Covered each month</h3>' if False else
-                   '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">', '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; ' + _TILE + '">', page="Finance")
+    t = f["tpl"]
+    i = t.index('<template data-sc="if" value="{{isAll}}" hint-placeholder-val="{{ false }}"><section aria-label="Report fees vs subscription"')
+    j = t.index("</section></template>\n", i) + len("</section></template>\n")
+    f["tpl"] = t[:i] + _FEES_NEW + t[j:]
+    s = f["script"]
+    s = sub(s, _COVER_OLD, _COVER_NEW, page="Finance")
+    s = resub(s, r"\{ label: 'Since go-live', value: C\.since \+ '%', sub: gbp\(Math\.round\(C\.sinceFees\)\) \+ ' of ' \+ gbp\(Math\.round\(C\.sinceCost\)\) \+ ' \\u00b7 since ' \+ P\.start, badge: 'Since ' \+ P\.start\.replace\(' ' \+ \(CSM\.year \|\| ''\), ''\),",
+              _esc("{ label: 'Since go-live (' + P.start + ')', value: C.since + '% covered', sub: gbp(Math.round(C.sinceFees)) + ' fees vs ' + gbp(Math.round(C.sinceCost)) + ' subscription', badge: '', badgeDisp: 'none',"), page="Finance")
+    s = resub(s, r"\{ label: 'Year at current pace', value: C\.yearPace \+ '%', sub: gbp\(Math\.round\(net\.reduce\(function \(a, b\) \{ return a \+ b; \}, 0\) \* 12 / \(P\.tot\.length \|\| 1\)\)\) \+ ' a year vs ' \+ gbp\(Math\.round\(P\.acv\)\) \+ ' ACV', badge: '' \+ MON\[0\] \+ ' \\u2013 ' \+ MON\[MON\.length - 1\] \+ '',",
+              _esc("{ label: '' + (CSM.year || '') + ' projection', value: C.yearPace + '% covered', sub: gbp(Math.round(net.reduce(function (a, b) { return a + b; }, 0) * 12 / (P.tot.length || 1))) + ' fees vs ' + gbp(Math.round(P.acv)) + ' subscription', badge: 'At ' + MON[0] + '\\u2013' + MON[MON.length - 1] + ' pace', badgeDisp: 'inline-flex',"), page="Finance")
+    s = resub(s, r"var coverMax = Math\.max\(120, Math\.max\.apply\(null, C\.months\.map\(function \(x\) \{ return x\[1\] \|\| 0; \}\)\)\); v\.coverMonths = C\.months\.map\(function \(m, i\) \{ return \{ label: m\[0\], pct: \(m\[1\] === null \|\| m\[1\] === undefined \? '-' : m\[1\] \+ '%'\), h: Math\.round\(Math\.max\(0, m\[1\] \|\| 0\) / coverMax \* 130\),",
+              _esc("var coverMax = Math.max(100, Math.max.apply(null, C.months.map(function (x) { return x[1] || 0; }))) * 1.08; v.coverLinePct = Math.round(100 / coverMax * 1000) / 10; v.coverMonths = C.months.map(function (m, i) { return { label: m[0], pct: (m[1] === null || m[1] === undefined ? '-' : m[1] + '%'), h: Math.round(Math.max(0, m[1] || 0) / coverMax * 1000) / 10,"), page="Finance")
+    f["script"] = s
+
+
+def cover_note(pages):
+    """Revenue tab, % covered by month: when the chart holds fewer months than the practice has been live, it says so (the note is part of the chart tile)."""
+    f = pages["Finance"]
+    f["script"] = sub(f["script"], _COVER_AT_OLD, _COVER_AT_NEW, page="Finance")
