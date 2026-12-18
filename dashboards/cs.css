@@ -35,3 +35,5 @@ html.solo .dc-page main{max-width:none !important;min-width:0;padding:0 0 24px !
 /* the (i) beside a report count or a profile tile: opens at once on hover or keyboard focus (a plain title attribute waits and can fail to show inside the frame) */
 .cs-i{position:relative}
 .cs-i:hover::after,.cs-i:focus::after{content:attr(data-tip);position:absolute;left:-6px;top:calc(100% + 6px);width:260px;max-width:70vw;padding:8px 10px;border-radius:8px;background:#15202B;color:#fff;font-size:12px;font-weight:400;line-height:1.4;text-align:left;text-transform:none;letter-spacing:0;white-space:normal;z-index:60;box-shadow:0 8px 24px rgba(16,24,40,.25)}
+html{scrollbar-gutter:stable}   /* the frame keeps its scrollbar space, so a table does not shift when its list gets shorter */
+.dc-page td.cs-tight{padding-top:2px !important;padding-bottom:2px !important}   /* Practice export: one tick row is about 37px */

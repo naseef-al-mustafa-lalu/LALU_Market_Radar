@@ -836,7 +836,10 @@ def quick_wins(pages):
     sub("Finance", "tpl", '<span style="position: absolute; right: 0; bottom: {{coverLineLabel}}px; font-size: 11px; font-weight: 600; color: #3D4752">100% = fully covered</span>', '')
     sub("Finance", "tpl", '<h3 style="margin: 0; font-size: 15px">Covered each month</h3>',
         '<h3 style="margin: 0; font-size: 15px">Covered each month</h3><span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #5B6678"><span style="display: inline-block; width: 18px; border-top: 2px dashed #8A949E"></span>100% = fully covered</span>')
-    sub("Settings", "tpl", 'width: 40px; height: 40px; cursor: pointer', 'width: 32px; height: 32px; cursor: pointer')
+    sub("Settings", "tpl", 'display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; cursor: pointer', 'display: flex; align-items: center; justify-content: center; margin: 0 auto; width: 32px; height: 32px; cursor: pointer')
+    sub("Settings", "tpl", '<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 520px">', '<div style="overflow-x: auto; align-self: flex-start; width: 100%"><table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 520px">')   # rows keep their height beside the logo column
+    sub("Settings", "tpl", '<tr><td style="padding: 4px 8px; border-bottom: 1px solid #EEF2F6">{{m.name}}</td>', '<tr><td class="cs-tight" style="padding: 4px 8px; border-bottom: 1px solid #EEF2F6">{{m.name}}</td>')
+    sub("Settings", "tpl", '<td style="padding: 0; border-bottom: 1px solid #EEF2F6; text-align: center"><label style="display: flex;', '<td class="cs-tight" style="padding: 0; border-bottom: 1px solid #EEF2F6; text-align: center"><label style="display: flex;')
     # Fee-paying share by month: fills the tile; the bars and the minimum line are shares of the chart height (a 14px value label sits above each bar)
     sub("ReportMix", "tpl", '<div style="position: relative"><div role="img" aria-label="Fee-paying share by month"',
         '<div style="position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-height: 200px"><div role="img" aria-label="Fee-paying share by month"', 2)
