@@ -195,7 +195,7 @@ def pull_snapshot(rest, mode, state, run_id, hub=None, now=None, kinds=None):
     """The `pull` of dashboard_sync.run: fill the snapshot. Returns {'records': {kind: count}, 'cut': when this pull began, 'notes': what was removed} so the next daily run starts from here (minus an hour).
     A full run lists everything. A daily run reads what changed; then, because a search cannot show a deletion, each kind's stored count is compared with HubSpot's own total and a kind that differs is listed in full."""
     now = now or datetime.now(timezone.utc)
-    dashboard = state.get("dashboard") or "sales_shadow"
+    dashboard = state.get("dashboard") or "sales"
     if hub is None:
         import os
         hub = Hub(os.environ["HUBSPOT_TOKEN"])

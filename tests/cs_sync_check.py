@@ -179,7 +179,7 @@ def main():
         return holder["g"]
 
     out = dashboard_sync.run(rest, lambda r, mode, state, run_id: P.pull(r, mode, dict(state, dashboard="cs_shadow"), run_id, GuardedHub(ops, "ops"), GuardedHub(sales, "sales"), now=now, guard=guard),
-                             lambda r, mode: cs_sync.build(r, mode, "cs_shadow"), lambda ds, tgt: cs_sync.publish(ds, tgt, rest), dashboard="cs_shadow", env={}, now=now, post=lambda t: print(t))
+                             lambda r, mode: cs_sync.build(r, mode, "cs_shadow"), lambda ds, tgt: cs_sync.publish(ds, tgt, rest), dashboard="cs_shadow", env={}, now=now, publish_on=True, post=lambda t: print(t))
     print(json.dumps(out))
     pub = {r["name"]: r["payload"] for r in rest.t["dashboard_datasets"] if r["dashboard"] == "cs_shadow"}
     exp = {f.stem: json.loads(f.read_text()) for f in pathlib.Path(os.environ["CS_EXPECTED_DIR"]).glob("*.json")}

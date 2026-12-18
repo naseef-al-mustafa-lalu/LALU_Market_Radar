@@ -4,7 +4,7 @@ A run is: choose the mode (daily 'changes' or a 'full' rebuild, decided by the d
 into the snapshot, build every dataset and the 93 reconciliation checks, and publish ONLY when every check agrees. Anything else keeps the previous
 datasets: status 'checks_failed' (the differences are posted) or 'failed' (an error: nothing published, Slack alert).
 The pull and the build are passed in, so this part is tested without HubSpot; they live in tools/dashboard_sync (the chat toolkit) and
-src/dashboard_pull.py. Shadow mode: datasets go to dashboard 'sales_shadow' until DASHBOARD_SYNC_PUBLISH=1.
+src/dashboard_pull.py. Publishing: datasets are written to the live dashboard only when DASHBOARD_SYNC_PUBLISH=1; otherwise the run pulls, builds and checks but publishes nothing.
 Logs carry counts only, never names or email addresses (datasets may hold contact names; nothing personal goes to a log or to Slack)."""
 import json
 import os
@@ -15,13 +15,8 @@ from datetime import datetime, timedelta, timezone
 from . import slack
 from .common import Rest, need_env
 
-LIVE, SHADOW = "sales", "sales_shadow"
+LIVE = "sales"
 MODES = ("changes", "full")
-
-
-def target_dashboard(publish_enabled):
-    """Where the datasets are written: the live dashboard only when publishing is switched on, otherwise the shadow copy."""
-    return LIVE if publish_enabled else SHADOW
 
 
 def publish_enabled(env=None):
@@ -101,7 +96,7 @@ def report_text(dashboard, mode, status, total, agree, changed, written, open_it
     return "\n".join(lines)
 
 
-def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=None, now=None, post=None, add_run=None):
+def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=None, now=None, post=None, add_run=None, publish_on=None):
     """One sync run. pull(rest, mode, state) -> {'records': {...counts...}, 'cut': iso} (fills the snapshot); build(rest, mode) -> {'datasets': {name: payload}, 'checks': [...], 'open': [...]};
     publish(dataset_name_to_payload, target_dashboard) writes them. add_run(datasets, run) (optional) adds this run's own row to the Latest syncs dataset: it is called after the gate passes and before
     publishing, with the run as it will be recorded (start time, mode, what was pulled, checks, report). Returns the finished run's summary."""
@@ -111,8 +106,8 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
     ended = lambda: now + timedelta(seconds=time.monotonic() - began)   # the finish time is the clock when the run ends, never the time it started (the log showed every run as taking 0)
     # The full report goes to Slack and to dashboard_sync_runs (read in Atlas, behind sign-in). The repository is public, so its Actions log gets the title and the check count only.
     post = post or (lambda text: slack.post(text) if slack.configured() else print("\n".join(text.splitlines()[:2])))
-    on = publish_enabled(env)
-    target = dashboard or target_dashboard(on)
+    on = publish_enabled(env) if publish_on is None else bool(publish_on)   # publishing switched on (the caller's repository variable)
+    target = dashboard or LIVE
     state = (rest.select_all("dashboard_sync_state", "*", order="dashboard", params={"dashboard": f"eq.{target}"}) or [{}])[0]
     mode = choose_mode(rest, target, mode_override or env.get("DASHBOARD_SYNC_MODE") or None)
     run_id = start_run(rest, target, mode, state.get("last_cut"))
@@ -146,16 +141,16 @@ def run(rest, pull, build, publish, *, dashboard=None, mode_override=None, env=N
             planned = len(datasets) + (0 if "sync_runs" in datasets else 1)
             add_run(datasets, {"started_at": now.isoformat(), "mode": mode, "status": "ok", "records": pulled.get("records"), "checks_agree": agree, "checks_total": total,
                                "report": report_text(target, mode, "ok", total, agree, pulled.get("records"), planned, (pulled.get("notes") or []) + (built.get("open") or []), run_id, timings, nu)})
-        keep = (not ok) and (not on) and env.get("DASHBOARD_SYNC_KEEP_FAILED") == "1" and target != "sales"   # investigation only: a failed build is still written to the SHADOW dashboard so it can be inspected
-        if ok or keep:
+        if ok and not on:
+            pulled["notes"] = (pulled.get("notes") or []) + ["Publishing is switched off (the repository variable is not 1): the run pulled, built and checked, and wrote no datasets"]
+        if ok and on:
             t3 = time.monotonic()
             n_written = publish(built["datasets"], target)
             timings["publish"] = time.monotonic() - t3
             written = n_written if isinstance(n_written, int) else len(built["datasets"])   # the datasets that changed and were written, not every dataset built
-            if ok and mode == "full":
+            if mode == "full":
                 rest.rpc("dashboard_sync_prune", {"p_dashboard": target, "p_run": run_id})
-            if ok:   # a failed build kept for inspection never moves the cut
-                rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
+            rest.patch("dashboard_sync_state", {"dashboard": f"eq.{target}"}, {"last_cut": pulled.get("cut") or now.isoformat(), "updated_at": now.isoformat()})
         text = report_text(target, mode, status, total, agree, pulled.get("records"), written, (pulled.get("notes") or []) + (built.get("open") or []) + disagreements(built["checks"], tag=ok), run_id, timings, nu)
         finish_run(rest, run_id, status, ended(), records=pulled.get("records"), checks_total=total, checks_agree=agree, checks=built["checks"],
                    datasets=sorted(built["datasets"]) if ok else None, report=text)

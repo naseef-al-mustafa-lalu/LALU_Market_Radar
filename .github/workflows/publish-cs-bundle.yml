@@ -9,10 +9,6 @@ on:
         description: 'empty = dry run (writes nothing); the word publish = back up the live bundle and publish the committed one'
         required: false
         default: ''
-      dashboard:
-        description: 'cs (live, the default) or cs_shadow (the preview copy: no backup, no protected row)'
-        required: false
-        default: 'cs'
 
 concurrency: dashboard-sync   # never beside a dashboard sync
 
@@ -33,7 +29,5 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PUBLISH: ${{ inputs.publish }}
-          DASHBOARD: ${{ inputs.dashboard }}
         run: |
-          D="${DASHBOARD:-cs}"
-          if [ "$PUBLISH" = "publish" ]; then python scripts/release/publish_cs_bundle.py --publish --dashboard "$D"; else python scripts/release/publish_cs_bundle.py --dashboard "$D"; fi
+          if [ "$PUBLISH" = "publish" ]; then python scripts/release/publish_cs_bundle.py --publish; else python scripts/release/publish_cs_bundle.py; fi

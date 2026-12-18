@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Customer Success Data quality: "Live service on a Merged/Closed company" counts a service as live by Live Service? (`live_service` = true), not by stage, the same as PuM by product and "Service not live but stage still open".
+- Sync: with the publish variable off (DASHBOARD_SYNC_PUBLISH for Sales, CS_SYNC_PUBLISH for Customer Success) the run still pulls, builds and checks but publishes nothing and moves no cut; the `sales_shadow` and `cs_shadow` fallbacks are gone, so runs are always recorded under `sales` and `cs`. Removed the unused `task_routes`, `merged_closed` and `conv_stage_order` options of the CS build (and `with_merged_closed`, `with_routes`), the shadow-copy branch of the CS publish, `DASHBOARD_SYNC_KEEP_FAILED`, and the `dashboard` input of the Publish CS bundle workflow (it publishes `cs` only).
+
+## Unreleased
 - Customer Success practice profile, subscription customers (All reports, SAR only): report fees are the practice's revenue, not Lalu's, so the labels say so: Net practice revenue (Summary and Revenue tab), Gross practice revenue, Net practice revenue by month, gross practice revenue by report type, year-to-date gross and net practice revenue; the tab is called "Subscription & practice revenue"; the SAR only subscription tile reads "Lalu subscription (SAR only)". The Fee paying tile on the Summary and the Revenue tab becomes "Subscription (Lalu)": the monthly subscription for the period and the year to date (monthly fee, pro-rata by day in the month the contract starts or ends; new profile field `subM`). Freemium and PAYG keep their labels (their report fees are Lalu's). The Reports tab's fee-paying chart and tile are unchanged.
 
 ## Unreleased
