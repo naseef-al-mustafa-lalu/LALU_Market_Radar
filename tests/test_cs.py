@@ -156,10 +156,10 @@ def made_up_portals():
     sc = {"sc1": {"properties": {"name": "Test One", "partner_organisation_code": "A10001", "current_subscription": "ReportSure – MS – All reports", "hs_lastmodifieddate": "2026-11-01T00:00:00.000Z"}},
           "sc2": {"properties": {"name": "Test Two", "partner_organisation_code": "A10002", "current_subscription": "ReportSure Freemium", "hs_lastmodifieddate": "2026-11-01T00:00:00.000Z"}}}
     sc["sc3"] = {"properties": {"name": "Test Three Surgery"}}
-    tk = {"t1": {"properties": {"hs_task_subject": "Test One - eMR+ - Subscription - IN CONTRACT - Month 7 Check-in", "hs_task_body": "Check in.<br>Name: Sam<br>Practice: Test One",
+    tk = {"t1": {"properties": {"hs_task_subject": "Test One - eMR+ - Subscription - IN CONTRACT - Month 7 Check-in", "hs_task_body": "Check in.<br>Name: Hazel<br>Practice: Some Other Practice",
                                 "hs_task_status": "NOT_STARTED", "hs_task_type": "CALL", "hs_task_priority": "HIGH", "hubspot_owner_id": "o1",
                                 "hs_timestamp": "2026-07-01T08:00:00Z", "hs_createdate": "2026-06-20T10:00:00Z", "hs_object_source_detail_1": "UM | In Contract Success Flow",
-                                "hs_lastmodifieddate": "2026-06-20T10:00:00Z"}, "assoc": {"contacts": ["k1"]}},
+                                "hs_lastmodifieddate": "2026-06-20T10:00:00Z"}, "assoc": {"contacts": ["k1"], "companies": ["sc1"]}},
           "t2": {"properties": {"hs_task_subject": "Someone else's task", "hs_task_status": "COMPLETED", "hubspot_owner_id": "o2", "hs_createdate": "2026-06-20T10:00:00Z"}}}
     kc = {"k1": {"properties": {"firstname": "Sam", "lastname": "Staff", "email": "sam@example.nhs.uk", "phone": "01234 000000"}}}
     cv = {"v1": {"properties": {"dealname": "Test Three Surgery", "pipeline": "CV", "dealstage": "33", "hubspot_owner_id": "o2", "commercial_model": "Subscription",
@@ -225,7 +225,7 @@ def test_sync_end_to_end_publishes_every_practice_and_ignores_lalu_hub():
     assert not any("/notes" in p or "/emails" in p for _, p, _ in sales.log)
     # Tasks: only those of the HubSpot team Customer Success, with the contact's details; Conversion pipeline: only its own deals
     tasks = pub["tasks"]["tasks"]
-    assert [t["id"] for t in tasks] == ["t1"] and tasks[0]["practice"] == "Test One" and tasks[0]["email"] == "sam@example.nhs.uk"
+    assert [t["id"] for t in tasks] == ["t1"] and tasks[0]["practice"] == "Test One" and tasks[0]["email"] == "sam@example.nhs.uk" and tasks[0]["contact"] != "Hazel"   # the practice is the one its company link gives (the profile rule); the notes' "Practice:" and "Name:" lines are not read
     assert tasks[0]["due"] == "2026-07-01T09:00:00" and tasks[0]["priority"] == "High" and tasks[0]["open"] and tasks[0]["flow"] == "In-contract success flow"
     dl = pub["pipeline"]["deals"]
     assert [d["id"] for d in dl] == ["v1"] and dl[0]["stage"] == "Closed Won" and dl[0]["company"] == "Test Three Surgery" and dl[0]["contacts"] == "Sam Staff"

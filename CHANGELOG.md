@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Tasks page: a task's practice is the one the profile rule gives (its company, else its service's company, else its deal's company, else its contact's primary company) and its contact is the linked HubSpot contact; the "Practice:", "Name:" and "Contact:" lines in a task's notes are no longer read (a HubSpot workflow had written another practice and person into one task's notes), and the notes show in full. A task with no link has no practice and is listed under Data quality. Needs a CS sync.
+- CS Data (Atlas › Data › Customer Success): the same layout as Commercial's Data overview: Data freshness, Recent runs (from the Sync log), then Sources. "% covered by month" labels sit on a white pad so they never clash with the 100% line.
+
 - CS profile Tasks tile: each task title opens Atlas › Tasks with that task's side panel open (new open-task message from the dashboard frame to the shell), and a small HubSpot link opens the task in the sales portal in a new tab; the list fills the tile's height. The engine adds each task's HubSpot ID and link to the profile's tasks (needs a CS sync).
 
 ## Unreleased
