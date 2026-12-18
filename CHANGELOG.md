@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Data quality "Contact's company name doesn't match their linked practice": fewer false alarms. A typo no longer counts (a word within an edit distance of 2, or about 80% similar); a company name that is an ODS code fits when it is the practice's code or one of its branch codes, otherwise the row says which practice the code belongs to; the names of the practice's branch sites, provider group, brand, PCN, federation and the other practices of its provider group fit; a placeholder (NHSmail and the like) reads "Company name isn't a practice". The sync reads the Atlas practice and branch tables for this (no HubSpot read).
+
+## Unreleased
 - Tasks and the profile's Tasks tile: the practice is always the one the task's links give; the contact is the linked HubSpot contact if there is one, otherwise the name and email from the task's notes, labelled "from task notes" (the notes' Practice line is not used). Data quality: "Task notes name a different practice" is replaced by "Contact's company name doesn't match their linked practice": the contacts linked to a live service whose free-text Company name shares no significant word with the service's company, one row per contact, opening the contact record, so the text field can be fixed at the source. The sync now also reads each service's contacts (services -> contacts association and the contact's name, email and Company name: added to the HubSpot read allowlist). Needs a CS sync.
 
 ## Unreleased

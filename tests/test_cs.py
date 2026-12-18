@@ -737,6 +737,10 @@ def test_contact_company_names_are_compared_with_the_linked_practice():
     assert attention.names_differ("Hastings &amp; Rother Healthcare", "Hastings & Rother Healthcare") is False
     assert attention.names_differ("Brynteg Surgery", "Brynteg Medical Practice") is False                    # the same distinctive word
     assert attention.names_differ("", "Elm House Surgery") is False and attention.names_differ("Cator Medical Centre", "") is False
+    assert attention.names_differ("Catherdaral medical group", "Cathedral Medical Group") is False             # a typo: within an edit distance of 2
+    assert attention.names_differ("Granville Medicacal Centre", "Granville Medical Centre") is False
+    assert attention.names_differ("Cator Medical Centre", "Cathedral Medical Group") is True                  # a different practice with a similar start
+    assert attention.names_differ("glastonbury health centre", "Millbrook Surgery, Castle Cary") is True
     live = pd.DataFrame({"Company": ["Elm House Surgery", "Elm House Surgery", "Other Practice"],
                          "Contacts": [[{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}, {"id": "8", "name": "Sam", "email": "s@x.nhs", "company": "Elm House"}],
                                       [{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}], []]})
@@ -762,3 +766,27 @@ def test_task_contact_is_the_linked_one_else_the_notes_one_whatever_the_practice
     assert (by["1"]["contact"], by["1"]["email"], by["1"]["contactSrc"]) == ("Sam", "sam@x.nhs", "notes")
     assert (by["2"]["contact"], by["2"]["email"], by["2"]["contactSrc"]) == ("Hazel", "hazel@x.nhs", "notes") and by["2"]["practice"] == "Elm House Partners"   # the practice is always the links'
     assert (by["3"]["contact"], by["3"]["contactSrc"]) == ("Lin", "hubspot") and by["4"]["contact"] == ""
+
+
+def test_contact_company_names_that_are_codes_branches_groups_or_placeholders():
+    from src.cs import attention, datasets
+    gp = [{"ods_code": "M82009", "practice_name": "Dawley Medical Practice", "pcn_name": "Wrekin PCN", "group_name": None, "cqc_provider_name": None, "cqc_brand_name": None, "gp_federation": None},
+          {"ods_code": "E81044", "practice_name": "Leighton Road Surgery", "pcn_name": "Leighton PCN", "group_name": "Modality Partnership", "cqc_provider_name": "Modality Partnership", "cqc_brand_name": None, "gp_federation": None},
+          {"ods_code": "E81099", "practice_name": "Other Modality Site", "pcn_name": "Other PCN", "group_name": "Modality Partnership", "cqc_provider_name": None, "cqc_brand_name": None, "gp_federation": None},
+          {"ods_code": "G82060", "practice_name": "Northgate Medical Practice", "pcn_name": None, "group_name": None, "cqc_provider_name": None, "cqc_brand_name": None, "gp_federation": None}]
+    lookup = datasets.contact_lookup(gp, [{"branch_code": "M82009001", "branch_name": "Dawley Annexe", "practice_code": "M82009"}])
+    def rows(code, company, free):
+        live = pd.DataFrame({"GP ODS Code": [code], "Company": [company], "Contacts": [[{"id": "1", "name": "Test Contact", "email": "t@x.nhs", "company": free}]]})
+        return attention.contact_company_mismatches(live, lookup)
+    assert rows("M82009", "Dawley Medical Practice", "M82009") == [] and rows("M82009", "Dawley Medical Practice", "m82009") == []   # its own code, any case
+    assert rows("M82009", "Dawley Medical Practice", "M82009001") == []                                                              # a branch code of the practice
+    assert "belongs to Northgate Medical Practice" in rows("M82009", "Dawley Medical Practice", "G82060")[0][2]                       # another practice's code
+    assert "not a known practice" in rows("M82009", "Dawley Medical Practice", "Z99999")[0][2]
+    assert rows("E81044", "Leighton Road Surgery", "Modality") == []                                                                  # the provider group
+    assert rows("E81044", "Leighton Road Surgery", "Other Modality Site") == []                                                       # another practice of the same group
+    assert rows("M82009", "Dawley Medical Practice", "Dawley Annexe") == []                                                           # a branch site
+    assert rows("M82009", "Dawley Medical Practice", "Wrekin PCN") == []                                                              # its network
+    assert rows("M82009", "Dawley Medical Practice", "Catherdaral Dawly Medicl Practice") == []                                      # typos
+    r = rows("M82009", "Dawley Medical Practice", "NHSmail")
+    assert len(r) == 1 and "isn't a practice" in r[0][2] and "different" not in r[0][2]                                              # a placeholder is not a mismatch
+    assert "on the contact" in rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][2]                                # a real mismatch still shows

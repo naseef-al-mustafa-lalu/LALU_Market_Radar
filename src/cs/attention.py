@@ -1,6 +1,7 @@
 """Needs-attention reasons and data quality checks (Calculations sheet), with the thresholds from the team's settings."""
 import html
 import re
+from difflib import SequenceMatcher
 
 import pandas as pd
 
@@ -70,28 +71,78 @@ def _name_tokens(n):
     return {w for w in re.sub(r"[^a-z0-9 ]", " ", html.unescape(n or "").lower()).split() if len(w) >= 4 and w not in NAME_STOP}
 
 
+def _edit_distance(a, b, limit=2):
+    """The Levenshtein distance between two words, or limit + 1 once it is certain to exceed the limit."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        if min(cur) > limit:
+            return limit + 1
+        prev = cur
+    return prev[-1]
+
+
+def _similar_word(w, others):
+    """A significant word matches when it is within an edit distance of 2 of a word of the other name (a typo), or about 80% similar for longer words."""
+    return any(_edit_distance(w, o) <= 2 or SequenceMatcher(None, w, o).ratio() >= 0.8 for o in others)
+
+
 def names_differ(name, other):
-    """True when a name shares no significant word with the other (a typo or a different practice; abbreviations, case, punctuation and `&` do not count)."""
+    """True when a name shares no significant word with the other. Abbreviations, case, punctuation and `&` do not count, and neither does a typo: a word within an edit distance of 2 (or about 80% similar) of a word in the other name matches."""
     if not name or not other:
         return False
     a, b = re.sub(r"[^a-z0-9]", "", html.unescape(name).lower()), re.sub(r"[^a-z0-9]", "", html.unescape(other).lower())
-    return not (a in b or b in a or _name_tokens(name) & _name_tokens(other))
+    if a in b or b in a:
+        return False
+    ta, tb = _name_tokens(name), _name_tokens(other)
+    return not (ta & tb or any(_similar_word(w, tb) for w in ta))
 
 
-def contact_company_mismatches(live):
-    """The contacts linked to a live service whose free-text Company name shares no significant word with the practice (company) the service is linked to: HubSpot workflows copy a service's contact into the notes of its tasks, so a wrong
-    company name there follows the contact into the team's tasks. One row per contact, opening the contact record. -> [(contact ID, name, detail, 1, "Contact", 3)]"""
+PLACEHOLDER = re.compile(r"^(nhs\s*mail|nhs(\.net)?|n/?a|none|unknown|tbc|test|self|private|home|other|gp|surgery|-+|\.+|\?+|x+)$", re.I)
+ODS = re.compile(r"^(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{5,9}$", re.I)   # a practice code (letter and 5 digits) or a branch code (up to 9 characters, with a digit)
+
+
+def _norm(n):
+    return re.sub(r"[^a-z0-9]", "", html.unescape(n or "").lower())
+
+
+def contact_company_mismatches(live, lookup=None):
+    """The contacts linked to a live service whose free-text Company name does not fit the practice the service is linked to: HubSpot workflows copy a service's contact into the notes of its tasks, so a wrong company name there
+    follows the contact into the team's tasks. One row per contact, opening the contact record. `lookup` is {practice code: {"name", "codes": {the practice's code and its branch codes}, "names": [names that fit: the practice,
+    its branch sites, its provider group, network, PCN and federation, and the practices of the same provider group]}, "owner": {any code: the practice it belongs to}}. A company name that is an ODS code fits when it is the practice's
+    code or one of its branch codes, otherwise it says which practice the code belongs to; a placeholder (NHSmail, blank-ish) is "not a practice", not a mismatch; a typo or an abbreviation fits.
+    -> [(contact ID, name, detail, 1, "Contact", 3)]"""
+    from .codes import resolve
     if "Contacts" not in live:
         return []
+    lookup = lookup or {}
     seen, out = set(), []
     for _, r in live.iterrows():
         company = r["Company"] if r["Company"] not in ("", NV) else ""
+        info = (lookup.get("practices") or {}).get(resolve(r["GP ODS Code"]) if r.get("GP ODS Code") not in ("", NV, None) else "") or {}
         for c in r["Contacts"] if isinstance(r["Contacts"], list) else []:
             free = (c.get("company") or "").strip()
-            if not company or not free or c.get("id") in seen or not names_differ(free, company):
+            if not company or not free or c.get("id") in seen:
                 continue
+            who = c.get("name") or c.get("email") or "–"
+            if ODS.match(free):
+                code = free.upper()
+                if code in (info.get("codes") or set()) or (not info and code == (r.get("GP ODS Code") or "").upper()):
+                    continue
+                owner = (lookup.get("owner") or {}).get(code)
+                detail = "Company name “%s” is a practice code that belongs to %s; the service is linked to %s" % (free, owner, company) if owner else "Company name “%s” is a practice code that is not a known practice; the service is linked to %s" % (free, company)
+            elif PLACEHOLDER.match(free) or not re.search(r"[a-z]{3}", free, re.I):
+                detail = "Company name “%s” isn't a practice (the service is linked to %s)" % (free, company)
+            elif any(not names_differ(free, n) or _norm(free) in _norm(n) for n in [company] + list(info.get("names") or [])):
+                continue
+            else:
+                detail = "Company name “%s” on the contact; the service is linked to %s" % (free, company)
             seen.add(c.get("id"))
-            out.append((c.get("id"), c.get("name") or c.get("email") or "–", "Company name “%s” on the contact; the service is linked to %s" % (free, company), 1, "Contact", 3))
+            out.append((c.get("id"), who, detail, 1, "Contact", 3))
     return out
 
 
@@ -126,7 +177,7 @@ def practice_like(rows, s):
 CLOSED_STAGES = {"Ceased Contract", "Churned", "Churn", "Converted to Subscription", "Converted to GP eMR Subscription", "Converted to eMR+", "Renewed", "Leaving on 31st Jan", "Modality"}
 
 
-def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=None):
+def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=None, contact_lookup=None):
     """{issue: [(record id, account name, detail, records, object, severity)]} - one entry per account and issue."""
     t = pd.Timestamp(today)
     nocode = lambda x: x.isin(["", NV])   # noqa: E731
@@ -140,7 +191,7 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=Non
     out["Renewed service still live"] = [(o["Service ID"], o["Company"] if o["Company"] not in ("", NV) else o["Name"],
                                           "Still in a live stage beside the current service (%s)%s: a renewal should extend the existing Service" % (c["Name"], ", both at £%s ACV" % format(o["acv"], ",.2f") if pd.notna(o["acv"]) and o["acv"] == c["acv"] else ""), 1, "Service", 1)
                                          for o, c in left]
-    out["Contact's company name doesn't match their linked practice"] = contact_company_mismatches(live)
+    out["Contact's company name doesn't match their linked practice"] = contact_company_mismatches(live, contact_lookup)
     late = s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)]
     out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
                                 for _, r in late.iterrows()]
