@@ -102,7 +102,13 @@ def month_snapshot(m):
             "feeSub": int((m["fee"] == "Yes").sum()), "feeComp": int(((m["fee"] == "Yes") & (m["bucket"] == "completed")).sum())}
 
 
-def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
+def deal_url(portals, deal_id):
+    """The HubSpot record of a report deal (ops portal, deal object), as the Data quality rows build theirs; '' when the portal id is not known."""
+    ops = (portals or {}).get("ops")
+    return f"https://app.hubspot.com/contacts/{ops}/record/0-3/{deal_id}" if ops and deal_id not in ("", NV, None) else ""
+
+
+def profile(d, s, code, today, months, settings, data_end, cur=None, name=None, portals=None):
     """The profile in the shape the profile pages read (the design's PROFILES entry)."""
     rows = rows_of(d, code)
     r = reports(rows)
@@ -132,7 +138,7 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
          "start": fmt_day(svc["Contract Start Date _d"]) if svc is not None else None, "notice": fmt_day(svc["Cancellation Notice Date _d"]) if svc is not None else None,
          "renewal": fmt_day(svc["Contract Renewal Date _d"]) if svc is not None else None,
          "acv": float(svc["acv"]) if svc is not None and pd.notna(svc["acv"]) else None, "mrr": float(svc["mrr"]) if svc is not None and pd.notna(svc["mrr"]) else None,
-         "dd": sval("DD Status"), "pilotEnd": fmt_day(svc["Pilot End Date _d"]) if svc is not None else None,
+         "dd": sval("DD Status"), "sageCust": (str(svc.get("Sage Customer Code")).strip() if svc is not None and str(svc.get("Sage Customer Code", "")).strip() not in ("", NV, "None", "nan") else None), "sageSupp": (str(svc.get("Sage Supplier Code")).strip() if svc is not None and str(svc.get("Sage Supplier Code", "")).strip() not in ("", NV, "None", "nan") else None), "pilotEnd": fmt_day(svc["Pilot End Date _d"]) if svc is not None else None,
          "pilotStart": fmt_day(pd.to_datetime(svc.get(PILOT_ENTERED), errors="coerce")) if svc is not None and svc.get(PILOT_ENTERED) not in (None, "", NV) else None,
          "svcid": svc["Service ID"] if svc is not None else None,
          "months": [pd.Timestamp(mm + "-01").strftime("%b") for mm in months], "month": month,
@@ -142,7 +148,7 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
          "sar": by(lambda x: int((x["type_group"] == "SAR").sum())), "oth": by(lambda x: int((x["type_group"] != "SAR").sum())),
          "gross": [round(g, 2) for g, c in gc], "credit": [round(c, 2) for g, c in gc],
          "rejYtd": rejections(ytd),
-         "open": [{"id": x["Deal ID"], "type": x["Report Type"] if x["Report Type"] not in ("", NV) else "Not recorded", "fee": feelab.get(x["fee"], "Not recorded"),
+         "open": [{"id": x["Deal ID"], "u": deal_url(portals, x["Deal ID"]), "type": x["Report Type"] if x["Report Type"] not in ("", NV) else "Not recorded", "fee": feelab.get(x["fee"], "Not recorded"),
                    "stage": stg(x["Deal Stage"]), "days": int(x["days"])} for _, x in opn.head(8).iterrows()],
          "openN": len(opn), "ytdFee": fee_pct_flagged(ytd) or 0, "ytdN": len(ytd), "ytdHrs": round(sum(by(lambda x: time_saved(x, settings)["hours"])), 1),
          "inv": invoice_counts(ytd)}
@@ -173,7 +179,9 @@ def profile(d, s, code, today, months, settings, data_end, cur=None, name=None):
     p["marks"] = marks
     hist = s[s["GP ODS Code"] == code]
     p["history"] = [{"id": h["Service ID"], "pipeline": str(h["Pipeline"]), "stage": h["stage"], "model": h["Commercial Model"],
-                     "churn": fmt_day(h["Date Churned _d"]) or "–", "current": False} for _, h in hist.iterrows()]
+                     "churn": fmt_day(h["Date Churned _d"]) or "–", "current": False,
+                     "live": bool(h["live_svc"] if "live_svc" in h else h["live"]), "start": fmt_day(h["Contract Start Date _d"]) or "–",
+                     "end": fmt_day(h["Date Churned _d"]) or fmt_day(h["Contract Renewal Date _d"]) or "–", "endLabel": "Churned" if fmt_day(h["Date Churned _d"]) else "Renews" if fmt_day(h["Contract Renewal Date _d"]) else ""} for _, h in hist.iterrows()]
     if key in ("all", "sar") and p["mrr"] and p["start"]:
         p["cover"] = cover(rows, p, svc, settings, months, data_end)
         p["subM"] = subscription_by_month(p["mrr"], svc["Contract Start Date _d"], svc["Date Churned _d"] if "Date Churned _d" in svc else pd.NaT, months)   # Lalu's subscription per month, for the Summary and Finance tiles
@@ -263,7 +271,7 @@ def cover(rows, p, svc, settings, months, data_end):
     cost = mrr * days / 30.44
     gy, cy = gross_credit(rows[rows["month"].isin(months)], settings)
     k = len(months)
-    return {"mrr": mrr, "oct": pct(net[-1], mrr), "since": pct(gs + cs, cost), "months": [[a, b] for a, b in mon[-4:]], "sinceFees": round(gs + cs, 2),
+    return {"mrr": mrr, "oct": pct(net[-1], mrr), "since": pct(gs + cs, cost), "months": [[a, b] for a, b in mon], "sinceFees": round(gs + cs, 2),
             "sinceCost": round(cost, 2), "sinceDays": days, "yearPace": pct((gy + cy) * 12 / k, acv) if acv else None}
 
 

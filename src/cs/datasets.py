@@ -98,13 +98,14 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     for k in range(7):
         pm = start_m + k
         x = later[later["Contract Renewal Date _d"].dt.to_period("M") == pm]
-        renew_months.append([MON[pm.month - 1], int((x["Contract Renewal Date _d"] <= win).sum()), int((x["Contract Renewal Date _d"] > win).sum())])
+        renew_months.append([MON[pm.month - 1], int((x["Contract Renewal Date _d"] <= win).sum()), int((x["Contract Renewal Date _d"] > win).sum()), str(pm)])   # the month key (YYYY-MM) lets the chart open All practices at that month
     sent_of = ren["CSM Sentiment"].replace({NV: "Not set", "": "Not set", "Unknown": "Not set"})
     renew_sent = [[k, int((sent_of == k).sum())] for k in ["Evangelist", "Healthy", "Neutral", "At-Risk", "Not set"]]
     renewals = [{"name": _nm(r["GP ODS Code"], r["Company"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code", "rd": day(r["Contract Renewal Date _d"]),
                  "nd": day(r["Cancellation Notice Date _d"]) if pd.notna(r["Cancellation Notice Date _d"]) else "–", "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
                  "st": _short_stage(r["stage"]), "se": r["CSM Sentiment"] if r["CSM Sentiment"] not in (NV, "") else "Not set",
-                 "en": r["Customer Engagement"] if r["Customer Engagement"] not in (NV, "") else "Not set", "acv": gbp(r["acv"]) if pd.notna(r["acv"]) and r["acv"] > 0 else "–"} for _, r in ren.iterrows()]
+                 "en": r["Customer Engagement"] if r["Customer Engagement"] not in (NV, "") else "Not set", "acv": gbp(r["acv"]) if pd.notna(r["acv"]) and r["acv"] > 0 else "–",
+                 **pilot_figures(rep, r, t)} for _, r in ren.iterrows()]
     churn_m = s[s["Date Churned _d"].dt.strftime("%Y-%m") == month]
     churn_since = s[s["Date Churned _d"] >= pd.Timestamp(month + "-01")]
     sub_pum = pu["by_model"].get("eMR+ Subscription", 0) + pu["by_model"].get("eMR+ SAR Only", 0)
@@ -204,7 +205,7 @@ def overview(d, s, companies, P, settings, portals, cur, attn, conv, exp_gaps=()
     named = {"In Contract", NOTICE_STAGE, "Renewed", "Churned", PILOT}
     outcomes += sorted(([k, v] for k, v in in_p.items() if k not in named and v), key=lambda x: (-x[1], x[0]))   # a stage the five bars do not name gets its own bar, under its real name, so the bars add to the services that entered
     last_churn_m = max([int(k[5:]) for k in ch["by_month"]] + [int(month[5:])])
-    churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0)] for k in range(1, last_churn_m + 1)]
+    churn_months = [[MON[k - 1], ch["by_month"].get(f"{year}-{k:02d}", 0), f"{year}-{k:02d}"] for k in range(1, last_churn_m + 1)]
     cr = s[s["Date Churned _d"].dt.year == year].sort_values("Date Churned _d", ascending=False).head(6)
     churn_recent = [{"name": _nm(r["GP ODS Code"], r["Company"] if r["Company"] not in ("", NV) else r["Name"]), "code": r["GP ODS Code"] if r["GP ODS Code"] not in ("", NV) else "No code",
                      "date": day(r["Date Churned _d"]), "model": r["Commercial Model"] if r["Commercial Model"] != NV else "Not recorded",
@@ -496,7 +497,37 @@ def practice_label(code, ops_names, sv):
     return names.name_of(code, fb)
 
 
-def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozenset()):
+def pilot_figures(rep, svc, today):
+    """What a renewal row shows about the service's 90-day pilot: when it started, the report deals the practice sent in it (start to the pilot end, or today if it has not ended) and their average turnaround in days."""
+    from .load import PILOT_ENTERED
+    raw = svc.get(PILOT_ENTERED) if hasattr(svc, "get") else None
+    start = pd.to_datetime(raw, errors="coerce") if raw not in (None, "", NV) else pd.NaT
+    if pd.isna(start):
+        return {"ps": "–", "pr": None, "pt": None}
+    start = start.normalize()
+    end = svc["Pilot End Date _d"] if pd.notna(svc.get("Pilot End Date _d")) else today
+    end = min(pd.Timestamp(end).normalize(), pd.Timestamp(today).normalize()) + pd.Timedelta(days=1)
+    code = svc["GP ODS Code"]
+    x = rep[(rep["practice"] == code) & (rep["created"] >= start) & (rep["created"] < end)].drop_duplicates(["Deal ID", "practice"]) if code not in ("", NV) else rep.iloc[0:0]
+    return {"ps": f"{start.day} {start.strftime('%b %Y')}", "pr": int(len(x)), "pt": figures.avg_tat(x)}
+
+
+def network_rows(gp_rows, fed_rows):
+    """{ODS code: {"pc": PCN code, "pn": PCN name, "ib": ICB, "fd": [federations]}} for the All practices filters and network search: the PCN and ICB Atlas holds for the practice, and its federations (the one Atlas names, plus any federation whose PCN list covers its PCN, joined by ODS code)."""
+    by_pcn = {}
+    for r in fed_rows or []:
+        if r.get("pcn_code") and r.get("federation"):
+            by_pcn.setdefault(r["pcn_code"], set()).add(r["federation"])
+    out = {}
+    for r in gp_rows or []:
+        fd = set(by_pcn.get(r.get("pcn_code"), ())) | ({r["gp_federation"]} if r.get("gp_federation") else set())
+        n = {k: v for k, v in (("pc", r.get("pcn_code")), ("pn", r.get("pcn_name")), ("ib", r.get("icb_name")), ("fd", sorted(fd))) if v}
+        if n:
+            out[r["ods_code"]] = n
+    return out
+
+
+def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozenset(), network=None):
     """All practices: every practice with reports in the period or the month before, plus every practice with a service."""
     rep = figures.reports(d)
     month, prev = P["month"], P["prev"]
@@ -520,6 +551,10 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
         pilot_of[c] = "In 90-day pilot" if (g["stage"] == PILOT).any() else "Pilot completed"
     chs = s[(s["Date Churned _d"].dt.year == P["year"]) & ~s["GP ODS Code"].isin(["", NV])].sort_values("Date Churned _d")
     churn_of = {c: (g["Churn Reason"].iloc[-1] if g["Churn Reason"].iloc[-1] != NV else "Not recorded") for c, g in chs.groupby("GP ODS Code")}
+    lv = s[s["live"] & ~s["GP ODS Code"].isin(["", NV]) & s["Contract Renewal Date _d"].notna()]
+    ren_of = {c: sorted(set(g["Contract Renewal Date _d"].dt.strftime("%Y-%m"))) for c, g in lv.groupby("GP ODS Code")}   # the months of the practice's live services' renewal dates (the Overview renewals chart opens these)
+    past_of = {c for c, g in lv.groupby("GP ODS Code") if (g["Contract Renewal Date _d"] < pd.Timestamp(P["today"])).any()}   # a live service already past its renewal date
+    churn_m_of = {c: g["Date Churned _d"].iloc[-1].strftime("%Y-%m") for c, g in chs.groupby("GP ODS Code")}
     byp = rep[rep["practice"].isin(codes)].drop_duplicates(["Deal ID", "practice"])
     ops_names = byp[~byp["Company name"].isin(["", NV])].groupby("practice")["Company name"].agg(lambda x: x.value_counts().index[0])
     credits = credit_by_practice(d, settings)
@@ -543,6 +578,8 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
             row = {k: v for k, v in row.items() if v is not None}
             if sv["Customer Engagement"] not in (NV, ""):
                 row["en"] = sv["Customer Engagement"]
+        if network and c in network:
+            row.update(network[c])   # PCN code and name, ICB, federations: filters and the network search
         if c in pum_of:
             row["pm"] = pum_of[c]   # the PuM by product rows that count this practice (live service, same product)
         if c in merged_codes:
@@ -551,6 +588,11 @@ def practice_rows(d, s, P, settings, attn, cur, conv_rows, merged_codes=frozense
             row["pi"] = pilot_of[c]
         if c in churn_of:
             row["ch"] = churn_of[c]
+            row["cm"] = [churn_m_of[c]]
+        if c in ren_of:
+            row["rm"] = ren_of[c]
+        if c in past_of:
+            row["rp"] = ["Yes"]
         if c in tiers:
             row["ti"] = tiers[c]
         fl = [k for k in FL_ORDER if k in attn and c in attn[k]["practices"]]
@@ -589,7 +631,7 @@ def conversion_page(d, s, conv, fu, P, settings):
             "range": f"{MON[int(ms[0][5:]) - 1]} – {MON[int(ms[-1][5:]) - 1]} {P['year']}", "minMonths": settings["minMonths"], "minShare": settings["minShare"]}
 
 
-def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None):
+def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum_models=None, cohorts=None, areas=None, network=None):
     """Every Customer Success dataset for one run."""
     P = period(d, today)
     cur = attention.current_services(s)
@@ -604,7 +646,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     fu = figures.funnel(s)
     data_end = d["created"].max()
     out = {"meta": P}
-    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes)
+    out["practices"] = practice_rows(d, s, P, settings, attn, cur, conv["rows"], merged_codes, network)
     exp = expansion.build(cur, atlas or {}, tiers or [], settings, P["today"], {r["c"]: r["n"] for r in out["practices"]})
     out["overview"] = overview(d, s, companies, P, settings, portals, cur, attn, conv, exp["gaps"], figures.sales_pum(pum_models), merged_ids, areas)   # area of each NHS code (every practice, not only customers): its ICB (Welsh health boards too), else its country
     out["expansion"] = {"params": exp["params"], "rows": exp["rows"], "counts": exp["counts"], "unassessed": exp["unassessed"], "tiers": [t for t in (tiers or []) if t.get("route", "practice") == "practice"]}
@@ -614,7 +656,7 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     profiles = []
     for row in out["practices"]:
         c = row["c"]
-        p = practice.profile(d, s, c, today, P["months"], settings, data_end, cur, name=row["n"])
+        p = practice.profile(d, s, c, today, P["months"], settings, data_end, cur, name=row["n"], portals=portals)
         p["report"] = practice.report_figures(d, s, p, settings)
         p["flags"] = row.get("fl", [])
         if row.get("hist"):
@@ -627,4 +669,9 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     ov = expansion.offset_overage(d, settings, out["expansion"]["offset"]["rows"])
     if ov:
         out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas, ov)
+    by_off = {r["c"]: r for r in out["expansion"]["offset"]["rows"]}
+    for p in profiles:   # each subscription customer's profile carries its fee offset figures beside the list-size ones (Account & health › Expansion)
+        fee = expansion.fee_block(p, exp["params"], by_off.get(p["code"]))
+        if fee and (p.get("expansion") or fee["tier"]):
+            p["expansion"] = (p.get("expansion") or {"status": "unknown", "pctLimit": exp["params"]["pct"], "months": exp["params"]["months"]}) | {"fee": fee}
     return out

@@ -474,6 +474,12 @@ def test_renewed_service_left_live_beside_the_current_one_is_listed_apart():
                          "Contract Start Date _d": pd.to_datetime(["2025-08-12", "2026-08-12", "2025-01-01", "2025-02-01"])})
     pairs = attention.renewal_leftovers(live)
     assert [(o["Service ID"], c["Service ID"]) for o, c in pairs] == [("1", "2")]      # company B has no current service marked: left to the 'Commercial model missing' check
+    live["Pipeline"] = ["Sub", "Sub", "Sub", "Sub"]
+    assert [(o["Service ID"], c["Service ID"]) for o, c in attention.renewal_leftovers(live)] == [("1", "2")]   # the same pipeline: a renewal's leftover
+    live["Pipeline"] = [attention.FREEMIUM_PIPE, "Sub", "Sub", "Sub"]
+    assert attention.renewal_leftovers(live) == []                                                              # a freemium service beside its conversion is not a leftover
+    live["Pipeline"] = ["Other", "Sub", "Sub", "Sub"]
+    assert attention.renewal_leftovers(live) == []                                                              # another pipeline: not a renewal
 
 
 def test_sales_pum_is_the_sales_dashboards_own_rows():
@@ -682,3 +688,41 @@ def test_commercial_model_missing_ignores_gp_emr_pipelines():
     d = pd.DataFrame({"Deal ID": [], "Company ID": [], "Company name": [], "ODS code": [], "practice": [], "bucket": [], "created": pd.to_datetime([]), "Rejection reason": [], "type_group": [], "fee": []})
     out = attention.data_quality(d, pd.DataFrame(cols), pd.DataFrame(columns=["Company ID", "Commercial Model", "Name"]), "2026-12-10", 2026)
     assert [r[0] for r in out["Commercial model missing"]] == ["3"]
+
+
+def test_extra_acv_as_pum_uses_each_practices_own_rate_and_marks_the_default():
+    from src.cs import expansion as ex
+    assert ex.pum_equivalent(1152, 0.06) == (1600, 0.06, False)   # 1,152 / (0.06 x 12)
+    assert ex.pum_equivalent(960, None) == (1000, 0.08, True)     # no rate: 8p, marked as the default
+    assert ex.pum_equivalent(600, None, "sar") == (1000, 0.05, True)   # SAR only: 5p default
+    assert ex.pum_equivalent(None, 0.06) == (None, 0.06, False)
+    assert ex.list_rate(1200.0, 1000.0, 10000, 12000, 99999) == 0.1   # the price step per extra patient a month
+    assert ex.list_rate(None, None, 10000, 10000, 7200.0) == 0.06     # ARR / signed list size / 12
+    assert ex.list_rate(None, None, None, 12000, 7200.0) is None
+    fb = ex.fee_block({"cover": {"since": 137, "sinceFees": 500.0, "sinceCost": 365.0}}, {"off1": 150.0, "off2": 125.0}, {"tier": 2, "upPct": 10.0, "uplift": 240.0, "pumUp": 250, "rate": 0.08, "rateDefault": True})
+    assert fb["tier"] == 2 and fb["since"] == 137 and fb["off1"] == 150.0 and fb["rateDefault"] is True
+    assert ex.fee_block({"cover": None}, {"off1": 150.0, "off2": 125.0}, None) is None
+
+
+def test_deal_url_opens_the_deal_in_the_ops_portal():
+    from src.cs import practice
+    assert practice.deal_url({"ops": "123", "sales": "456"}, "789") == "https://app.hubspot.com/contacts/123/record/0-3/789"
+    assert practice.deal_url({"sales": "456"}, "789") == "" and practice.deal_url({"ops": "123"}, "") == ""
+
+
+def test_network_rows_join_practices_to_pcn_icb_and_federations_by_ods_code():
+    from src.cs import datasets
+    gp = [{"ods_code": "A1", "pcn_code": "U1", "pcn_name": "North PCN", "icb_name": "Test ICB", "gp_federation": "Fed A"},
+          {"ods_code": "A2", "pcn_code": "U1", "pcn_name": "North PCN", "icb_name": "Test ICB", "gp_federation": None},
+          {"ods_code": "A3", "pcn_code": None, "pcn_name": None, "icb_name": None, "gp_federation": None}]
+    net = datasets.network_rows(gp, [{"federation": "Fed B", "pcn_code": "U1"}])
+    assert net["A1"] == {"pc": "U1", "pn": "North PCN", "ib": "Test ICB", "fd": ["Fed A", "Fed B"]} and net["A2"]["fd"] == ["Fed B"] and "A3" not in net
+
+
+def test_pilot_figures_count_the_practices_reports_between_pilot_start_and_end():
+    from src.cs import datasets
+    from src.cs.load import PILOT_ENTERED
+    rep = pd.DataFrame({"practice": ["A1", "A1", "A1", "A2"], "Deal ID": ["1", "2", "3", "4"], "created": pd.to_datetime(["2026-03-02", "2026-04-10", "2026-06-01", "2026-03-05"]), "tat_days": [4.0, 6.0, 9.0, 1.0]})
+    svc = pd.Series({PILOT_ENTERED: "2026-03-01 09:00", "Pilot End Date _d": pd.Timestamp("2026-05-30"), "GP ODS Code": "A1"})
+    assert datasets.pilot_figures(rep, svc, pd.Timestamp("2026-12-01")) == {"ps": "1 Mar 2026", "pr": 2, "pt": 5.0}      # the June report is after the pilot
+    assert datasets.pilot_figures(rep, pd.Series({PILOT_ENTERED: "", "GP ODS Code": "A1"}), pd.Timestamp("2026-12-01")) == {"ps": "–", "pr": None, "pt": None}
