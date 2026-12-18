@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Main HubSpot sync, subscription lookup: a cache of verified subscribed addresses (one kv_state row, `subscription_sync_cache`, a hash of each address and the time) and a measurement, in shadow mode (behaviour unchanged). Every full lookup records, as counts in the run summary (`subscription_cache`), how many lookups the cache would have skipped and how many of those had really changed (`missed_status_changes`). The incremental run is off until the repository variable `SUBSCRIPTION_INCREMENTAL` is 1: it leaves out only addresses that are cached subscribed, unchanged, verified in the last 8 days and still SUBSCRIBED in Atlas; Monday and an empty cache look everyone up. Opt-outs never depend on the cache (the contact-state step just before reads every contact's flags fresh).
+
+## Unreleased
 - Marketing opt-in job: a status cache and a measurement, in shadow mode (behaviour unchanged). Each run keeps the verified status of every candidate (subscribed, or opted out, with a hash of the address and the time) in one kv_state row (`marketing_optin_cache`), measures what the cache would have skipped against what the full check really found (counts only, in the activity log detail: `cache.would_skip`, `cache.missed_status_changes`, `cache.opted_out_since_cached`, `cache.oldest_cached_days`), and cross-checks a by-value opt-out search against the fresh opt-out reads (`search_check`, fail-closed; it never decides anything). The incremental run itself (skip the per-contact lookup for a cached subscribed contact with the same address checked in the last 8 days; Monday, an empty cache or `OPTIN_FULL=1` check everyone) is off until the repository variable `OPTIN_INCREMENTAL` is 1. Opt-out flags are always read fresh by id before any write.
 
 ## Unreleased

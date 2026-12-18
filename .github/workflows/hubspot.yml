@@ -39,6 +39,7 @@ jobs:
           SLACK_CHANNEL: ${{ vars.SLACK_CHANNEL }}
           SLACK_ATLAS_WEBHOOK_URL: ${{ secrets.SLACK_ATLAS_WEBHOOK_URL }}
           SLACK_ATLAS_CHANNEL: ${{ vars.SLACK_ATLAS_CHANNEL }}
+          SUBSCRIPTION_INCREMENTAL: ${{ vars.SUBSCRIPTION_INCREMENTAL || '0' }}   # 1 = skip the per-contact subscription lookup for people the cache vouches for (Monday looks up everyone); keep 0 until the shadow measurement shows no misses
         run: python -m src.hubspot_sync
       - name: Opt in every contact that has not opted out or unsubscribed (opt-outs and subscribed contacts are left alone)
         continue-on-error: true
