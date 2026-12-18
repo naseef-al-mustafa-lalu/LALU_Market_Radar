@@ -918,12 +918,16 @@ def tables_b(pages):
     old = '<div style="font-size: 12px; color: #6B7689">{{k.sub}}</div>'
     if m["tpl"].count(old) != 4:
         raise AssertionError("Main tile sub-line not found four times")
-    m["tpl"] = m["tpl"].replace(old, '<div title="{{k.sub}}" style="font-size: 12px; color: #6B7689; white-space: {{k.subWs}}; overflow: hidden; text-overflow: ellipsis">{{k.sub}}</div>')
+    lab = '<span style="font-size: 12px; font-weight: 600; color: #475467">{{k.label}}</span><span style="font-size: 11px; font-weight: 600; color: #1F4FB8; background: #E8EFFC'
+    if m["tpl"].count(lab) != 4:
+        raise AssertionError("Main tile label not found four times")
+    m["tpl"] = m["tpl"].replace(lab, '<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #475467">{{k.label}}<span title="{{k.info}}" style="display: {{k.infoD}}; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid #8A949E; color: #5B6678; font-size: 10px; font-weight: 700; cursor: help">i</span></span><span style="font-size: 11px; font-weight: 600; color: #1F4FB8; background: #E8EFFC')
+    m["tpl"] = m["tpl"].replace(old, '<div style="font-size: 12px; color: #6B7689">{{k.sub}}</div>')
     pg = pages["Practices"]
     t, s = pg["tpl"], pg["script"]
     td = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6'
     name_old = td + '"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="font-weight: 600; text-decoration: none">{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">Merged/Closed (historic)</span></td>\n' + td + '; color: #5B6678">{{r.c}}</td>\n'
-    name_new = td + '; overflow-wrap: anywhere"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="font-weight: 600; text-decoration: none">{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">Merged/Closed (historic)</span><div style="font-size: 11.5px; color: #5B6678">{{r.c}}</div></td>\n'
+    name_new = td + '"><a href="Portfolio.dc.html" onClick="{{r.open}}" style="font-weight: 600; text-decoration: none">{{r.n}}</a> <span style="display: {{r.histDisplay}}; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF2F6; color: #5B6678; white-space: nowrap">Merged/Closed (historic)</span><div style="font-size: 11.5px; color: #5B6678">{{r.c}}</div></td>\n'
     t = sub(t, name_old, name_new, page="Practices")
     t = sub(t, '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1280px">',
             '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1280px; table-layout: fixed">\n<colgroup>' + "".join('<col style="width: %s%%">' % w for w in (16, 5, 4.5, 4.5, 6, 4.5, 5.5, 5, 5.5, 6, 11, 10, 8, 8.5)) + '</colgroup>', page="Practices")
