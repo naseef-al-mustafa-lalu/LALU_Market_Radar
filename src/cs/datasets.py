@@ -273,11 +273,11 @@ def pilot_tile(pl, settings):
     other = {k: v for k, v in sent.items() if k not in scored and v}
     unscored = sum(other.values())
     parts = [f"{n(v)} {k.lower()}" for k, v in sorted(other.items(), key=lambda kv: (kv[0] != "Unknown", kv[0] != "Not recorded", kv[0]))]
-    bits = [f"{n(unscored)} not scored ({', '.join(parts)})" if unscored else "",
-            f"{pl['ending']} ending in the next {days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else "",
-            f"Healthy includes {sent['Evangelist']} Evangelist" if sent.get("Evangelist") else ""]
+    bits = [f"{n(unscored)} not scored" if unscored else "",
+            f"{pl['ending']} ending ≤{days} days" if pl["ending"] else "", f"{pl['overdue']} overdue" if pl["overdue"] else ""]
+    info = "; ".join(x for x in (f"Not scored: {', '.join(parts)}" if unscored else "", f"Healthy includes {sent['Evangelist']} Evangelist" if sent.get("Evangelist") else "") if x)
     segs = [(n(sent.get("Healthy", 0) + sent.get("Evangelist", 0)), "Healthy", "#E3F4EE", "#0F5B45", "#2A9D8F"), (n(sent.get("Neutral", 0)), "Neutral", "#EEF2F6", "#3D4752", "#8A949E"), (n(sent.get("At-Risk", 0)), "At-Risk", "#FBE7D5", "#8A3B00", "#C2410C")]
-    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "sub": " · ".join(x for x in bits if x) or "None ending soon",
+    return {"label": "In the 90-day pilot", "value": n(pl["in_pilot"]), "badge": "Today", "info": info, "sub": " · ".join(x for x in bits if x) or "None ending soon",
             "segList": [{"n": c, "l": l, "bg": bg, "fg": fg, "dot": dot} for c, l, bg, fg, dot in segs]}
 
 

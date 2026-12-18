@@ -61,7 +61,7 @@ renderVals() {
   const isOff = st.view === 'offset', btn = function (on) { return on ? ['#1F4FB8', '#E6EDFB'] : ['#C5CCD5', '#FFFFFF']; };
   const specs = { ovRows: { cols: [['n', 'Practice'], ['pumV', 'PuM', 'right'], ['priceV', 'Price', 'right'], ['upPctV', 'Uplift %', 'right'], ['tierV', 'Threshold'], ['sinceV', 'Covered', 'right'], ['paceV', 'Year at pace', 'right'],
                                   ['feesV', 'Fees', 'right'], ['costV', 'Subscription', 'right'], ['surV', 'Surplus', 'right'], ['upV', 'ACV uplift', 'right']] },
-    rows: { cols: [['n', 'Practice'], ['c', 'Code'], ['plan', 'Plan'], ['base', 'Signed for', 'right'], ['now', 'List now', 'right'], ['chg', 'Change', 'right'], ['move', 'Tier'], ['arrV', 'Contracted ARR', 'right'], ['upV', 'Est. extra a year', 'right'], ['stV', 'Review'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] } };
+    rows: { cols: [['n', 'Practice'], ['plan', 'Plan'], ['base', 'Signed for', 'right'], ['now', 'List now', 'right'], ['chg', 'Change', 'right'], ['move', 'Tier'], ['arrV', 'Contracted ARR', 'right'], ['upV', 'Est. extra a year', 'right'], ['stV', 'Review'], ['renV', 'Renewal'], ['se', 'CSM sentiment']] } };
   const csv = function () {
     const cell = function (v) { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const head = ['Practice', 'Code', 'Plan', 'Signed for', 'Signed tier', 'List now', 'Tier now', 'Change', 'Change %', 'Contracted ARR', 'Estimated extra a year', 'Review', 'Review from', 'Contract start', 'Renewal', 'Notice date', 'CSM sentiment'];

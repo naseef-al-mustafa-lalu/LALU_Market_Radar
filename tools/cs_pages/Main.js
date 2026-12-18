@@ -20,6 +20,13 @@ function tile(k) {   // a tile as the template draws it: one figure, two figures
   if (k.pair) { t.p1n = k.pair[0]; t.p1l = k.pair[1]; t.p2n = k.pair[2]; t.p2l = k.pair[3]; }
   if (k.segList) { t.hasValue = false; t.hasSegs = true; t.segs = k.segList; t.segCols = k.segList.length; }   // a figure with its breakdown under it (the pilot tile: the statuses only, no total)
   if (k.segs) t.segs = [{ n: k.segs[0], l: 'Healthy', bg: '#E3F4EE', fg: '#0F5B45', dot: '#2A9D8F' }, { n: k.segs[1], l: 'Neutral', bg: '#EEF2F6', fg: '#3D4752', dot: '#8A949E' }, { n: k.segs[2], l: 'At-Risk', bg: '#FBE7D5', fg: '#8A3B00', dot: '#C2410C' }];
+  if (k.segList && k.info === undefined && typeof k.sub === 'string') {   // data built before the shorter pilot line: shorten it here, the note goes to the (i)
+    var pm = k.sub.match(/^(\d+ not scored) \(([^)]*)\)/), ev = k.sub.match(/\s*·?\s*Healthy includes (\d+) Evangelist/), notes = [];
+    if (pm) { t.sub = t.sub.replace(pm[0], pm[1]); notes.push('Not scored: ' + pm[2]); }
+    if (ev) { t.sub = t.sub.replace(ev[0], ''); notes.push('Healthy includes ' + ev[1] + ' Evangelist'); }
+    t.sub = t.sub.replace(/ending in the next (\d+) days/, 'ending \u2264$1 days'); if (notes.length) k = Object.assign({}, k, { info: notes.join('; ') });
+  }
+  t.info = k.info || ''; t.infoD = k.info ? 'inline-flex' : 'none';   // an (i) beside the label when the tile has a note
   return t;
 }
 function __sv(v) { if (v === null || v === undefined) return null; if (typeof v === 'number') return v; var s = String(v).trim(); if (s === '' || s === '–' || s === '-') return null; var c = s.replace(/[£,%+]/g, '').replace(/−/g, '-').replace(/\s*(days|d|\/ yr|×)$/, ''); if (c !== '' && !isNaN(c)) return parseFloat(c); if (/\d{4}/.test(s)) { var t = Date.parse(s); if (!isNaN(t)) return t; } return s.toLowerCase(); }
