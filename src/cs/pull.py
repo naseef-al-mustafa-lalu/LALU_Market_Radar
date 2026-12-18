@@ -215,7 +215,7 @@ def task_routes(hub, task_ids, task_contacts=None):
            "deal": lambda i: [c for d in t_deal.get(i, []) for c in d_comp.get(d, [])], "contact": lambda i: [p_comp[c] for c in t_con.get(i, []) if c in p_comp]}
     cos = {c for i in ids for r in TASK_ROUTES for c in via[r](i)}
     code = {str(c["id"]): ((c.get("properties") or {}).get(SALES["company"]["practice_code"]) or "").strip() for c in batch_read(hub, "companies", cos, [SALES["company"]["practice_code"]])}
-    return {i: {r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES} for i in ids}
+    return {i: {**{r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES}, "service_ids": sorted(t_svc.get(i, []))} for i in ids}   # service_ids: the HubSpot Services linked to the task (Data quality opens them to fix a wrong contact link)
 
 
 def batch_read(hub, obj, ids, props):

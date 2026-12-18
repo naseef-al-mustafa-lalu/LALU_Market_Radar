@@ -236,6 +236,7 @@ cs_bind.sar_layout(pages)   # SAR only profile: Requests outside the plan, Tasks
 cs_bind.sar_sentence(pages)   # SAR only summary sentence
 cs_bind.deal_links(pages)   # deal IDs open the deal in HubSpot
 cs_bind.account_details(pages)   # Sage codes; service history live status and dates
+cs_bind.dq_service_link(pages)   # a second HubSpot link on a Data quality row
 cs_bind.practices_filters(pages)   # All practices: multi-select filters, ICB and federation, network search
 cs_bind.renewals_and_links(pages)   # renewals pilot columns; month chart and warning links
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():

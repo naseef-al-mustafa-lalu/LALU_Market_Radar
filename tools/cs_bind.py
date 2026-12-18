@@ -472,7 +472,7 @@ Component.prototype.renderVals = function () {
   var shown = all ? tk : open;
   v.chartSpan = v.isAll ? 2 : 4; v.rejCol = v.isAll ? '3' : '1 / span 2'; v.taskCol = v.isAll ? '4' : '3 / span 2';
   v.taskTabs = [[false, 'Open (' + open.length + ')'], [true, 'All (' + tk.length + ')']].map(function (x) { var on = all === x[0]; return { label: x[1], pressed: on ? 'true' : 'false', bg: on ? '#1F4FB8' : '#FFFFFF', fg: on ? '#FFFFFF' : '#3D4752', bd: on ? '#1F4FB8' : '#CBD3DE', on: function () { self_.setState({ taskAll: x[0] }); } }; });
-  v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, open: function (e) { if (e && e.preventDefault) e.preventDefault(); if (t.i && window.__csOpenTask) window.__csOpenTask(t.i); }, linkDisp: t.i ? 'inline' : 'none', textDisp: t.i ? 'none' : 'inline', hs: t.u || '', hsDisp: t.u ? 'inline' : 'none', due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : ''].filter(Boolean).join(' \u00b7 ') }; });
+  v.taskRows = shown.map(function (t) { var late = t.x && t.d && t.d < today; return { title: t.t, open: function (e) { if (e && e.preventDefault) e.preventDefault(); if (t.i && window.__csOpenTask) window.__csOpenTask(t.i); }, linkDisp: t.i ? 'inline' : 'none', textDisp: t.i ? 'none' : 'inline', hs: t.u || '', hsDisp: t.u ? 'inline' : 'none', due: t.x ? day(t.d) : 'Done', dueColor: late ? '#C2410C' : '#5B6678', sub: [t.o, t.s, t.p && t.p !== 'None' ? t.p + ' priority' : '', t.c ? 'Contact: ' + t.c + (t.cs === 'notes' ? ' (from task notes)' : '') : ''].filter(Boolean).join(' \u00b7 ') }; });
   v.hasTasks = shown.length > 0; v.noTasks = !v.hasTasks;
   v.taskEmpty = tk.length ? 'No open tasks for this practice.' : 'No CS tasks are linked to this practice.';
   v.taskNote = 'Customer Success tasks linked in HubSpot to this practice\u2019s company, service, deal or contact.';
@@ -1344,3 +1344,14 @@ def renewals_and_links(pages):
     pr["script"] = sub(pr["script"], "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; return v; };",
                        "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; if ((k === 'rm' || k === 'cm') && /^\\d{4}-\\d{2}$/.test(v)) return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(v.slice(5)) - 1] + ' ' + v.slice(0, 4); return v; };", page="Practices")
     pr["script"] = sub(pr["script"], "allFilters: ['fl','st','m','se','ib','fd',", "allFilters: ['fl','st','m','se','ib','fd','rm','rp','cm',", page="Practices")
+
+
+def dq_service_link(pages):
+    """Data quality: a row with a second HubSpot link (a task whose notes name another practice) shows "Open service" beside "Open task", so the contact link can be fixed at the source."""
+    m = pages["Main"]
+    old = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><a href="{{r.u}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; height: 32px;'
+    i = m["tpl"].index(old)
+    j = m["tpl"].index("</a></td>", i) + len("</a>")
+    link2 = ' <a href="{{r.u2}}" target="_blank" rel="noopener" style="display: {{r.u2Disp}}; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #E3E8EF; color: #17808F; font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap">Open service</a>'
+    m["tpl"] = m["tpl"][:j] + link2 + m["tpl"][j:]
+    m["tpl"] = m["tpl"].replace(old, '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap"><a href="{{r.u}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; height: 32px;', 1)

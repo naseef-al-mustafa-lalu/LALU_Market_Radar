@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Tasks and the profile's Tasks tile: the contact is the linked HubSpot contact first; otherwise the contact from the task's notes, labelled "from task notes", only when the notes' Practice line matches the practice from the task's links; when it names another practice, no contact. Data quality "Task notes name a different practice" also links to the HubSpot Service ("Open service"), where the wrong contact link can be fixed. Needs a CS sync (the task links now record their Service IDs).
+
+## Unreleased
 - Expansion pages: a company name opens that practice's Account & health tab. Data quality: new issue "Task notes name a different practice" (a task whose notes name a practice that shares no significant word with the practice its HubSpot links give; open tasks and tasks created in the last 90 days). Needs a CS sync.
 
 ## Unreleased

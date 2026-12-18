@@ -473,8 +473,12 @@ def add_task_note_mismatches(out, tasks, portals, today, days=90):
     rows = [t for t in tasks if work.notes_name_differs(t.get("notesPractice"), t.get("practice")) and (t.get("open") or (t.get("created") or "") >= cut)]
     dq = out["overview"]["dq"]
     for t in rows:
-        dq.append({"a": t["practice"], "i": "Task notes name a different practice", "d": f"“{t['title']}”: its notes say “{html.unescape(t['notesPractice'])}”, its HubSpot links give {t['practice']}", "n": 1,
-                   "u": dq_link(portals, "Task", t["id"], "Task notes name a different practice"), "o": "Task", "s": 3})
+        svc = (t.get("routes") or {}).get("service_ids") or []
+        row = {"a": t["practice"], "i": "Task notes name a different practice", "d": f"“{t['title']}”: its notes say “{html.unescape(t['notesPractice'])}”, its HubSpot links give {t['practice']}", "n": 1,
+               "u": dq_link(portals, "Task", t["id"], "Task notes name a different practice"), "o": "Task", "s": 3}
+        if svc:
+            row["u2"] = dq_link(portals, "Service", svc[0], "Task notes name a different practice")   # the Service whose contact link the workflow copied: fix it there
+        dq.append(row)
     dq.sort(key=lambda r: (r["s"], r["i"], r["a"]))
     return len(rows)
 

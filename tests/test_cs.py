@@ -744,3 +744,25 @@ def test_notes_naming_another_practice_are_flagged_but_abbreviations_and_entitie
     assert datasets.add_task_note_mismatches(out, tasks, {"sales": "111"}, "2026-12-18") == 1                  # open or created in the last 90 days, and only a real mismatch
     r = out["overview"]["dq"][0]
     assert r["i"] == "Task notes name a different practice" and r["a"] == "Elm House Surgery" and r["u"].endswith("/record/0-27/1") and "Cator" in r["d"]
+
+
+def test_task_contact_is_the_linked_one_else_the_notes_one_when_the_notes_practice_matches():
+    from src.cs import work
+    def row(i, notes, contact="", email=""):
+        return {"Record ID": i, "Task Title": "Elm House Surgery - 9 Month Account Review", "Task Notes": notes, "Task Status": "Not Started", "Assigned to": "B", "Created at": "2026-12-16 10:00", "Due date": "2026-12-20 09:00",
+                "Contact name": contact, "Contact email": email, "Routes": {"company": ["A10001"], "service_ids": ["777"]}}
+    tasks = work.build_tasks([[
+        row("1", "Review.<br>Name: Sam<br>Contact: sam@x.nhs<br>Practice: Elm House &amp; Partners"),                   # notes match the linked practice: shown, labelled from the notes
+        row("2", "Review.<br>Name: Hazel<br>Contact: hazel@x.nhs<br>Practice: Cator Medical Centre"),                    # notes name another practice: no contact
+        row("3", "Review.<br>Name: Hazel<br>Contact: hazel@x.nhs<br>Practice: Cator Medical Centre", "Lin", "lin@x.nhs"),   # a linked contact wins
+        row("4", "Review.<br>Name: Sam<br>Contact: sam@x.nhs")]])                                                          # no Practice line to check against: no contact from the notes
+    out = {"p_A10001": {"code": "A10001", "name": "Elm House Partners"}}
+    work.attach_practice_tasks(out, tasks)
+    by = {t["id"]: t for t in tasks}
+    assert (by["1"]["contact"], by["1"]["email"], by["1"]["contactSrc"]) == ("Sam", "sam@x.nhs", "notes")
+    assert (by["2"]["contact"], by["2"]["email"], by["2"]["contactSrc"]) == ("", "", "")
+    assert (by["3"]["contact"], by["3"]["contactSrc"]) == ("Lin", "hubspot") and by["4"]["contact"] == ""
+    from src.cs import datasets
+    dq = {"overview": {"dq": []}}
+    datasets.add_task_note_mismatches(dq, tasks, {"sales": "111"}, "2026-12-18")
+    assert len(dq["overview"]["dq"]) == 2 and dq["overview"]["dq"][0]["u2"] == "https://app.hubspot.com/contacts/111/record/0-162/777"   # the Service link beside the task link
