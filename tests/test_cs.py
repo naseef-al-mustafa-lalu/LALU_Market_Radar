@@ -745,7 +745,7 @@ def test_contact_company_names_are_compared_with_the_linked_practice():
                          "Contacts": [[{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}, {"id": "8", "name": "Sam", "email": "s@x.nhs", "company": "Elm House"}],
                                       [{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}], []]})
     rows = attention.contact_company_mismatches(live)
-    assert rows == [("9", "Hazel A", "Company name “Cator Medical Centre” on the contact; the service is linked to Elm House Surgery", 1, "Contact", 3)]   # one row per contact, a matching name is fine
+    assert rows == [("9", "Hazel A", "Company name “Cator Medical Centre” on the contact; the service is linked to Elm House Surgery", 1, "Contact", 2)]   # one row per contact, a matching name is fine
     from src.cs import datasets
     assert datasets.dq_link({"sales": "111"}, "Contact", "9", "x") == "https://app.hubspot.com/contacts/111/record/0-1/9"
 
@@ -780,13 +780,14 @@ def test_contact_company_names_that_are_codes_branches_groups_or_placeholders():
         return attention.contact_company_mismatches(live, lookup)
     assert rows("M82009", "Dawley Medical Practice", "M82009") == [] and rows("M82009", "Dawley Medical Practice", "m82009") == []   # its own code, any case
     assert rows("M82009", "Dawley Medical Practice", "M82009001") == []                                                              # a branch code of the practice
-    assert "belongs to Northgate Medical Practice" in rows("M82009", "Dawley Medical Practice", "G82060")[0][2]                       # another practice's code
-    assert "not a known practice" in rows("M82009", "Dawley Medical Practice", "Z99999")[0][2]
+    assert "belongs to Northgate Medical Practice" in rows("M82009", "Dawley Medical Practice", "G82060")[0][2] and rows("M82009", "Dawley Medical Practice", "G82060")[0][5] == 2      # Medium                       # another practice's code
+    assert "not a known practice" in rows("M82009", "Dawley Medical Practice", "Z99999")[0][2] and rows("M82009", "Dawley Medical Practice", "Z99999")[0][5] == 3      # Low
     assert rows("E81044", "Leighton Road Surgery", "Modality") == []                                                                  # the provider group
-    assert rows("E81044", "Leighton Road Surgery", "Other Modality Site") == []                                                       # another practice of the same group
+    s = rows("E81044", "Leighton Road Surgery", "Other Modality Site")                                                                # another practice of the same group: listed, Low priority
+    assert len(s) == 1 and "sister practice in the same group (Modality Partnership)" in s[0][2] and s[0][5] == 3
     assert rows("M82009", "Dawley Medical Practice", "Dawley Annexe") == []                                                           # a branch site
     assert rows("M82009", "Dawley Medical Practice", "Wrekin PCN") == []                                                              # its network
     assert rows("M82009", "Dawley Medical Practice", "Catherdaral Dawly Medicl Practice") == []                                      # typos
     r = rows("M82009", "Dawley Medical Practice", "NHSmail")
-    assert len(r) == 1 and "isn't a practice" in r[0][2] and "different" not in r[0][2]                                              # a placeholder is not a mismatch
-    assert "on the contact" in rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][2]                                # a real mismatch still shows
+    assert len(r) == 1 and "isn't a practice" in r[0][2] and "different" not in r[0][2] and r[0][5] == 3                                              # a placeholder is not a mismatch
+    assert "on the contact" in rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][2] and rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][5] == 2                                # a real mismatch still shows

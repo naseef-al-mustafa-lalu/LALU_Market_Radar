@@ -113,9 +113,9 @@ def _norm(n):
 def contact_company_mismatches(live, lookup=None):
     """The contacts linked to a live service whose free-text Company name does not fit the practice the service is linked to: HubSpot workflows copy a service's contact into the notes of its tasks, so a wrong company name there
     follows the contact into the team's tasks. One row per contact, opening the contact record. `lookup` is {practice code: {"name", "codes": {the practice's code and its branch codes}, "names": [names that fit: the practice,
-    its branch sites, its provider group, network, PCN and federation, and the practices of the same provider group]}, "owner": {any code: the practice it belongs to}}. A company name that is an ODS code fits when it is the practice's
-    code or one of its branch codes, otherwise it says which practice the code belongs to; a placeholder (NHSmail, blank-ish) is "not a practice", not a mismatch; a typo or an abbreviation fits.
-    -> [(contact ID, name, detail, 1, "Contact", 3)]"""
+    its branch sites, its provider group, network, PCN and federation], "sisters": {another practice of the same group, PCN or federation: that group}}, "owner": {any code: the practice it belongs to}}. A company name that is an ODS code fits when it is the practice's
+    code or one of its branch codes, otherwise it says which practice the code belongs to; a placeholder (NHSmail, blank-ish) is "not a practice", not a mismatch; a typo or an abbreviation fits; a sister practice of the same group is listed as such (Low priority).
+    -> [(contact ID, name, detail, 1, "Contact", priority)]: Medium (2) for a mismatch and for a code that belongs to another practice, Low (3) for the rest"""
     from .codes import resolve
     if "Contacts" not in live:
         return []
@@ -129,20 +129,26 @@ def contact_company_mismatches(live, lookup=None):
             if not company or not free or c.get("id") in seen:
                 continue
             who = c.get("name") or c.get("email") or "–"
+            sev = 3   # Low: a placeholder, a code that is not a known practice, a sister practice
             if ODS.match(free):
                 code = free.upper()
                 if code in (info.get("codes") or set()) or (not info and code == (r.get("GP ODS Code") or "").upper()):
                     continue
                 owner = (lookup.get("owner") or {}).get(code)
+                sev = 2 if owner else 3   # Medium: the code belongs to another practice
                 detail = "Company name “%s” is a practice code that belongs to %s; the service is linked to %s" % (free, owner, company) if owner else "Company name “%s” is a practice code that is not a known practice; the service is linked to %s" % (free, company)
             elif PLACEHOLDER.match(free) or not re.search(r"[a-z]{3}", free, re.I):
                 detail = "Company name “%s” isn't a practice (the service is linked to %s)" % (free, company)
             elif any(not names_differ(free, n) or _norm(free) in _norm(n) for n in [company] + list(info.get("names") or [])):
                 continue
+            elif next(((n, g) for n, g in (info.get("sisters") or {}).items() if not names_differ(free, n)), None):
+                n, g = next((n, g) for n, g in info["sisters"].items() if not names_differ(free, n))
+                detail = "Company name “%s” is a sister practice in the same group (%s); the service is linked to %s" % (free, g, company)
             else:
+                sev = 2   # Medium: a real mismatch
                 detail = "Company name “%s” on the contact; the service is linked to %s" % (free, company)
             seen.add(c.get("id"))
-            out.append((c.get("id"), who, detail, 1, "Contact", 3))
+            out.append((c.get("id"), who, detail, 1, "Contact", sev))
     return out
 
 

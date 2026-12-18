@@ -516,15 +516,16 @@ def pilot_figures(rep, svc, today):
 
 def contact_lookup(gp_rows, branch_rows):
     """What a contact's free-text Company name may be for a practice (Data quality): {"practices": {code: {"name", "codes", "names"}}, "owner": {code: practice name}}. The names that fit a practice are its own, its branch sites
-    (Atlas branch resolution), its provider group, brand, network (PCN, federation), and the names of the other practices of the same provider group."""
+    (Atlas branch resolution), its provider group, brand and network (PCN, federation); the other practices of the same group, PCN or federation are kept apart as "sisters" (Data quality lists them, Low priority)."""
     branches = {}
     for b in branch_rows or []:
         if b.get("practice_code"):
             branches.setdefault(b["practice_code"], []).append(b)
-    by_group = {}
+    by_key = {}   # the practices of each provider group, PCN and federation
     for r in gp_rows or []:
-        if r.get("group_name"):
-            by_group.setdefault(r["group_name"], []).append(r["practice_name"])
+        for k in ("group_name", "pcn_name", "gp_federation"):
+            if r.get(k) and r.get("practice_name"):
+                by_key.setdefault((k, r[k]), []).append((r["practice_name"], r["ods_code"]))
     out, owner = {}, {}
     for r in gp_rows or []:
         code = r["ods_code"]
@@ -534,8 +535,12 @@ def contact_lookup(gp_rows, branch_rows):
         for b in bs:
             owner[b["branch_code"]] = r.get("practice_name") or code
         names = [r.get("practice_name")] + [b.get("branch_name") for b in bs] + [r.get(k) for k in ("group_name", "cqc_provider_name", "cqc_brand_name", "pcn_name", "gp_federation")]
-        names += by_group.get(r.get("group_name"), []) if r.get("group_name") else []
-        out[code] = {"name": r.get("practice_name"), "codes": codes, "names": [n for n in dict.fromkeys(names) if n]}
+        sisters = {}   # another practice of the same provider group, PCN or federation: {its name: the group it shares}
+        for k in ("group_name", "pcn_name", "gp_federation"):
+            for n, c in by_key.get((k, r.get(k)), []) if r.get(k) else []:
+                if c != code and n != r.get("practice_name"):
+                    sisters.setdefault(n, r[k])
+        out[code] = {"name": r.get("practice_name"), "codes": codes, "names": [n for n in dict.fromkeys(names) if n], "sisters": sisters}
     return {"practices": out, "owner": owner}
 
 
