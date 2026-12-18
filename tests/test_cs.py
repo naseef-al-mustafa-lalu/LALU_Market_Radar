@@ -731,38 +731,34 @@ def test_pilot_figures_count_the_practices_reports_between_pilot_start_and_end()
     assert datasets.pilot_figures(rep, pd.Series({PILOT_ENTERED: "", "GP ODS Code": "A1"}), pd.Timestamp("2026-12-01")) == {"ps": "–", "pr": None, "pt": None}
 
 
-def test_notes_naming_another_practice_are_flagged_but_abbreviations_and_entities_are_not():
-    from src.cs import datasets, work
-    assert work.notes_name_differs("Cator Medical Centre", "Elm House Surgery") is True
-    assert work.notes_name_differs("Hastings &amp; Rother Healthcare", "Hastings & Rother Healthcare") is False
-    assert work.notes_name_differs("Brynteg Surgery", "Brynteg Medical Practice") is False                    # the same distinctive word
-    assert work.notes_name_differs("", "Elm House Surgery") is False and work.notes_name_differs("Cator Medical Centre", "") is False
-    out = {"overview": {"dq": []}}
-    tasks = [{"id": "1", "title": "9 Month Account Review", "practice": "Elm House Surgery", "notesPractice": "Cator Medical Centre", "open": True, "created": "2026-12-16"},
-             {"id": "2", "title": "Old", "practice": "Elm House Surgery", "notesPractice": "Cator Medical Centre", "open": False, "created": "2025-01-01"},
-             {"id": "3", "title": "Fine", "practice": "Elm House Surgery", "notesPractice": "Elm House", "open": True, "created": "2026-12-16"}]
-    assert datasets.add_task_note_mismatches(out, tasks, {"sales": "111"}, "2026-12-18") == 1                  # open or created in the last 90 days, and only a real mismatch
-    r = out["overview"]["dq"][0]
-    assert r["i"] == "Task notes name a different practice" and r["a"] == "Elm House Surgery" and r["u"].endswith("/record/0-27/1") and "Cator" in r["d"]
+def test_contact_company_names_are_compared_with_the_linked_practice():
+    from src.cs import attention
+    assert attention.names_differ("Cator Medical Centre", "Elm House Surgery") is True
+    assert attention.names_differ("Hastings &amp; Rother Healthcare", "Hastings & Rother Healthcare") is False
+    assert attention.names_differ("Brynteg Surgery", "Brynteg Medical Practice") is False                    # the same distinctive word
+    assert attention.names_differ("", "Elm House Surgery") is False and attention.names_differ("Cator Medical Centre", "") is False
+    live = pd.DataFrame({"Company": ["Elm House Surgery", "Elm House Surgery", "Other Practice"],
+                         "Contacts": [[{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}, {"id": "8", "name": "Sam", "email": "s@x.nhs", "company": "Elm House"}],
+                                      [{"id": "9", "name": "Hazel A", "email": "h@x.nhs", "company": "Cator Medical Centre"}], []]})
+    rows = attention.contact_company_mismatches(live)
+    assert rows == [("9", "Hazel A", "Company name “Cator Medical Centre” on the contact; the service is linked to Elm House Surgery", 1, "Contact", 3)]   # one row per contact, a matching name is fine
+    from src.cs import datasets
+    assert datasets.dq_link({"sales": "111"}, "Contact", "9", "x") == "https://app.hubspot.com/contacts/111/record/0-1/9"
 
 
-def test_task_contact_is_the_linked_one_else_the_notes_one_when_the_notes_practice_matches():
+def test_task_contact_is_the_linked_one_else_the_notes_one_whatever_the_practice_line_says():
     from src.cs import work
     def row(i, notes, contact="", email=""):
         return {"Record ID": i, "Task Title": "Elm House Surgery - 9 Month Account Review", "Task Notes": notes, "Task Status": "Not Started", "Assigned to": "B", "Created at": "2026-12-16 10:00", "Due date": "2026-12-20 09:00",
-                "Contact name": contact, "Contact email": email, "Routes": {"company": ["A10001"], "service_ids": ["777"]}}
+                "Contact name": contact, "Contact email": email, "Routes": {"company": ["A10001"]}}
     tasks = work.build_tasks([[
-        row("1", "Review.<br>Name: Sam<br>Contact: sam@x.nhs<br>Practice: Elm House &amp; Partners"),                   # notes match the linked practice: shown, labelled from the notes
-        row("2", "Review.<br>Name: Hazel<br>Contact: hazel@x.nhs<br>Practice: Cator Medical Centre"),                    # notes name another practice: no contact
+        row("1", "Review.<br>Name: Sam<br>Contact: sam@x.nhs<br>Practice: Elm House &amp; Partners"),
+        row("2", "Review.<br>Name: Hazel<br>Contact: hazel@x.nhs<br>Practice: Cator Medical Centre"),                       # the Practice line is not reliable: the notes' contact is still shown
         row("3", "Review.<br>Name: Hazel<br>Contact: hazel@x.nhs<br>Practice: Cator Medical Centre", "Lin", "lin@x.nhs"),   # a linked contact wins
-        row("4", "Review.<br>Name: Sam<br>Contact: sam@x.nhs")]])                                                          # no Practice line to check against: no contact from the notes
+        row("4", "Review with no contact lines.")]])
     out = {"p_A10001": {"code": "A10001", "name": "Elm House Partners"}}
     work.attach_practice_tasks(out, tasks)
     by = {t["id"]: t for t in tasks}
     assert (by["1"]["contact"], by["1"]["email"], by["1"]["contactSrc"]) == ("Sam", "sam@x.nhs", "notes")
-    assert (by["2"]["contact"], by["2"]["email"], by["2"]["contactSrc"]) == ("", "", "")
+    assert (by["2"]["contact"], by["2"]["email"], by["2"]["contactSrc"]) == ("Hazel", "hazel@x.nhs", "notes") and by["2"]["practice"] == "Elm House Partners"   # the practice is always the links'
     assert (by["3"]["contact"], by["3"]["contactSrc"]) == ("Lin", "hubspot") and by["4"]["contact"] == ""
-    from src.cs import datasets
-    dq = {"overview": {"dq": []}}
-    datasets.add_task_note_mismatches(dq, tasks, {"sales": "111"}, "2026-12-18")
-    assert len(dq["overview"]["dq"]) == 2 and dq["overview"]["dq"][0]["u2"] == "https://app.hubspot.com/contacts/111/record/0-162/777"   # the Service link beside the task link

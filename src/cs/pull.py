@@ -119,7 +119,7 @@ def embed_people(hub, recs, links, company_links=None):
         cs = []
         for c in links.get(i, []):
             p = people.get(c, {})
-            cs.append({"name": " ".join(x for x in (p.get("firstname"), p.get("lastname")) if x), "email": p.get("email") or "", "phone": p.get("phone") or ""})
+            cs.append({"id": c, "name": " ".join(x for x in (p.get("firstname"), p.get("lastname")) if x), "email": p.get("email") or "", "phone": p.get("phone") or "", "company": p.get("company") or ""})
         if cs:
             props["_contacts"] = cs
         if company_links is not None and company_links.get(i):
@@ -215,7 +215,7 @@ def task_routes(hub, task_ids, task_contacts=None):
            "deal": lambda i: [c for d in t_deal.get(i, []) for c in d_comp.get(d, [])], "contact": lambda i: [p_comp[c] for c in t_con.get(i, []) if c in p_comp]}
     cos = {c for i in ids for r in TASK_ROUTES for c in via[r](i)}
     code = {str(c["id"]): ((c.get("properties") or {}).get(SALES["company"]["practice_code"]) or "").strip() for c in batch_read(hub, "companies", cos, [SALES["company"]["practice_code"]])}
-    return {i: {**{r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES}, "service_ids": sorted(t_svc.get(i, []))} for i in ids}   # service_ids: the HubSpot Services linked to the task (Data quality opens them to fix a wrong contact link)
+    return {i: {r: sorted({code[c] for c in via[r](i) if code.get(c)}) for r in TASK_ROUTES} for i in ids}
 
 
 def batch_read(hub, obj, ids, props):
@@ -573,8 +573,9 @@ def pull(rest, mode, state, run_id, hub_ops, hub_sales, now=None, guard=None):
     drop_unseen(rest, dashboard, "ops_company", {str(c["id"]) for c in co})
     lap("practice companies read, store")
     # services and the sales companies: all of them, every run
-    sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies"])
-    counts["service"] = store(rest, dashboard, "service", [keep(r) for r in sv], run_id, now)
+    sv = list_all(hub_sales, "0-162", sorted(set(SALES["service"].values())), ["companies", "contacts"])
+    s_links = {str(r["id"]): [str(x["id"]) for x in ((r.get("associations") or {}).get("contacts") or {}).get("results", [])] for r in sv}
+    counts["service"] = store(rest, dashboard, "service", embed_people(hub_sales, sv, s_links), run_id, now)   # each service keeps its contacts (name, email, the free-text company name): Data quality compares that name with the linked practice
     drop_unseen(rest, dashboard, "service", {str(r["id"]) for r in sv})
     sc_ids = set()
     for r in sv:

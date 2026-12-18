@@ -74,7 +74,6 @@ def build_tasks(sources):
                  'routes': r.get('Routes') or {}, 'service': '' if snap else field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if snap or not FIELD_LINE.match(l)).strip())}
             if snap:
                 snap_ids.add(t['id'])
-                t['notesPractice'] = field(notes, 'Practice')   # kept to flag a task whose notes name another practice than its links (Data quality) and to decide whether the notes' contact can be shown; never used as the practice
                 t['notesContact'], t['notesEmail'] = field(notes, 'Name'), field(notes, 'Contact', 'Email')
                 t['contactSrc'] = 'hubspot' if (t['contact'] or t['email']) else ''
             have = tasks.get(t['id'])
@@ -205,21 +204,6 @@ def task_url(portals, task_id):
     return f"https://app.hubspot.com/contacts/{sales}/record/0-27/{task_id}" if sales and task_id else ""
 
 
-NAME_STOP = {"medical", "centre", "center", "surgery", "surgeries", "practice", "group", "health", "healthcare", "the", "partnership", "modality", "general", "family", "road", "street"}
-
-
-def _name_tokens(n):
-    return {w for w in re.sub(r"[^a-z0-9 ]", " ", html.unescape(n or "").lower()).split() if len(w) >= 4 and w not in NAME_STOP}
-
-
-def notes_name_differs(notes_name, practice):
-    """True when a task's notes name a practice that shares no significant word with the practice its HubSpot links give (a typo or a different practice; abbreviations of the same name do not count)."""
-    if not notes_name or not practice:
-        return False
-    a, b = re.sub(r"[^a-z0-9]", "", html.unescape(notes_name).lower()), re.sub(r"[^a-z0-9]", "", html.unescape(practice).lower())
-    return not (a in b or b in a or _name_tokens(notes_name) & _name_tokens(practice))
-
-
 def attach_practice_tasks(out, tasks, cap=40, portals=None):
     """Each practice profile (out['p_<code>']) gets the CS tasks linked to it: open first (soonest due), then completed (latest first).
     A task reaches a practice through its HubSpot associations, in this order, the first that gives a practice: its company, its service's company, its deal's company,
@@ -238,11 +222,9 @@ def attach_practice_tasks(out, tasks, cap=40, portals=None):
                 first = sorted(codes)[0]
                 t["practice"], t["code"] = out["p_" + first].get("name") or first, first   # the Tasks page names the practice the profile rule gives: company, else service's company, else deal's, else contact's
                 break
-    for t in tasks:   # the contact: the linked HubSpot contact first; else the notes' contact, only when the notes' Practice line matches the practice from the links (a service's contact is copied into the notes, and can belong to another practice)
-        if t.get("contactSrc") == "hubspot" or not t.get("practice") or not (t.get("notesContact") or t.get("notesEmail")):
-            continue
-        if t.get("notesPractice") and not notes_name_differs(t["notesPractice"], t["practice"]):
-            t["contact"], t["email"], t["contactSrc"] = t["notesContact"], t["notesEmail"], "notes"
+    for t in tasks:   # the contact: the linked HubSpot contact first, else the name and email from the notes (workflows copy the service's contact there), whatever the notes' Practice line says: that line is not reliable
+        if t.get("contactSrc") != "hubspot" and (t.get("notesContact") or t.get("notesEmail")):
+            t["contact"], t["email"], t["contactSrc"] = t.get("notesContact") or "", t.get("notesEmail") or "", "notes"
     for name, prof in out.items():
         if not name.startswith("p_") or not isinstance(prof, dict):
             continue

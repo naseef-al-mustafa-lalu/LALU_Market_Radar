@@ -1344,14 +1344,3 @@ def renewals_and_links(pages):
     pr["script"] = sub(pr["script"], "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; return v; };",
                        "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; if ((k === 'rm' || k === 'cm') && /^\\d{4}-\\d{2}$/.test(v)) return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(v.slice(5)) - 1] + ' ' + v.slice(0, 4); return v; };", page="Practices")
     pr["script"] = sub(pr["script"], "allFilters: ['fl','st','m','se','ib','fd',", "allFilters: ['fl','st','m','se','ib','fd','rm','rp','cm',", page="Practices")
-
-
-def dq_service_link(pages):
-    """Data quality: a row with a second HubSpot link (a task whose notes name another practice) shows "Open service" beside "Open task", so the contact link can be fixed at the source."""
-    m = pages["Main"]
-    old = '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6"><a href="{{r.u}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; height: 32px;'
-    i = m["tpl"].index(old)
-    j = m["tpl"].index("</a></td>", i) + len("</a>")
-    link2 = ' <a href="{{r.u2}}" target="_blank" rel="noopener" style="display: {{r.u2Disp}}; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #E3E8EF; color: #17808F; font-weight: 600; font-size: 13px; text-decoration: none; white-space: nowrap">Open service</a>'
-    m["tpl"] = m["tpl"][:j] + link2 + m["tpl"][j:]
-    m["tpl"] = m["tpl"].replace(old, '<td style="padding: 10px 12px; border-bottom: 1px solid #EEF2F6; white-space: nowrap"><a href="{{r.u}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; height: 32px;', 1)

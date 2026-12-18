@@ -1,4 +1,7 @@
 """Needs-attention reasons and data quality checks (Calculations sheet), with the thresholds from the team's settings."""
+import html
+import re
+
 import pandas as pd
 
 from .figures import live_service, reports
@@ -60,6 +63,38 @@ def notice_after_renewal(live):
             for _, r in bad.iterrows()]
 
 
+NAME_STOP = {"medical", "centre", "center", "surgery", "surgeries", "practice", "group", "health", "healthcare", "the", "partnership", "modality", "general", "family", "road", "street"}
+
+
+def _name_tokens(n):
+    return {w for w in re.sub(r"[^a-z0-9 ]", " ", html.unescape(n or "").lower()).split() if len(w) >= 4 and w not in NAME_STOP}
+
+
+def names_differ(name, other):
+    """True when a name shares no significant word with the other (a typo or a different practice; abbreviations, case, punctuation and `&` do not count)."""
+    if not name or not other:
+        return False
+    a, b = re.sub(r"[^a-z0-9]", "", html.unescape(name).lower()), re.sub(r"[^a-z0-9]", "", html.unescape(other).lower())
+    return not (a in b or b in a or _name_tokens(name) & _name_tokens(other))
+
+
+def contact_company_mismatches(live):
+    """The contacts linked to a live service whose free-text Company name shares no significant word with the practice (company) the service is linked to: HubSpot workflows copy a service's contact into the notes of its tasks, so a wrong
+    company name there follows the contact into the team's tasks. One row per contact, opening the contact record. -> [(contact ID, name, detail, 1, "Contact", 3)]"""
+    if "Contacts" not in live:
+        return []
+    seen, out = set(), []
+    for _, r in live.iterrows():
+        company = r["Company"] if r["Company"] not in ("", NV) else ""
+        for c in r["Contacts"] if isinstance(r["Contacts"], list) else []:
+            free = (c.get("company") or "").strip()
+            if not company or not free or c.get("id") in seen or not names_differ(free, company):
+                continue
+            seen.add(c.get("id"))
+            out.append((c.get("id"), c.get("name") or c.get("email") or "–", "Company name “%s” on the contact; the service is linked to %s" % (free, company), 1, "Contact", 3))
+    return out
+
+
 def renewal_leftovers(live):
     """Live services with no Commercial Model that sit beside a current service (one with a Commercial Model) of the same company: the old Service a renewal left in a live
     stage when it created a new one. A renewal should extend the existing Service. Only the same pipeline counts: a Freemium or PAYG service beside the subscription it converted to is not a leftover.
@@ -105,6 +140,7 @@ def data_quality(d, s, companies, today, year, merged_ids=frozenset(), areas=Non
     out["Renewed service still live"] = [(o["Service ID"], o["Company"] if o["Company"] not in ("", NV) else o["Name"],
                                           "Still in a live stage beside the current service (%s)%s: a renewal should extend the existing Service" % (c["Name"], ", both at £%s ACV" % format(o["acv"], ",.2f") if pd.notna(o["acv"]) and o["acv"] == c["acv"] else ""), 1, "Service", 1)
                                          for o, c in left]
+    out["Contact's company name doesn't match their linked practice"] = contact_company_mismatches(live)
     late = s[(s["stage"] == NOTICE_STAGE) & (s["Cancellation Notice Date _d"] < t)]
     out["Stage out of date"] = [(r["Service ID"], r["Company"], "Notice date %s has passed; stage still “%s”" % (r["Cancellation Notice Date _d"].strftime("%-d %b %Y"), NOTICE_STAGE), 1, "Service", 1)
                                 for _, r in late.iterrows()]

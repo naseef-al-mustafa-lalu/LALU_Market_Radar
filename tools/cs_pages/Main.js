@@ -107,7 +107,7 @@ renderVals() {
       self._dqTotal = list.length;
       const so = (self.state.sorts || {}).dqRows; if (so) { const km = { sev: 's' }; list = __sortRows(list, km[so.k] || so.k, so.dir); }
       const sev = { 1: ['High', '#8A3B00', '#C2410C'], 2: ['Medium', '#6B4E00', '#E9C46A'], 3: ['Low', '#3D4752', '#9AA5B1'] };
-      return list.slice(0, self.state.dqLimit).map(function (r) { return { a: r.a, i: r.i, d: r.d, n: r.n, u: r.u, u2: r.u2 || '', u2Disp: r.u2 ? 'inline-flex' : 'none', o: String(r.o).toLowerCase(), sev: sev[r.s][0], sevFg: sev[r.s][1], sevDot: sev[r.s][2] }; });
+      return list.slice(0, self.state.dqLimit).map(function (r) { return { a: r.a, i: r.i, d: r.d, n: r.n, u: r.u, o: String(r.o).toLowerCase(), sev: sev[r.s][0], sevFg: sev[r.s][1], sevDot: sev[r.s][2] }; });
     })(),
     dqTotal: (function () { const q = self.state.dqQ.trim().toLowerCase(); return DQ.filter(function (r) { return (self.state.dqIssue === 'All' || r.i === self.state.dqIssue) && (!q || String(r.a).toLowerCase().indexOf(q) >= 0); }).length; })(),
     dqShown: Math.min(self.state.dqLimit, self._dqTotal || 0),
