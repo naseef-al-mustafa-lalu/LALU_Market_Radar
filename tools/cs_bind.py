@@ -1062,7 +1062,10 @@ def pilots_layout(pages):
     t = m["tpl"]
 
     def pilots(s):
-        s = sub(s, "display: flex; flex-wrap: wrap; gap: 16px 40px; border-top: 1px solid #EEF2F6; padding-top: 16px", "display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start", page="Pilots")
+        s = sub(s, "display: flex; flex-wrap: wrap; gap: 16px 40px; border-top: 1px solid #EEF2F6; padding-top: 16px", "display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch", page="Pilots")   # both tiles the same height
+        a = s.index('<template data-sc="for" list="{{outcomes}}"')
+        b = s.index("</template>", a) + len("</template>")
+        s = s[:a] + '<div style="flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-between; gap: 10px">' + s[a:b] + "</div>" + s[b:]   # the bars spread to fill the tile: no gap under "Where pilots ended up"
         return sub(s, "flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px", "flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; " + _TILE, n=2, page="Pilots")
 
     def renewals(s):
@@ -1344,3 +1347,94 @@ def renewals_and_links(pages):
     pr["script"] = sub(pr["script"], "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; return v; };",
                        "const labelFor = function (k, v) { if (v === '__any') return defs[k].any; if (v === '__none') return defs[k].none; if ((k === 'rm' || k === 'cm') && /^\\d{4}-\\d{2}$/.test(v)) return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(v.slice(5)) - 1] + ' ' + v.slice(0, 4); return v; };", page="Practices")
     pr["script"] = sub(pr["script"], "allFilters: ['fl','st','m','se','ib','fd',", "allFilters: ['fl','st','m','se','ib','fd','rm','rp','cm',", page="Practices")
+
+
+_FB_CHEVRON = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>'
+_FB_TPL = (
+    '<section aria-label="Search and filters" class="cs-bar cs-bar-col" style="position: relative; display: flex; flex-direction: column; gap: 10px">\\n'
+    '<template data-sc="if" value="{{anyOpen}}" hint-placeholder-val="{{ false }}"><div onClick="{{closeAll}}" aria-hidden="true" style="position: fixed; inset: 0; z-index: 20"></div></template>\\n'
+    '<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">\\n'
+    '<div style="position: relative; flex: 1 1 320px; max-width: 520px">\\n'
+    '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6678" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position: absolute; left: 12px; top: 9px"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>\\n'
+    '<input id="pr-q" type="search" aria-label="Search practices" value="{{q}}" onChange="{{onQuery}}" placeholder="Search practice, code, PCN, federation or ICB" style="width: 100%; height: 36px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 10px; padding: 0 12px 0 38px; font: inherit; font-size: 14px; color: #232A42; background: #FFFFFF">\\n</div>\\n'
+    '<button type="button" class="cs-dl" onClick="{{downloadCsv}}" style="display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid #E3E8EF; background: #FFFFFF; color: #232A42; font-weight: 600; font-size: 14px; text-decoration: none; cursor: pointer; font-family: inherit">Download table (CSV)</button></div>\\n'
+    '<div role="toolbar" aria-label="Filters" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; z-index: 26">\\n'
+    '<template data-sc="for" list="{{bar}}" as="b" hint-placeholder-count="5"><div style="position: relative">\\n'
+    '<button type="button" onClick="{{b.toggle}}" aria-expanded="{{b.openA}}" aria-haspopup="dialog" style="display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid {{b.border}}; background: {{b.bg}}; color: {{b.fg}}; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; max-width: 240px; white-space: nowrap"><span style="overflow: hidden; text-overflow: ellipsis">{{b.label}}</span><template data-sc="if" value="{{b.hasN}}" hint-placeholder-val="{{ false }}"><span>({{b.n}})</span></template>' + _FB_CHEVRON + '</button>\\n'
+    '<template data-sc="if" value="{{b.open}}" hint-placeholder-val="{{ false }}"><div role="dialog" aria-label="{{b.label}}" style="position: absolute; top: 38px; left: 0; z-index: 30; width: 280px; max-height: 400px; overflow-y: auto; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 12px; box-shadow: 0 12px 32px rgba(21, 32, 43, 0.16); padding: 10px 12px; display: flex; flex-direction: column; gap: 12px">\\n'
+    '<template data-sc="for" list="{{b.groups}}" as="g" hint-placeholder-count="1"><div style="display: flex; flex-direction: column; gap: 6px">\\n'
+    '<template data-sc="if" value="{{g.showLabel}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; font-weight: 700; color: #475467">{{g.label}}</span></template>\\n'
+    '<template data-sc="if" value="{{g.long}}" hint-placeholder-val="{{ false }}"><input type="search" value="{{g.q}}" onChange="{{g.onQ}}" placeholder="Search" aria-label="Search {{g.label}}" style="height: 32px; box-sizing: border-box; border: 1px solid #E3E8EF; border-radius: 8px; padding: 0 10px; font: inherit; font-size: 13px; color: #232A42">'
+    '<div style="display: flex; gap: 14px"><button type="button" onClick="{{g.selectAll}}" style="padding: 0; border: 0; background: transparent; color: #17808F; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">Select all</button><button type="button" onClick="{{g.clear}}" style="padding: 0; border: 0; background: transparent; color: #17808F; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">Clear</button></div></template>\\n'
+    '<div role="group" aria-label="{{g.label}}" style="max-height: 220px; overflow-y: auto"><template data-sc="for" list="{{g.opts}}" as="o" hint-placeholder-count="4"><label style="display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: #232A42; cursor: pointer"><input type="checkbox" checked="{{o.on}}" onChange="{{o.toggle}}" style="width: 16px; height: 16px; accent-color: #1F4FB8">{{o.l}}</label></template></div>\\n'
+    '<template data-sc="if" value="{{g.empty}}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #5B6678">No match</span></template>\\n'
+    '</div></template></div></template></div></template>\\n'
+    '<template data-sc="if" value="{{hasMore}}" hint-placeholder-val="{{ true }}"><div style="position: relative"><button type="button" onClick="{{toggleMore}}" aria-expanded="{{moreOpenA}}" aria-haspopup="menu" style="display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px dashed #B8C2D0; background: #FFFFFF; color: #3D4752; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">+ More filters</button>\\n'
+    '<template data-sc="if" value="{{moreOpen}}" hint-placeholder-val="{{ false }}"><div role="menu" style="position: absolute; top: 38px; left: 0; z-index: 30; width: 260px; max-height: 360px; overflow-y: auto; background: #FFFFFF; border: 1px solid #E3E8EF; border-radius: 12px; box-shadow: 0 12px 32px rgba(21, 32, 43, 0.16); padding: 6px; display: flex; flex-direction: column">'
+    '<template data-sc="for" list="{{moreItems}}" as="m" hint-placeholder-count="6"><button type="button" role="menuitem" onClick="{{m.add}}" style="text-align: left; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #232A42; font: inherit; font-size: 13px; cursor: pointer">{{m.label}}</button></template></div></template></div></template>\\n'
+    '</div>\\n'
+    '<template data-sc="if" value="{{hasChips}}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; z-index: 24">\\n'
+    '<template data-sc="for" list="{{chips}}" as="c" hint-placeholder-count="2"><button type="button" onClick="{{c.remove}}" aria-label="Remove filter {{c.text}}" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid #B9CBF2; background: #E6EDFB; color: #163A87; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer">{{c.text}} <span aria-hidden="true">×</span></button></template>\\n'
+    '<button type="button" onClick="{{clearAll}}" style="height: 28px; padding: 0 8px; border: 0; background: transparent; color: #17808F; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Clear all</button></div></template>\\n'
+    '</section>\\n\\n')
+
+_FB_SCRIPT = r"""  const LONG = { ib: 1, fd: 1, ty: 1, ch: 1 }, PRIMARY = ['fl', 'm', 'st', 'se', 'net'], NETKEYS = ['ib', 'fd'], EXTRA_ALL = ['pm', 'hs', 'sc', 'en', 'pi', 'ty', 'ch', 'ti', 'fz', 'fu', 'rm', 'rp', 'cm'];
+  const fq = st.fq || {};
+  const setVals = function (k, vs, on) {
+    const n = Object.assign({}, st.f); const a = sel(k).slice();
+    vs.forEach(function (v) { const at = a.indexOf(v); if (on && at < 0) a.push(v); if (!on && at >= 0) a.splice(at, 1); });
+    if (a.length) n[k] = a; else delete n[k];
+    self.setState({ f: n, limit: 25 });
+  };
+  const mkGroup = function (k, multi) {
+    const cur = sel(k), q0 = (fq[k] || '').trim().toLowerCase(), all = optionsFor(k);
+    const opts = LONG[k] && q0 ? all.filter(function (o) { return String(o.l).toLowerCase().indexOf(q0) >= 0; }) : all;
+    return { key: k, label: defs[k].label, showLabel: multi, long: !!LONG[k], q: fq[k] || '', onQ: function (e) { const n = Object.assign({}, fq); n[k] = e.target.value; self.setState({ fq: n }); },
+      selectAll: function () { setVals(k, opts.map(function (o) { return o.v; }), true); }, clear: function () { setVals(k, cur.slice(), false); }, empty: opts.length === 0,
+      opts: opts.map(function (o) { return { v: o.v, l: o.l, on: cur.indexOf(o.v) >= 0, toggle: function () { setVals(k, [o.v], cur.indexOf(o.v) < 0); } }; }) };
+  };
+  const mkBtn = function (key) {
+    const ks = key === 'net' ? NETKEYS : [key], n = ks.reduce(function (a, k) { return a + sel(k).length; }, 0), open = st.openF === key;
+    return { key: key, label: key === 'net' ? 'Network' : defs[key].label, n: n, hasN: n > 0, open: open, openA: open ? 'true' : 'false', border: n ? '#1F4FB8' : '#C5CCD5', bg: n || open ? '#F5F8FE' : '#FFFFFF', fg: n ? '#163A87' : '#232A42',
+      groups: open ? ks.map(function (k) { return mkGroup(k, ks.length > 1); }) : [], toggle: function () { self.setState({ openF: open ? '' : key, more: false }); } };
+  };
+  const barKeys = PRIMARY.concat(EXTRA_ALL.filter(function (k) { return (st.extra || []).indexOf(k) >= 0 || sel(k).length > 0; }));   // a filter with values, or one added from + More filters, has its button
+  const bar = barKeys.map(mkBtn);
+  const moreItems = EXTRA_ALL.filter(function (k) { return barKeys.indexOf(k) < 0; }).map(function (k) { return { label: defs[k].label, add: function () { self.setState({ extra: (st.extra || []).concat([k]), openF: k, more: false }); } }; });
+  const chips = [];
+  Object.keys(st.f).filter(function (k) { return sel(k).length > 0; }).forEach(function (k) {
+    const vs = sel(k);
+    if (vs.length > 4) chips.push({ text: defs[k].label + ': ' + vs.length + ' selected', remove: function () { setVals(k, vs.slice(), false); } });
+    else vs.forEach(function (v) { chips.push({ text: defs[k].label + ': ' + labelFor(k, v), remove: function () { setVals(k, [v], false); } }); });
+  });
+"""
+
+_FB_PROPS = r"""    bar: bar, anyOpen: !!st.openF || !!st.more, closeAll: function () { self.setState({ openF: '', more: false }); },
+    hasMore: moreItems.length > 0, moreItems: moreItems, moreOpen: !!st.more, moreOpenA: st.more ? 'true' : 'false', toggleMore: function () { self.setState({ more: !st.more, openF: '' }); },
+    chips: chips, hasChips: chips.length > 0,
+    clearAll: function () { self.setState({ q: '', f: {}, drill: null, limit: 25, extra: [], openF: '', fq: {}, more: false }); },
+"""
+
+
+def filter_bar(pages):
+    """All practices: the filter panel becomes a filter bar of dropdown buttons (Needs attention, Commercial model, Service stage, CSM sentiment, Network), each opening a checkbox popover (long lists: search, Select all, Clear);
+    the other filters are added from + More filters; the selected values show as removable chips with Clear all. Months read "Jan 2027"; renewal months are newest first."""
+    p = pages["Practices"]
+    t, s = p["tpl"], p["script"]
+    i = t.index('<section aria-label="Search and filters"')
+    j = t.index('<section aria-label="Practices"')
+    p["tpl"] = t[:i] + _FB_TPL.replace("\\n", "\n") + t[j:]
+    a = s.index("  const mkFilter = function (k) {")
+    b = s.index("  const moreKeys = ")
+    s = s[:a] + _FB_SCRIPT + s[b:]
+    a = s.index("    mainFilters: ['st','se','fl','m'].map(mkFilter),")
+    b = s.index("    hasDrill: !!st.drill && fkeys.length > 0,")
+    s = s[:a] + _FB_PROPS + s[b:]
+    s = sub(s, "    vals.forEach(function (v) { opts.push({ v: v, l: v }); });", "    if (k === 'rm') vals.sort().reverse();   // renewal months newest first\n    vals.forEach(function (v) { opts.push({ v: v, l: labelFor(k, v) }); });", page="Practices")
+    # labelFor must exist before optionsFor
+    lf_start = s.index("  const labelFor = function (k, v) {")
+    lf_end = s.index("\n", lf_start) + 1
+    lf = s[lf_start:lf_end]
+    s = s[:lf_start] + s[lf_end:]
+    s = s.replace("  const optionsFor = function (k) {", lf + "  const optionsFor = function (k) {", 1)
+    p["script"] = s

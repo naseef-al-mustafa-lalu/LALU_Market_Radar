@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 T = lambda i, **k: dict({"id": str(i), "title": f"Practice {i} - Check-in", "practice": f"Practice {i}", "postcode": "", "product": "eMR+ · Subscription", "step": "Month 7 Check-in",
                          "flow": "In-contract success flow", "type": "To Do", "priority": "Medium", "status": "Not Started", "stage": "", "owner": "Test Owner", "due": "2030-01-0%dT08:00:00" % i,
                          "created": "2026-11-20T09:00:00", "modified": "2026-11-20T09:00:00", "open": True, "contact": "Sam", "email": "sam@example.org", "action": "Review usage.", "notes": "Review usage.", "source": "Workflow"}, **k)
-TASKS = {"exported": "2026-11-27", "synced": "2026-11-27T15:30:00+00:00", "tasks": [T(1), T(2, priority="High", type="Email", contactSrc="notes"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer")]}
+TASKS = {"exported": "2026-11-27", "synced": "2026-11-27T15:30:00+00:00", "tasks": [T(1), T(2, priority="High", type="Email", contactSrc="notes"), T(3, status="In Progress", owner="Other Owner"), T(4, practice="Cease Surgery", step="Final task: Cease customer"), T(5, practice="Done Surgery", status="Completed", open=False, owner="Other Owner", due="2020-01-01T08:00:00", completed="2020-01-02T09:00:00")]}
 FAKE = """window.supabase = { createClient: () => { const TK = %s;
   const chain = (t) => { let rows = []; const c = new Proxy({}, { get: (_, k) => {
       if (k === 'then') return (f, r) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(f, r);
@@ -42,7 +42,11 @@ def main():
             check(pg.evaluate("document.querySelector('.tk-lane header span').textContent") == "High", "group by priority puts High first")
             pg.mouse.click(5, 700); pg.select_option("select[data-f=owner]", "@me"); pg.wait_for_timeout(200)
             check(pg.evaluate("document.querySelectorAll('.tk-kcard').length") == 3, "My tasks shows the signed-in person's tasks")
+            pg.click("[data-pop=view]"); pg.select_option(".tk-pop select[data-g]", "status"); pg.mouse.click(5, 700)   # back to grouping by status
+            pg.select_option("select[data-f=owner]", ""); pg.wait_for_timeout(200)
             pg.click("#tasks-sub [data-tv=list]"); pg.wait_for_selector(".tk-table")
+            order = pg.evaluate("[...document.querySelectorAll('.tk-table tbody tr')].map(r => r.textContent.includes('Done Surgery') ? 'done' : 'open')")
+            check(order[-1] == "done" and "done" not in order[:-1], "the list shows open tasks first and completed tasks last: " + str(order))
             pg.click(".tk-table th button[data-sort=practice]"); pg.wait_for_timeout(200)
             check(pg.evaluate("document.querySelector('.tk-table tbody tr td').textContent").startswith("Cease"), "list sorts by a clicked column")
             pg.click("[data-pop=cols]"); pg.click(".tk-pop input[data-k=email]"); pg.wait_for_timeout(200)

@@ -62,10 +62,10 @@ def section():
               "to propose to each group; 0 leaves a group out. The Fee offset above 100% page uses these.")
     p = lambda text: f'<p style="margin: 0; font-size: 14px; color: #3D4752">{text}</p>'   # noqa: E731
     stack = lambda *rows: '<div style="display: flex; flex-direction: column; gap: 10px">' + "".join(rows) + "</div>"   # noqa: E731
-    tile = lambda title, *parts: ('<div style="border: 1px solid #E3E8EF; border-radius: 12px; background: #F8FAFC; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0">'   # noqa: E731
+    tile = lambda title, *parts: ('<div style="border: 1px solid #E3E8EF; border-radius: 12px; background: #F8FAFC; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; align-self: start">'   # noqa: E731
                                   f'<h3 style="margin: 0; font-size: 15px; font-weight: 650">{title}</h3>' + "".join(parts) + "</div>")
     return (f'<section id="expansion" aria-labelledby="h-expansion" style="{CARD}">\n<h2 id="h-expansion" style="{HEADING}">Expansion review</h2>\n'
-            '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px">\n'
+            '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start">\n'
             + tile("Contract review", p(intro), stack(_row("Growth to flag", number("pct"), _text("% above the signed size")), _row("Wait after the contract starts", number("months", True), _text("months")))) + "\n"
             + tile("Fee offset above 100%", p(offset), _groups()) + "\n</div>\n</section>\n\n")
 
@@ -124,7 +124,7 @@ def _spacing(tpl):
         return text.replace(old, new)
     tpl = once(tpl, "flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 20px", "flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 24px")
     tpl = tpl.replace("padding: 20px; display: flex; flex-direction: column; gap: 14px", "padding: 24px 28px; display: flex; flex-direction: column; gap: 18px")   # every card
-    tpl, c = re.subn(r'<div style="display: flex; flex-wrap: wrap; gap: 12px">(\s*<[^>]*list="\{\{buckets\}\}")', r'<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px">\1', tpl)
+    tpl, c = re.subn(r'<div style="display: flex; flex-wrap: wrap; gap: 12px">(\s*<[^>]*list="\{\{buckets\}\}")', r'<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; align-items: start; margin-top: 10px">\1', tpl)
     if c != 1:
         raise AssertionError("the Settings status bucket row was not found once")
     i = tpl.index('list="{{buckets}}"')
