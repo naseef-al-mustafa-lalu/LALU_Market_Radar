@@ -12,6 +12,7 @@ from . import names as _names
 from .rules import ENDED, NV, PILOT, half_up, sub_cost
 
 DEFAULTS = {"pct": 5, "months": 3}
+DEFAULT_RATE = 0.08   # £ per patient per month, used for the PuM equivalent of an extra ACV when a practice has no rate of its own (marked as the default)
 OFFSET_TIERS = (150.0, 125.0)   # priority 1 from this share of the subscription covered by report fees, priority 2 from this one; priority 3 is 100% up to priority 2
 MODELS = ("eMR+ Subscription", "eMR+ SAR Only")
 ATLAS_MODELS = ("eMR Plus", "eMR+ SAR Only")   # the names Atlas holds for the same two plans
@@ -48,6 +49,22 @@ def signed_size(terms, list_size):
     return None, None
 
 
+def pum_equivalent(uplift, rate):
+    """(patients, rate used, was the default used): the extra ACV as patients under management at the practice's own monthly rate (extra ACV / (rate x 12)); no rate means the 8p default."""
+    dflt = not rate or rate <= 0
+    r = DEFAULT_RATE if dflt else float(rate)
+    return (half_up(float(uplift) / (r * 12)) if uplift else None), round(r, 4), dflt
+
+
+def list_rate(a, b, base, now, arr):
+    """The monthly price per patient behind a list-size extra ACV: the price step between the signed and the current size per extra patient, else contracted ARR / signed list size / 12."""
+    if a is not None and b is not None and base and now and now != base:
+        return round((a - b) / (now - base), 4)
+    if arr and base:
+        return round(float(arr) / base / 12, 4)
+    return None
+
+
 def in_scope(svc):
     return svc is not None and svc["Commercial Model"] in MODELS and svc["stage"] not in ENDED and svc["stage"] != PILOT
 
@@ -66,15 +83,17 @@ def review(svc, gp, tiers, today, prm):
         return out
     pct = (now - base) / base * 100
     out.update({"diff": now - base, "pct": round(pct, 1), "tierMoved": out["tierBase"] != out["tierNow"]})
+    plan = "SAR only" if svc["Commercial Model"] == "eMR+ SAR Only" else "All reports"
+    a, b = sub_cost(now, gp["_settings"], plan, exact=True), sub_cost(base, gp["_settings"], plan, exact=True)
+    out["rate"] = list_rate(a, b, base, now, arr)
     if pct < prm["pct"]:
         out["status"] = "under"
         return out
     frm = (start + pd.DateOffset(months=prm["months"])) if start is not None else None
     out["from"] = frm.strftime("%Y-%m-%d") if frm is not None else None
     out["status"] = "due" if frm is None or frm <= pd.Timestamp(today) else "waiting"
-    plan = "SAR only" if svc["Commercial Model"] == "eMR+ SAR Only" else "All reports"
-    a, b = sub_cost(now, gp["_settings"], plan, exact=True), sub_cost(base, gp["_settings"], plan, exact=True)
     out["uplift"] = half_up((a - b) * 12) if a is not None and b is not None else None
+    out["pumUp"], out["rateUsed"], out["rateDefault"] = pum_equivalent(out["uplift"], out["rate"])
     return out
 
 
@@ -97,7 +116,7 @@ def build(cur, atlas, tiers, settings, today, names):
         if r["status"] in ("due", "waiting"):
             rows.append({"n": nm, "c": code, "m": svc["Commercial Model"], "st": svc["stage"], "csm": svc.get("CSM Sentiment") if svc.get("CSM Sentiment") not in (NV, "") else None,
                          "base": r["base"], "tb": r["tierBase"], "now": r["now"], "tn": r["tierNow"], "diff": r["diff"], "pct": r["pct"], "moved": bool(r.get("tierMoved")),
-                         "arr": r["arr"], "uplift": r["uplift"], "start": r["start"], "from": r["from"], "status": r["status"],
+                         "arr": r["arr"], "uplift": r["uplift"], "pumUp": r["pumUp"], "rate": r["rateUsed"], "rateDefault": r["rateDefault"], "start": r["start"], "from": r["from"], "status": r["status"],
                          "renewal": svc["Contract Renewal Date _d"].strftime("%Y-%m-%d") if pd.notna(svc["Contract Renewal Date _d"]) else None,
                          "notice": svc["Cancellation Notice Date _d"].strftime("%Y-%m-%d") if pd.notna(svc["Cancellation Notice Date _d"]) else None})
     unassessed = []   # subscription customers in Atlas that the review could not use, with the reason
@@ -110,7 +129,7 @@ def build(cur, atlas, tiers, settings, today, names):
     rows.sort(key=lambda r: (r["status"] != "due", -(r["uplift"] or 0), r["n"]))
     due = [r for r in rows if r["status"] == "due"]
     counts = {"customers": n, "over": len(rows), "due": len(due), "waiting": len(rows) - len(due), "moved": sum(1 for r in rows if r["moved"]), "gaps": len(gaps), "unassessed": len(unassessed),
-              "uplift": half_up(sum(r["uplift"] or 0 for r in rows)), "upliftDue": half_up(sum(r["uplift"] or 0 for r in due)), "arr": half_up(sum(r["arr"] or 0 for r in rows))}
+              "uplift": half_up(sum(r["uplift"] or 0 for r in rows)), "pumUp": sum(r["pumUp"] or 0 for r in rows), "pumDefault": sum(1 for r in rows if r["rateDefault"] and r["uplift"]), "upliftDue": half_up(sum(r["uplift"] or 0 for r in due)), "arr": half_up(sum(r["arr"] or 0 for r in rows))}
     return {"params": prm, "rows": rows, "counts": counts, "gaps": gaps, "by": by, "unassessed": unassessed}
 
 
@@ -159,11 +178,23 @@ def offset(profiles, prm, atlas=None, overage=0.0):
         acv = p.get("acv")
         price, src = (round(float(net), 4), "contract") if net else ((round(acv / 12 / pum, 4), "ACV") if acv and pum else (None, None))
         up = round((acv or 0) * prm.get(f"up{tier}", 0) / 100, 2)
+        pum_up, rate_used, rate_dflt = pum_equivalent(up, price)
         rows.append({"n": p["name"], "c": p["code"], "m": p.get("key"), "mrr": cv.get("mrr"), "acv": p.get("acv"), "since": cv["since"], "last": cv.get("oct"), "pace": cv.get("yearPace"),
                      "fees": cv.get("sinceFees"), "cost": cv.get("sinceCost"), "surplus": round((cv.get("sinceFees") or 0) - (cv.get("sinceCost") or 0), 2), "days": cv.get("sinceDays"),
-                     "pum": half_up(pum) if pum else None, "price": price, "priceSrc": src, "upPct": prm.get(f"up{tier}", 0), "uplift": up, "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
+                     "pum": half_up(pum) if pum else None, "price": price, "priceSrc": src, "upPct": prm.get(f"up{tier}", 0), "uplift": up, "pumUp": pum_up, "rate": rate_used, "rateDefault": rate_dflt, "tier": tier, "start": p.get("start"), "renewal": p.get("renewal"), "notice": p.get("notice"), "csm": p.get("sent")})
     rows.sort(key=lambda r: (r["tier"], -r["since"], r["n"]))
     t = lambda n: sum(1 for r in rows if r["tier"] == n)   # noqa: E731
-    return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "uplift": half_up(sum(r["uplift"] for r in rows)),
+    return {"rows": rows, "counts": {"over": len(rows), "t1": t(1), "t2": t(2), "t3": t(3), "uplift": half_up(sum(r["uplift"] for r in rows)), "pumUp": sum(r["pumUp"] or 0 for r in rows), "pumDefault": sum(1 for r in rows if r["rateDefault"] and r["uplift"]),
                                   "surplus": half_up(sum(r["surplus"] for r in rows) - overage), "fees": half_up(sum(r["fees"] or 0 for r in rows) - overage)},   # totals count each deal once
             "params": {k: prm[k] for k in ("off1", "off2", "up1", "up2", "up3")}}
+
+
+def fee_block(profile, prm, offset_row):
+    """The fee offset figures a practice's profile shows: share of the subscription covered since go-live, the fees and the cost, its priority group and the fee uplift proposed, and the PuM equivalent."""
+    cv = profile.get("cover") if isinstance(profile.get("cover"), dict) else None
+    if not cv or cv.get("since") is None:
+        return None
+    out = {"since": cv["since"], "fees": cv.get("sinceFees"), "cost": cv.get("sinceCost"), "off1": prm["off1"], "off2": prm["off2"], "tier": None}
+    if offset_row:
+        out.update({"tier": offset_row["tier"], "upPct": offset_row["upPct"], "uplift": offset_row["uplift"], "pumUp": offset_row["pumUp"], "rate": offset_row["rate"], "rateDefault": offset_row["rateDefault"]})
+    return out

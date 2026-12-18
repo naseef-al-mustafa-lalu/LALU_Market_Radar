@@ -627,4 +627,9 @@ def build(d, s, companies, today, settings, portals, atlas=None, tiers=None, pum
     ov = expansion.offset_overage(d, settings, out["expansion"]["offset"]["rows"])
     if ov:
         out["expansion"]["offset"] = expansion.offset(profiles, exp["params"], atlas, ov)
+    by_off = {r["c"]: r for r in out["expansion"]["offset"]["rows"]}
+    for p in profiles:   # each subscription customer's profile carries its fee offset figures beside the list-size ones (Account & health › Expansion)
+        fee = expansion.fee_block(p, exp["params"], by_off.get(p["code"]))
+        if fee and (p.get("expansion") or fee["tier"]):
+            p["expansion"] = (p.get("expansion") or {"status": "unknown", "pctLimit": exp["params"]["pct"], "months": exp["params"]["months"]}) | {"fee": fee}
     return out

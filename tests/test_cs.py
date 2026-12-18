@@ -682,3 +682,16 @@ def test_commercial_model_missing_ignores_gp_emr_pipelines():
     d = pd.DataFrame({"Deal ID": [], "Company ID": [], "Company name": [], "ODS code": [], "practice": [], "bucket": [], "created": pd.to_datetime([]), "Rejection reason": [], "type_group": [], "fee": []})
     out = attention.data_quality(d, pd.DataFrame(cols), pd.DataFrame(columns=["Company ID", "Commercial Model", "Name"]), "2026-12-10", 2026)
     assert [r[0] for r in out["Commercial model missing"]] == ["3"]
+
+
+def test_extra_acv_as_pum_uses_each_practices_own_rate_and_marks_the_default():
+    from src.cs import expansion as ex
+    assert ex.pum_equivalent(1152, 0.06) == (1600, 0.06, False)   # 1,152 / (0.06 x 12)
+    assert ex.pum_equivalent(960, None) == (1000, 0.08, True)     # no rate: 8p, marked as the default
+    assert ex.pum_equivalent(None, 0.06) == (None, 0.06, False)
+    assert ex.list_rate(1200.0, 1000.0, 10000, 12000, 99999) == 0.1   # the price step per extra patient a month
+    assert ex.list_rate(None, None, 10000, 10000, 7200.0) == 0.06     # ARR / signed list size / 12
+    assert ex.list_rate(None, None, None, 12000, 7200.0) is None
+    fb = ex.fee_block({"cover": {"since": 137, "sinceFees": 500.0, "sinceCost": 365.0}}, {"off1": 150.0, "off2": 125.0}, {"tier": 2, "upPct": 10.0, "uplift": 240.0, "pumUp": 250, "rate": 0.08, "rateDefault": True})
+    assert fb["tier"] == 2 and fb["since"] == 137 and fb["off1"] == 150.0 and fb["rateDefault"] is True
+    assert ex.fee_block({"cover": None}, {"off1": 150.0, "off2": 125.0}, None) is None

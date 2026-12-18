@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS Account & health: the "Contract size and expansion" block becomes "Expansion": a verdict pill (opportunities, type, extra ACV a year and its PuM equivalent), the contract figures and a link to the Expansion page, and two panels, List size growth and Fee offset, each with status, key figure and a threshold bar. The engine adds each practice's fee offset block and PuM equivalent (extra ACV / (the practice's monthly rate x 12), 8p and marked where it has no rate) and the Expansion pages' Estimated extra ACV tile moves first with that line. Needs a CS sync after publishing.
+
+## Unreleased
 - CS pages (layout, no sync): Contract timeline marker labels never overlap (same-day markers merge, labels anchor outward, then a second row with the line extended; white pad); Overview Pilots, Renewals and Churn charts and lists sit in their own tiles, no gap under "Where pilots ended up", renewals table has fixed column widths; profile Reports by month has hover figures and a key that shows or hides each status; Revenue "Covered each month" is its own tile.
 
 ## Unreleased
