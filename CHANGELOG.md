@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Data quality "Contact's company name doesn't match their linked practice": a contact linked to several services is judged against every one and flagged only when its company name fits none (it was judged against the first service met).
+
+## Unreleased
 - Data quality "Contact's company name doesn't match their linked practice": a company name that is another practice of the same provider group, PCN or federation is no longer hidden: it is listed (Low priority) as "Company name is a sister practice in the same group (<group>)". Group names, the practice's own name, its branch sites and its codes stay accepted. Priorities: a real mismatch and a code that belongs to another practice are Medium; a sister practice, a code that is not a known practice and a placeholder are Low.
 
 ## Unreleased

@@ -791,3 +791,18 @@ def test_contact_company_names_that_are_codes_branches_groups_or_placeholders():
     r = rows("M82009", "Dawley Medical Practice", "NHSmail")
     assert len(r) == 1 and "isn't a practice" in r[0][2] and "different" not in r[0][2] and r[0][5] == 3                                              # a placeholder is not a mismatch
     assert "on the contact" in rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][2] and rows("M82009", "Dawley Medical Practice", "Cator Medical Centre")[0][5] == 2                                # a real mismatch still shows
+
+
+def test_a_contact_linked_to_several_services_is_flagged_only_when_its_company_name_fits_none():
+    from src.cs import attention, datasets
+    gp = [{"ods_code": "A1", "practice_name": "Alpha Surgery", "pcn_name": None, "group_name": "Modality Partnership", "cqc_provider_name": None, "cqc_brand_name": None, "gp_federation": None},
+          {"ods_code": "B1", "practice_name": "Beta Surgery", "pcn_name": None, "group_name": None, "cqc_provider_name": None, "cqc_brand_name": None, "gp_federation": None}]
+    lookup = datasets.contact_lookup(gp, [])
+    def c(company):
+        return {"id": "9", "name": "Test Contact", "email": "t@x.nhs", "company": company}
+    live = pd.DataFrame({"GP ODS Code": ["B1", "A1"], "Company": ["Beta Surgery", "Alpha Surgery"], "Contacts": [[c("Modality")], [c("Modality")]]})   # linked to Beta first, then Alpha (a Modality practice)
+    assert attention.contact_company_mismatches(live, lookup) == []                       # it fits one service: not flagged, whichever comes first
+    assert attention.contact_company_mismatches(live.iloc[::-1].reset_index(drop=True), lookup) == []
+    live2 = pd.DataFrame({"GP ODS Code": ["B1", "A1"], "Company": ["Beta Surgery", "Alpha Surgery"], "Contacts": [[c("Gamma Practice")], [c("Gamma Practice")]]})
+    r = attention.contact_company_mismatches(live2, lookup)
+    assert len(r) == 1 and "linked to Beta Surgery" in r[0][2]                            # fits none: one row, the first service named
