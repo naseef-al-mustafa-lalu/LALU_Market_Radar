@@ -50,6 +50,7 @@ jobs:
           OPTIN_SOURCES: 'oscar,apollo,hubspot'
           OPTIN_SCOPE: 'all'
           OPTIN_REPORT: '0'
+          OPTIN_INCREMENTAL: ${{ vars.OPTIN_INCREMENTAL || '0' }}   # 1 = skip the per-contact status lookup for contacts the cache vouches for (Monday checks everyone); keep 0 until the shadow measurement shows no misses
         run: python -m src.marketing_optin
       - name: Push contact eligibility to HubSpot (keeps the HubSpot segments equal to Atlas's Eligible list)
         continue-on-error: true
