@@ -57,20 +57,24 @@ FIELD_LINE = re.compile(r'^\s*(Name|Contact|Email|Practice|Practice Name|Service
 def build_tasks(sources):
     """[[row, ...], ...]: rows keyed by the export's column names; later sources only fill fields the earlier ones left empty.
     Returns the task list, open tasks first."""
-    tasks = {}
+    tasks, snap_ids = {}, set()
     for rows in sources:
         for r in rows:
             title = tidy_title(r.get('Task Title') or ''); notes = clean(r.get('Task Notes') or r.get('Notes (preview)'))
+            snap = 'Routes' in r   # a task from the sync's snapshot: its practice comes from its HubSpot links (attach_practice_tasks), its contact from the linked contact; nothing is read from the text of its notes
             practice, postcode, product, step = parse_title(title)
             step = re.sub(r'^Final task - ', 'Final task: ', step) or title
             status = r.get('Task Status') or re.sub(r'\s*\(.*\)$', '', r.get('Task stage') or '')
-            t = {'id': r['Record ID'], 'title': title, 'practice': field(notes, 'Practice') or practice, 'postcode': postcode, 'product': product, 'step': step,
+            t = {'id': r['Record ID'], 'title': title, 'practice': '' if snap else field(notes, 'Practice') or practice, 'postcode': postcode, 'product': product, 'step': step,
                  'flow': FLOW.get(r.get('Record source detail 1') or '', r.get('Record source detail 1') or ''),
                  'type': r.get('Task Type') or '', 'priority': r.get('Priority') or '', 'status': status, 'owner': r.get('Assigned to') or 'Unassigned',
                  'due': iso(r.get('Due date')), 'created': iso(r.get('Created at')), 'completed': iso(r.get('Completed at')), 'modified': iso(r.get('Last modified at')),
                  'created_by': r.get('Created by') or '', 'open': status != 'Completed' if status else (r.get('Task is open') or '').lower() == 'true',
-                 'contact': field(notes, 'Name'), 'email': r.get('Contact email') or field(notes, 'Contact', 'Email'), 'phone': r.get('Contact phone number') or '',
-                 'routes': r.get('Routes') or {}, 'service': field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if not FIELD_LINE.match(l)).strip())}
+                 'contact': r.get('Contact name') or '' if snap else field(notes, 'Name'), 'email': r.get('Contact email') or '' if snap else r.get('Contact email') or field(notes, 'Contact', 'Email'), 'phone': r.get('Contact phone number') or '',
+                 'routes': r.get('Routes') or {}, 'service': '' if snap else field(notes, 'Service'), 'notes': re.sub(r'\n{3,}', '\n\n', '\n'.join(l for l in notes.split('\n') if snap or not FIELD_LINE.match(l)).strip())}
+            if snap:
+                snap_ids.add(t['id'])
+                t['notesPractice'] = field(notes, 'Practice')   # kept only to flag a task whose notes name another practice than its links (Data quality); never used as the practice
             have = tasks.get(t['id'])
             if not have: tasks[t['id']] = t
             else:
@@ -78,10 +82,14 @@ def build_tasks(sources):
                     if v and not have.get(k): have[k] = v
     NO_PRACTICE = re.compile(r'^(call contact|call |email |follow up|send )', re.I)
     by_email = {}
-    for t in tasks.values():   # tasks whose title names no practice (e.g. "Call contact to follow up") take it from a task with the same contact:
+    for t in tasks.values():
+        if t['id'] in snap_ids:
+            if not t['flow']: t['flow'] = infer_flow(t['step'], t['title'], t['created_by'])
+            if not t['priority']: t['priority'] = 'None'
+    for t in (x for x in tasks.values() if x['id'] not in snap_ids):   # tasks whose title names no practice (e.g. "Call contact to follow up") take it from a task with the same contact:
         if NO_PRACTICE.match(t['practice']): t['practice'] = ''   # the latest one created before it (else the first one), whatever order the rows come in
         if t['practice'] and t['email']: by_email.setdefault(t['email'].lower(), []).append((t['created'] or '', t['id'], t['practice']))
-    for t in tasks.values():
+    for t in (x for x in tasks.values() if x['id'] not in snap_ids):
         if not t['practice'] and t['email'] and t['email'].lower() in by_email:
             cands = sorted(by_email[t['email'].lower()])
             before = [c for c in cands if c[0] <= (t['created'] or '')]
@@ -155,7 +163,7 @@ def task_rows(snap, lab):
                      'Assigned to': owners.get(str(p.get('hubspot_owner_id') or ''), ''), 'Due date': _uk(p.get('hs_timestamp')),
                      'Created at': _uk(p.get('hs_createdate')), 'Completed at': _uk(p.get('hs_task_completion_date')),
                      'Last modified at': _uk(p.get('hs_lastmodifieddate')), 'Created by': _label(opts, 'hs_created_by_user_id', p.get('hs_created_by_user_id')),
-                     'Contact email': c.get('email', ''), 'Contact phone number': c.get('phone', ''), 'Routes': p.get('_routes') or {}})
+                     'Contact email': c.get('email', ''), 'Contact phone number': c.get('phone', ''), 'Contact name': c.get('name', ''), 'Routes': p.get('_routes') or {}})
     return rows
 
 
@@ -195,6 +203,21 @@ def task_url(portals, task_id):
     return f"https://app.hubspot.com/contacts/{sales}/record/0-27/{task_id}" if sales and task_id else ""
 
 
+NAME_STOP = {"medical", "centre", "center", "surgery", "surgeries", "practice", "group", "health", "healthcare", "the", "partnership", "modality", "general", "family", "road", "street"}
+
+
+def _name_tokens(n):
+    return {w for w in re.sub(r"[^a-z0-9 ]", " ", html.unescape(n or "").lower()).split() if len(w) >= 4 and w not in NAME_STOP}
+
+
+def notes_name_differs(notes_name, practice):
+    """True when a task's notes name a practice that shares no significant word with the practice its HubSpot links give (a typo or a different practice; abbreviations of the same name do not count)."""
+    if not notes_name or not practice:
+        return False
+    a, b = re.sub(r"[^a-z0-9]", "", html.unescape(notes_name).lower()), re.sub(r"[^a-z0-9]", "", html.unescape(practice).lower())
+    return not (a in b or b in a or _name_tokens(notes_name) & _name_tokens(practice))
+
+
 def attach_practice_tasks(out, tasks, cap=40, portals=None):
     """Each practice profile (out['p_<code>']) gets the CS tasks linked to it: open first (soonest due), then completed (latest first).
     A task reaches a practice through its HubSpot associations, in this order, the first that gives a practice: its company, its service's company, its deal's company,
@@ -210,6 +233,8 @@ def attach_practice_tasks(out, tasks, cap=40, portals=None):
                 used[t["id"]] = r
                 for c in codes:
                     mine.setdefault(c, []).append(t)
+                first = sorted(codes)[0]
+                t["practice"], t["code"] = out["p_" + first].get("name") or first, first   # the Tasks page names the practice the profile rule gives: company, else service's company, else deal's, else contact's
                 break
     for name, prof in out.items():
         if not name.startswith("p_") or not isinstance(prof, dict):

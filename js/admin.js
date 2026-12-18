@@ -211,11 +211,34 @@ async function syncBadges(list) {
   }
 }
 async function dashStatus() { try { const { data } = await db.rpc("dashboard_status"); return Array.isArray(data) ? data : []; } catch (e) { return []; } }
+/* Customer Success › Data: the dashboard's freshness and its recent sync runs (the Sync log's rows for it), above the Sources. */
+async function csDataOverview(cur) {
+  const fresh = document.getElementById("other-fresh"), runsEl = document.getElementById("other-runs"); if (!fresh || !runsEl) return;
+  const when = (t) => t ? new Date(t).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "–";
+  let runs = [], ds = [], sc = null, status = [];
+  try { const r = await db.rpc("dashboard_sync_recent", { p_dashboard: "cs", p_limit: 10 }); runs = Array.isArray(r.data) ? r.data : []; } catch (e) { /* no history yet */ }
+  try { const r = await db.from("dashboard_datasets").select("name,payload,updated_at").eq("dashboard", "cs").in("name", ["meta", "tasks"]); ds = r.data || []; } catch (e) { /* shown as unknown */ }
+  try { sc = await syncSchedule(); status = await dashStatus(); } catch (e) { /* shown as unknown */ }
+  if (!document.getElementById("other-fresh") || scopeKey(cur) !== dataScope) return;   // the team changed while this was loading
+  const meta = (ds.find((d) => d.name === "meta") || {}).payload || {}, tasks = (ds.find((d) => d.name === "tasks") || {}).payload || {}, pub = status.find((s) => s.dashboard === "cs"), last = runs[0];
+  const lastTxt = !last ? "No runs yet" : (SYNC_STATUS[last.status] || [last.status])[0] + " · " + when(last.started_at);
+  const next = sc ? (syncNext(sc) || "Automatic runs are off") : "–";
+  fresh.innerHTML = [["Last sync run", lastTxt], ["Dashboard published", pub ? when(pub.updated_at) : "Not published yet"], ["Report data up to", meta.dataTo || "–"], ["Month shown", meta.monthLabel || meta.month || "–"],
+    ["Tasks read from HubSpot", tasks.synced ? when(tasks.synced) : "–"], ["Next automatic run", next]].map(([k, v]) => '<div class="flex justify-between gap-3 py-0.5 border-b border-slate-50"><span class="text-slate-500">' + aesc(k) + '</span><span class="font-medium text-right">' + aesc(v) + "</span></div>").join("");
+  const chipOf = (s) => { const x = SYNC_STATUS[s] || [s, "bg-slate-100 text-slate-700"]; return '<span class="rounded-full px-2 py-0.5 font-semibold ' + x[1] + '">' + aesc(x[0]) + "</span>"; };
+  const notes = (r) => r.error ? "Error: " + String(r.error).split("\n")[0].slice(0, 90) : String(r.report || "").split("\n").filter((l) => /^(Checks|Datasets written)/.test(l)).join(" · ");
+  runsEl.innerHTML = runs.length ? '<table class="w-full"><thead class="text-slate-500"><tr><th class="text-left font-medium py-1">Started</th><th class="text-left font-medium">Run</th><th class="text-left font-medium">Status</th><th class="text-left font-medium">Notes</th></tr></thead><tbody>'
+    + runs.map((r) => '<tr class="border-t border-slate-100"><td class="py-1 whitespace-nowrap">' + aesc(when(r.started_at)) + '</td><td class="text-slate-600">' + (r.mode === "full" ? "Full" : "Changes only") + "</td><td>" + chipOf(r.status) + '</td><td class="text-slate-500">' + aesc(notes(r)) + "</td></tr>").join("") + "</tbody></table>"
+    : '<p class="text-slate-500">No sync runs yet.</p>';
+}
 async function renderOtherScope(cur) {
   const box = document.getElementById("data-other"), rows = SOURCES[scopeKey(cur)];
   box.classList.remove("hidden");
   if (!rows) { box.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 text-center"><p class="font-semibold">' + aesc(cur.business_name) + " · " + aesc(cur.team_name) + ' has no data sources in Atlas yet</p><p class="mt-1 text-sm text-slate-500">Sources appear here once a connection or sync is set up for this product.</p></div>'; return; }
-  box.innerHTML = '<div class="bg-white rounded-xl border border-slate-200 shadow-sm"><div class="p-4 border-b border-slate-200"><h3 class="font-semibold">Sources</h3><p class="text-sm text-slate-500">What feeds the ' + aesc(cur.team_name) + ' pages and dashboard.</p></div><div id="other-rows" class="divide-y divide-slate-100"></div></div>';
+  const tile = (h, id) => '<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3"><h2 class="font-bold">' + h + '</h2><div id="' + id + '" class="' + (id === "other-runs" ? "text-xs overflow-x-auto" : "text-sm") + '">Loading…</div></div>';
+  box.innerHTML = (scopeKey(cur) === "care:cs" ? '<div id="other-overview" class="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-4">' + tile("Data freshness", "other-fresh") + tile("Recent runs", "other-runs") + "</div>" : "")   // the same layout as Commercial's Data overview: freshness, recent runs, then Sources
+    + '<div class="bg-white rounded-xl border border-slate-200 shadow-sm"><div class="p-4 border-b border-slate-200"><h3 class="font-semibold">Sources</h3><p class="text-sm text-slate-500">What feeds the ' + aesc(cur.team_name) + ' pages and dashboard.</p></div><div id="other-rows" class="divide-y divide-slate-100"></div></div>';
+  if (scopeKey(cur) === "care:cs") csDataOverview(cur);
   const key = scopeKey(cur), st = await dashStatus();
   if (dataScope !== key || !document.getElementById("other-rows")) return;   // the team changed while this was loading
   document.getElementById("other-rows").innerHTML = rows.map(([n, w, k]) => {
