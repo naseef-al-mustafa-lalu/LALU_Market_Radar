@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- CS pages (layout, no sync): Contract timeline marker labels never overlap (same-day markers merge, labels anchor outward, then a second row with the line extended; white pad); Overview Pilots, Renewals and Churn charts and lists sit in their own tiles, no gap under "Where pilots ended up", renewals table has fixed column widths; profile Reports by month has hover figures and a key that shows or hides each status; Revenue "Covered each month" is its own tile.
+
+## Unreleased
 - CS pages (H, I and fixes): Tasks board lanes show 20 cards and scroll inside the lane (Show more adds 20); the task side panel uses the practice side panel's shell (navy header, 34rem); the CS page keeps its scrollbar space (no 8px shift in Fee offset); Fee offset columns re-balanced (Practice wider); Settings: roomier cards, Expansion review in two tiles, report status buckets as tiles, Practice export rows shorter.
 
 ## Unreleased

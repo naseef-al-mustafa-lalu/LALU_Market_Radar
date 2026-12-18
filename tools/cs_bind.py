@@ -948,3 +948,122 @@ def tables_b(pages):
         e = pages.get(name)
         if e:   # the Expansion tables' header buttons wrap rather than run past their column
             e["tpl"] = e["tpl"].replace("font-weight: 600; text-align: {{h.align}}; white-space: nowrap", "font-weight: 600; text-align: {{h.align}}").replace("font-size: 12px; font-weight: 600; color: {{h.color}}; cursor: pointer; white-space: nowrap", "font-size: 12px; font-weight: 600; color: {{h.color}}; cursor: pointer; text-align: inherit")
+
+
+_CT_ROW_OLD = '<div style="position: relative; height: 40px"><template data-sc="for" list="{{marks}}" as="m" hint-placeholder-count="3"><div style="position: absolute; left: {{m.left}}%; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap">'
+_CT_ROW_NEW = '<div class="ct-row" style="position: relative; height: 40px"><template data-sc="for" list="{{marks}}" as="m" hint-placeholder-count="3"><div class="ct-lab" style="position: absolute; left: {{m.left}}%; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; background: #FFFFFF; padding: 1px 5px; border-radius: 4px; z-index: 1">'
+_CT_LINE_OLD = '<div style="position: absolute; top: -6px; bottom: -6px; left: {{m.left}}%; width: 2px; margin-left: -1px; background: {{m.color}}"></div>'
+_CT_LINE_NEW = '<div class="ct-line" style="position: absolute; top: -6px; bottom: -6px; left: {{m.left}}%; width: 2px; margin-left: -1px; background: {{m.color}}"></div>'
+_CT_MARKS_OLD = "v.marks = P.marks;"
+_CT_MARKS_NEW = ("v.marks = (function () { var out = [], by = {}; (P.marks || []).forEach(function (m) { var g = by[m.date]; if (g) { g.label += ' \\u00b7 ' + m.label; g.color = g.color === m.color ? g.color : '#15202B'; } "
+                 "else { g = { label: m.label, date: m.date, left: m.left, color: m.color }; by[m.date] = g; out.push(g); } }); return out; })();")   # markers on the same day share one label
+_CT_MOUNT_OLD = "componentDidMount() { loadKey(this); }"
+_CT_MOUNT_NEW = """componentDidMount() { loadKey(this); var me = this; this.ctResize = function () { me.ctLayout(); }; window.addEventListener('resize', this.ctResize); this.ctLayout(); }
+componentWillUnmount() { if (this.ctResize) window.removeEventListener('resize', this.ctResize); }
+componentDidUpdate() { this.ctLayout(); }
+ctLayout() {   // contract timeline: marker labels never overlap. Measure, sort by position; if a label would touch the one before it, anchor them outward (left one ends at its line, right one starts at its line); if they still collide, the later label goes to a second row and its line is extended up to it
+  var row = document.querySelector('.ct-row'); if (!row) return;
+  var labs = [].slice.call(row.querySelectorAll('.ct-lab')), lines = [].slice.call(document.querySelectorAll('.ct-line')), W = row.clientWidth, GAP = 6, STEP = 38, EDGE = 8;
+  var items = labs.map(function (el, i) { el.style.transform = 'translateX(-50%)'; el.style.bottom = '0'; if (lines[i]) lines[i].style.top = '-6px'; return { el: el, ln: lines[i], x: W * (parseFloat(el.style.left) || 0) / 100, w: el.offsetWidth, a: 'c', before: null }; });
+  var rect = function (t) { var l = t.a === 'c' ? t.x - t.w / 2 : t.a === 'e' ? t.x - t.w : t.x; return [l, l + t.w]; };
+  var clash = function (a, b) { var p = rect(a), q = rect(b); return q[0] < p[1] + GAP && p[0] < q[1] + GAP; };
+  items.sort(function (a, b) { return a.x - b.x; });
+  var last = [], maxRow = 0;
+  items.forEach(function (it) {
+    var r0 = rect(it); if (r0[0] < -EDGE) it.a = 's'; else if (r0[1] > W + EDGE) it.a = 'e';
+    var keep = it.a, placed = -1;
+    for (var r = 0; r < 4 && placed < 0; r++) {
+      var prev = last[r]; it.a = keep;
+      if (!prev || !clash(prev, it)) { placed = r; break; }
+      var pa = prev.a, ia = it.a; if (pa === 'c') prev.a = 'e'; if (ia === 'c') it.a = 's';
+      if (!clash(prev, it) && (!prev.before || !clash(prev.before, prev))) { placed = r; break; }
+      prev.a = pa; it.a = ia;
+    }
+    if (placed < 0) { placed = Math.min(last.length, 3); it.a = keep; }
+    it.before = last[placed] || null; last[placed] = it; it.row = placed; if (placed > maxRow) maxRow = placed;
+  });
+  items.forEach(function (t) { t.el.style.transform = t.a === 'c' ? 'translateX(-50%)' : t.a === 'e' ? 'translateX(-100%)' : 'translateX(0)'; t.el.style.bottom = (t.row * STEP) + 'px'; if (t.ln) t.ln.style.top = (-6 - t.row * STEP) + 'px'; });
+  row.style.height = (40 + maxRow * STEP) + 'px';
+}"""
+
+
+def timeline_labels(pages):
+    """Account & health, Contract timeline: merged same-day markers, white label pads, and a layout pass that keeps the marker labels from overlapping."""
+    a = pages["Account"]
+    for old, new in ((_CT_ROW_OLD, _CT_ROW_NEW), (_CT_LINE_OLD, _CT_LINE_NEW)):
+        a["tpl"] = sub(a["tpl"], old, new, page="Account")
+    a["script"] = sub(a["script"], _CT_MARKS_OLD, _CT_MARKS_NEW, page="Account")
+    a["script"] = sub(a["script"], _CT_MOUNT_OLD, _CT_MOUNT_NEW, page="Account")
+
+
+_TILE = "border: 1px solid #E3E8EF; border-radius: 12px; background: #F8FAFC; padding: 16px 20px"
+
+
+def _in_section(t, marker, fn):
+    """Apply fn to the text of one Overview section (from its marker to the next <section) and put the result back."""
+    i = t.index(marker)
+    j = t.find("<section", i + 10)
+    j = len(t) if j < 0 else j
+    return t[:i] + fn(t[i:j]) + t[j:]
+
+
+def pilots_layout(pages):
+    """Overview › Pilots, Renewals and Churn: each chart or list sits in its own tile, the empty space under "Where pilots ended up" goes, and the renewals table has fixed column widths."""
+    m = pages["Main"]
+    t = m["tpl"]
+
+    def pilots(s):
+        s = sub(s, "display: flex; flex-wrap: wrap; gap: 16px 40px; border-top: 1px solid #EEF2F6; padding-top: 16px", "display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start", page="Pilots")
+        return sub(s, "flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px", "flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 10px; " + _TILE, n=2, page="Pilots")
+
+    def renewals(s):
+        s = sub(s, "display: flex; flex-wrap: wrap; gap: 24px 40px", "display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch", page="Renewals")
+        s = sub(s, "flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px", "flex: 3 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 8px; " + _TILE, page="Renewals")
+        s = sub(s, "flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px", "flex: 2 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; " + _TILE, page="Renewals")
+        cols = "".join(f'<col style="width: {w}%">' for w in (24, 10, 10, 13, 15, 10, 9, 9))
+        return sub(s, '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1000px">', '<table style="width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 1000px; table-layout: fixed">\n<colgroup>' + cols + "</colgroup>", page="Renewals")
+
+    def churn(s):
+        head = '<div style="display: flex; flex-direction: column; gap: 8px">\n<h3'
+        if head not in s:
+            raise AssertionError("Churn: the monthly chart block was not found")
+        s = s.replace(head, '<div style="display: flex; flex-direction: column; gap: 8px; ' + _TILE + '">\n<h3', 1)   # the first block: the monthly chart
+        s = sub(s, "display: flex; flex-wrap: wrap; gap: 32px; border-top: 1px solid #EEF2F6; padding-top: 16px", "display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start", page="Churn")
+        return sub(s, "flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 8px", "flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 8px; " + _TILE, n=2, page="Churn")
+
+    t = _in_section(t, 'id="ret-pilots"', pilots)
+    t = _in_section(t, 'id="ret-renewals"', renewals)
+    t = _in_section(t, 'aria-label="Churn"', churn)
+    m["tpl"] = t
+
+
+_KEY_OLD = ('<div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: #6B7689"><span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #1F4FB8"></span>Completed</span>'
+            '<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #F0A04B"></span>In progress</span>'
+            '<span style="display: inline-flex; align-items: center; gap: 6px"><span style="width: 12px; height: 12px; border-radius: 3px; background: #6B7480"></span>Rejected</span></div>')
+_KEY_NEW = ('<div role="group" aria-label="Show or hide a status" style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: #6B7689"><template data-sc="for" list="{{stackKey}}" as="k" hint-placeholder-count="3">'
+            '<button type="button" onClick="{{k.toggle}}" aria-pressed="{{k.on}}" title="{{k.tip}}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid #E3E8EF; background: #FFFFFF; font: inherit; font-size: 12px; color: #3D4752; cursor: pointer; opacity: {{k.opacity}}">'
+            '<span style="width: 12px; height: 12px; border-radius: 3px; background: {{k.color}}"></span>{{k.label}}</button></template></div>')
+_BAR_OLD = '<div style="display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; height: 100%; gap: 4px; border-left: {{m.mark}}"><div style="text-align: center; font-size: 12px; font-weight: 600">{{m.total}}</div>'
+_BAR_NEW = '<div title="{{m.tip}}" style="display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; height: 100%; gap: 4px; border-left: {{m.mark}}"><div style="text-align: center; font-size: 12px; font-weight: 600">{{m.total}}</div>'
+_STACK_OLD = "v.stackBars = P.tot.map(function (t, i) { return { label: MON[i], total: t, compH: Math.round(P.comp[i] / lm * 200), outH: Math.round(P.prog[i] / lm * 200), rejH: Math.round(P.rej[i] / lm * 200),"
+_STACK_NEW = ("var hd = this.state.hideSeries || {}, anyHid = !!(hd.c || hd.o || hd.r), vis = function (i) { return (hd.c ? 0 : P.comp[i]) + (hd.o ? 0 : P.prog[i]) + (hd.r ? 0 : P.rej[i]); };\n"
+              "  if (anyHid) lm = Math.max.apply(null, P.tot.map(function (t, i) { return vis(i); }).concat([1]));\n"
+              "  v.stackKey = [['c', 'Completed', '#1F4FB8'], ['o', 'In progress', '#F0A04B'], ['r', 'Rejected', '#6B7480']].map(function (s) { return { label: s[1], color: s[2], on: hd[s[0]] ? 'false' : 'true', opacity: hd[s[0]] ? 0.5 : 1, tip: (hd[s[0]] ? 'Show ' : 'Hide ') + s[1].toLowerCase() + ' in the chart', toggle: function () { var n = Object.assign({}, self.state.hideSeries || {}); n[s[0]] = !n[s[0]]; self.setState({ hideSeries: n }); } }; });\n"
+              "  v.stackBars = P.tot.map(function (t, i) { return { label: MON[i], total: anyHid ? vis(i) : t, tip: MON[i] + ': ' + t + ' reports (completed ' + P.comp[i] + ', in progress ' + P.prog[i] + ', rejected ' + P.rej[i] + ')', "
+              "compH: hd.c ? 0 : Math.round(P.comp[i] / lm * 200), outH: hd.o ? 0 : Math.round(P.prog[i] / lm * 200), rejH: hd.r ? 0 : Math.round(P.rej[i] / lm * 200),")
+
+
+def profile_chart_key(pages):
+    """Profile Summary, Reports submitted by month: hover on a month shows its figures; the key is a set of buttons that show or hide a status."""
+    p = pages["Portfolio"]
+    p["tpl"] = sub(sub(p["tpl"], _KEY_OLD, _KEY_NEW, page="Portfolio"), _BAR_OLD, _BAR_NEW, page="Portfolio")
+    p["script"] = sub(p["script"], _STACK_OLD, _STACK_NEW, page="Portfolio")
+
+
+def revenue_tiles(pages):
+    """Revenue tab: "Covered each month" is a tile of its own beside the Report fees vs subscription figures."""
+    f = pages["Finance"]
+    t = sub(f["tpl"], '<div style="display: flex; flex-wrap: wrap; gap: 24px">\n<div style="flex: 2 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start">',
+            '<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">\n<div style="flex: 2 1 420px; min-width: 0; display: flex; flex-wrap: wrap; gap: 12px; align-content: flex-start">', page="Finance")
+    f["tpl"] = sub(t, '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">\n<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px"><h3 style="margin: 0; font-size: 15px">Covered each month</h3>' if False else
+                   '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px">', '<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 8px; ' + _TILE + '">', page="Finance")
