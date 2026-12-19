@@ -238,6 +238,7 @@ cs_bind.deal_links(pages)   # deal IDs open the deal in HubSpot
 cs_bind.account_details(pages)   # Sage codes; service history live status and dates
 cs_bind.practices_filters(pages)   # All practices: multi-select filters, ICB and federation, network search
 cs_bind.renewals_and_links(pages)   # renewals pilot columns; month chart and warning links
+cs_bind.filter_bar(pages)   # All practices: a filter bar of dropdown buttons
 for k, v in {'Export': 'All reports', 'ExportSar': 'SAR only', 'ExportFreemium': 'Freemium', 'ExportPayg': 'Pay as you go'}.items():
     pages[k]['title'] = 'ReportSure practice report – ' + v
 cs_bind.check_no_figures(pages, design.FIGURES)
